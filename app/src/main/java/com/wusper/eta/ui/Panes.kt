@@ -3,7 +3,22 @@ package com.wusper.eta.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -256,15 +271,19 @@ private fun SearchNote(text: String, retry: (() -> Unit)? = null) {
 @Composable
 private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
     val bound = if (route.dest.isBlank()) "" else stringResource(R.string.bound_to, route.dest)
-    val shape = RoundedCornerShape(16.dp)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "srBg")
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(shape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CardShape16)
+            .background(bg)
+            .border(Ink.lineWidth, Ink.line, CardShape16)
+            .clickable(source, null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -299,15 +318,19 @@ private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
 
 @Composable
 private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "nrBg")
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(shape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CardShape16)
+            .background(bg)
+            .border(Ink.lineWidth, Ink.line, CardShape16)
+            .clickable(source, null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -335,6 +358,18 @@ private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick:
 
 @Composable
 fun SavedPane(model: AppModel) {
+    if (model.savedRoutes.isEmpty() && model.recent.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+                EmptyStateCard(
+                    icon = Glyphs.saved,
+                    title = stringResource(R.string.empty_saved_title),
+                    subtitle = stringResource(R.string.empty_saved_hint),
+                )
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         if (model.savedRoutes.isNotEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { FavoriteRoutes(model) }
@@ -357,16 +392,22 @@ fun SavedPane(model: AppModel) {
 @Composable
 fun NavPane(model: AppModel) {
     val ready = model.origin != null && model.dest != null && model.navHits.isEmpty()
+    val hereLabel = stringResource(R.string.here)
+    var swapTurns by remember { mutableIntStateOf(0) }
+    val swapAngle by animateFloatAsState(
+        targetValue = if (Ink.reduceMotion) 0f else swapTurns * 180f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "swapSpin",
+    )
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxHeight()) {
-            val cardShape = RoundedCornerShape(20.dp)
             Column(
                 Modifier
                     .padding(horizontal = 20.dp, vertical = 10.dp)
                     .fillMaxWidth()
-                    .clip(cardShape)
+                    .clip(CardShape20)
                     .background(Ink.wash)
-                    .border(Ink.lineWidth, Ink.line, cardShape)
+                    .border(Ink.lineWidth, Ink.line, CardShape20)
                     .padding(14.dp),
             ) {
                 NavField(
@@ -377,9 +418,36 @@ fun NavPane(model: AppModel) {
                     onFocus = { model.focusNav("o") },
                     onValue = { model.editNav("o", it) },
                 )
-                Spacer(Modifier.height(10.dp))
-                Hair()
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Hair() }
+                    if (model.originText.isNotBlank() || model.destText.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        val swapSrc = remember { MutableInteractionSource() }
+                        val swapPressed by swapSrc.collectIsPressedAsState()
+                        val swapScale = rememberPressScale(swapPressed, 0.88f)
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .graphicsLayer {
+                                    scaleX = swapScale
+                                    scaleY = swapScale
+                                    rotationZ = swapAngle
+                                }
+                                .clip(CircleShape)
+                                .background(Ink.paper)
+                                .border(Ink.lineWidth, Ink.line, CircleShape)
+                                .clickable(swapSrc, indication = null) {
+                                    swapTurns += 1
+                                    model.swapNav()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(Glyphs.swap, stringResource(R.string.cd_swap), Ink.black, 15.dp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 NavField(
                     icon = Glyphs.hereDest,
                     label = stringResource(R.string.dest),
@@ -388,14 +456,31 @@ fun NavPane(model: AppModel) {
                     onFocus = { model.focusNav("d") },
                     onValue = { model.editNav("d", it) },
                 )
-                if (ready) {
+                val showHere = model.lat != 0.0 && model.lng != 0.0 && (model.origin == null || model.dest == null)
+                if (ready || showHere) {
                     Spacer(Modifier.height(12.dp))
-                    InkButton(
-                        Glyphs.go,
-                        stringResource(R.string.nav_confirm),
-                        selected = true,
-                        label = stringResource(R.string.nav_confirm),
-                    ) { model.confirmNav() }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (ready) {
+                            InkButton(
+                                Glyphs.go,
+                                stringResource(R.string.nav_confirm),
+                                selected = true,
+                                label = stringResource(R.string.nav_confirm),
+                            ) { model.confirmNav() }
+                        }
+                        if (showHere) {
+                            val target = if (model.origin == null) "o" else "d"
+                            InkButton(
+                                Glyphs.locate,
+                                hereLabel,
+                                selected = false,
+                                label = hereLabel,
+                            ) { model.useHereNav(target, hereLabel) }
+                        }
+                    }
                 }
             }
             val plan = model.plan
@@ -405,6 +490,26 @@ fun NavPane(model: AppModel) {
                         itemsIndexed(model.navHits, key = { index, hit -> "$index|${hit.name}|${hit.lat}|${hit.lng}" }, contentType = { _, _ -> "stop" }) { _, hit ->
                             NameRow(Glyphs.mapPin, hit.name, hit.nameEn) { model.pickNav(hit) }
                         }
+                    }
+                }
+                model.planning -> {
+                    Column(
+                        Modifier
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                            .clip(CardShape18)
+                            .background(Ink.wash)
+                            .border(Ink.lineWidth, Ink.line, CardShape18)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LivePulseDot(active = true, size = 7.dp, color = Ink.black)
+                            Spacer(Modifier.width(8.dp))
+                            BasicText(stringResource(R.string.nav_planning), style = Ink.title)
+                        }
+                        ShimmerBox(width = 180.dp, height = 18.dp, radius = 6.dp)
+                        ShimmerBox(width = 240.dp, height = 14.dp, radius = 6.dp)
                     }
                 }
                 model.planFailed -> Box(Modifier.padding(horizontal = 20.dp)) { FailLine { model.confirmNav() } }
@@ -835,15 +940,19 @@ private fun SideRow(label: String, trains: List<com.wusper.eta.data.MtrTrain>, o
 
 @Composable
 private fun SavedRow(saved: SavedStop, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "savedBg")
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .clip(shape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(FieldShape14)
+            .background(bg)
+            .border(Ink.lineWidth, Ink.line, FieldShape14)
+            .clickable(source, null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

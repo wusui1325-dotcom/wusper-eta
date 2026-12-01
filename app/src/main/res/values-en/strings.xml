@@ -136,4 +136,16 @@
     <string name="help_map_b">This is a sketch of stop positions, not a map.</string>
     <string name="help_geo_t">MTR distance</string>
     <string name="help_geo_b">Distance uses station-exit coordinates, not the platform.</string>
+
+    <string name="live_tag">LIVE</string>
+    <string name="live_now">Just now</string>
+    <string name="live_sec">%1$ds ago</string>
+    <string name="live_min">%1$dm ago</string>
+    <string name="live_syncing">Updating…</string>
+    <string name="empty_saved_title">No saved routes</string>
+    <string name="empty_saved_hint">Bookmark any route to track arrivals here</string>
+    <string name="empty_bus">No nearby bus stops</string>
+    <string name="empty_rail">No nearby rail stations</string>
+    <string name="nav_planning">Planning route…</string>
+    <string name="map_loading">Loading map…</string>
 </resources>

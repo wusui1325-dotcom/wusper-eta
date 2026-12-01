@@ -1,5 +1,28 @@
 package com.wusper.eta.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,20 +48,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +77,13 @@ import com.wusper.eta.data.Help
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+
+internal val PillShape = RoundedCornerShape(999.dp)
+internal val CardShape16 = RoundedCornerShape(16.dp)
+internal val CardShape18 = RoundedCornerShape(18.dp)
+internal val CardShape20 = RoundedCornerShape(20.dp)
+internal val FieldShape14 = RoundedCornerShape(14.dp)
 
 object Ink {
     var night by mutableStateOf(false)
@@ -59,14 +93,14 @@ object Ink {
     private val sans = FontFamily.SansSerif
 
     private class Type(val night: Boolean, val contrast: Boolean, val scale: Float) {
-        val paper = if (night) Color(0xFF0B0B0C) else Color(0xFFFFFFFF)
-        val black = if (night) Color(0xFFFFFFFF) else Color(0xFF0B0B0C)
-        val mute = if (contrast) black else if (night) Color(0xFF98989D) else Color(0xFF6E6E73)
-        val line = if (contrast) black else if (night) Color(0xFF27272A) else Color(0xFFE4E4E7)
-        val wash = if (night) Color(0xFF161618) else Color(0xFFF5F5F7)
-        val surface = if (night) Color(0xFF1E1E22) else Color(0xFFECECF0)
-        val bar = if (night) Color(0xFF141416) else Color(0xFFFFFFFF)
-        val barInk = if (night) Color(0xFFFFFFFF) else Color(0xFF0B0B0C)
+        val paper = if (night) Color(0xFF0A0A0B) else Color(0xFFFFFFFF)
+        val black = if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
+        val mute = if (contrast) black else if (night) Color(0xFF9A9AA1) else Color(0xFF6B6B72)
+        val line = if (contrast) black else if (night) Color(0xFF26262A) else Color(0xFFE5E5EA)
+        val wash = if (night) Color(0xFF151518) else Color(0xFFF6F6F8)
+        val surface = if (night) Color(0xFF1F1F24) else Color(0xFFECECF1)
+        val bar = if (night) Color(0xFF131316) else Color(0xFFFFFFFF)
+        val barInk = if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
         val word = TextStyle(color = black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = 0.2.sp)
         val title = TextStyle(color = black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = (-0.2).sp)
         val body = TextStyle(color = black, fontSize = 15.sp, fontWeight = FontWeight.Normal, fontFamily = sans)
@@ -134,15 +168,247 @@ object Ink {
 }
 
 @Composable
+internal fun rememberPressScale(pressed: Boolean, downScale: Float = 0.965f): Float {
+    if (Ink.reduceMotion) return 1f
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) downScale else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "pressScale",
+    )
+    return scale
+}
+
+@Composable
+fun LivePulseDot(active: Boolean = true, size: Dp = 7.dp, color: Color = Ink.black) {
+    if (!active || Ink.reduceMotion) {
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(color.copy(alpha = if (active) 1f else 0.35f)),
+        )
+        return
+    }
+    val infinite = rememberInfiniteTransition(label = "livePulse")
+    val ringScale by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 2.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ringScale",
+    )
+    val ringAlpha by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ringAlpha",
+    )
+    Box(Modifier.size(size * 2.2f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = ringScale
+                    scaleY = ringScale
+                    alpha = ringAlpha
+                }
+                .clip(CircleShape)
+                .background(color),
+        )
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(color),
+        )
+    }
+}
+
+@Composable
+fun ShimmerBox(width: Dp, height: Dp, radius: Dp = 8.dp, modifier: Modifier = Modifier) {
+    val base = Ink.surface
+    val highlight = Ink.paper.copy(alpha = if (Ink.night) 0.14f else 0.75f)
+    if (Ink.reduceMotion) {
+        Box(modifier.width(width).height(height).clip(RoundedCornerShape(radius)).background(base))
+        return
+    }
+    val infinite = rememberInfiniteTransition(label = "shimmer")
+    val shift by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerShift",
+    )
+    val brush = Brush.horizontalGradient(
+        colors = listOf(base, highlight, base),
+        startX = shift * 180f,
+        endX = shift * 180f + 160f,
+    )
+    Box(
+        modifier
+            .width(width)
+            .height(height)
+            .clip(RoundedCornerShape(radius))
+            .background(brush),
+    )
+}
+
+@Composable
+fun LiveStatusBar(
+    lastUpdatedAt: Long,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lastUpdatedAt) {
+        nowMs = System.currentTimeMillis()
+        while (true) {
+            delay(5_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val ageSec = if (lastUpdatedAt <= 0L) -1L else ((nowMs - lastUpdatedAt) / 1000L).coerceAtLeast(0L)
+    val statusText = when {
+        refreshing -> stringResource(R.string.live_syncing)
+        ageSec < 0L || ageSec < 10L -> stringResource(R.string.live_now)
+        ageSec < 60L -> stringResource(R.string.live_sec, ageSec.toInt())
+        else -> stringResource(R.string.live_min, (ageSec / 60L).toInt().coerceAtLeast(1))
+    }
+    val spinTransition = rememberInfiniteTransition(label = "refreshSpin")
+    val spinAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
+        label = "spinAngle",
+    )
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.94f)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.weight(1f))
+        }
+        Row(
+            Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(PillShape)
+                .background(Ink.wash)
+                .border(Ink.lineWidth, Ink.line, PillShape)
+                .clickable(source, indication = null, onClick = onRefresh)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LivePulseDot(active = !refreshing, size = 6.dp, color = Ink.black)
+            Spacer(Modifier.width(5.dp))
+            BasicText(statusText, style = Ink.meta)
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier.graphicsLayer {
+                    rotationZ = if (refreshing && !Ink.reduceMotion) spinAngle else 0f
+                },
+            ) {
+                Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), Ink.black, 13.dp)
+            }
+        }
+    }
+}
+
+@Composable
+fun AnimatedEtaText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    if (Ink.reduceMotion) {
+        BasicText(text, style = style, modifier = modifier, maxLines = 1, softWrap = false)
+        return
+    }
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(180)))
+                .togetherWith(
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 2 } + fadeOut(tween(140)),
+                )
+        },
+        modifier = modifier,
+        label = "etaDigit",
+    ) { value ->
+        BasicText(value, style = style, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+fun EmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = 24.dp)
+            .clip(CardShape20)
+            .background(Ink.wash)
+            .border(Ink.lineWidth, Ink.line, CardShape20)
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Ink.paper)
+                .border(Ink.lineWidth, Ink.line, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(icon, null, Ink.black, 22.dp)
+        }
+        Spacer(Modifier.height(14.dp))
+        BasicText(title, style = Ink.title.copy(textAlign = TextAlign.Center))
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            BasicText(subtitle, style = Ink.meta.copy(textAlign = TextAlign.Center))
+        }
+    }
+}
+
+@Composable
 fun MapGestureHints(modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed)
     Column(
         modifier
             .padding(12.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CardShape16)
             .background(Ink.paper.copy(alpha = 0.94f))
-            .border(Ink.lineWidth, Ink.line, RoundedCornerShape(16.dp))
+            .border(Ink.lineWidth, Ink.line, CardShape16)
             .clickable(source, indication = null) { expanded = !expanded }
             .padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
@@ -151,11 +417,17 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(5.dp))
             BasicText("點擊站點 / 縮放手勢", style = Ink.small)
         }
-        if (expanded) {
-            Spacer(Modifier.height(4.dp))
-            BasicText("點擊任意站或線路查看", style = Ink.meta)
-            BasicText("雙指捏合或伸開以縮放", style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
-            BasicText("單指按住並拖動以移動", style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220)) + fadeIn(tween(180)),
+            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180)) + fadeOut(tween(140)),
+        ) {
+            Column {
+                Spacer(Modifier.height(4.dp))
+                BasicText("點擊任意站或線路查看", style = Ink.meta)
+                BasicText("雙指捏合或伸開以縮放", style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
+                BasicText("單指按住並拖動以移動", style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
+            }
         }
     }
 }
@@ -182,16 +454,32 @@ fun InkButton(
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
     val text = label ?: cd
-    val fg = if (on) Ink.paper else Ink.black
-    val bg = if (on) Ink.black else Ink.wash
-    val strokeColor = if (on) Ink.black else Ink.line
-    val shape = RoundedCornerShape(999.dp)
+    val scale = rememberPressScale(pressed, 0.95f)
+    val bg by animateColorAsState(
+        targetValue = if (on) Ink.black else Ink.wash,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 150),
+        label = "btnBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (on) Ink.paper else Ink.black,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 150),
+        label = "btnFg",
+    )
+    val strokeColor by animateColorAsState(
+        targetValue = if (on) Ink.black else Ink.line,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 150),
+        label = "btnStroke",
+    )
     Row(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .heightIn(min = 36.dp)
-            .clip(shape)
+            .clip(PillShape)
             .background(bg)
-            .border(Ink.lineWidth, strokeColor, shape)
+            .border(Ink.lineWidth, strokeColor, PillShape)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -216,18 +504,34 @@ fun StreamlinedRowButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
-    val fg = if (on) Ink.paper else Ink.black
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(
+        targetValue = if (on) Ink.black else Ink.wash,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 150),
+        label = "rowBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (on) Ink.paper else Ink.black,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 150),
+        label = "rowFg",
+    )
     val subFg = if (on) Ink.paper.copy(alpha = 0.72f) else Ink.mute
-    val bg = if (on) Ink.black else Ink.wash
-    val strokeColor = if (on) Ink.black else Ink.line
-    val shape = RoundedCornerShape(16.dp)
+    val strokeColor by animateColorAsState(
+        targetValue = if (on) Ink.black else Ink.line,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 150),
+        label = "rowStroke",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .heightIn(min = 48.dp)
-            .clip(shape)
+            .clip(CardShape16)
             .background(bg)
-            .border(Ink.lineWidth, strokeColor, shape)
+            .border(Ink.lineWidth, strokeColor, CardShape16)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -263,15 +567,14 @@ fun StreamlinedPill(
     inverted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(999.dp)
     val bg = if (inverted) Ink.black else Ink.wash
     val fg = if (inverted) Ink.paper else Ink.black
     val borderColor = if (inverted) Ink.black else Ink.line
     Row(
         modifier
-            .clip(shape)
+            .clip(PillShape)
             .background(bg)
-            .border(Ink.lineWidth, borderColor, shape)
+            .border(Ink.lineWidth, borderColor, PillShape)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -286,9 +589,15 @@ fun StreamlinedPill(
 @Composable
 fun HelpMark(onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.88f)
     Box(
         modifier = Modifier
             .size(18.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
             .background(Ink.wash)
             .border(Ink.lineWidth, Ink.line, CircleShape)
@@ -337,7 +646,7 @@ fun HkClock() {
     var text by remember { mutableStateOf(now()) }
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(30_000)
+            delay(15_000)
             text = now()
         }
     }
@@ -350,14 +659,13 @@ fun HkClock() {
 
 @Composable
 fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .clip(shape)
+            .clip(FieldShape14)
             .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
+            .border(Ink.lineWidth, Ink.line, FieldShape14)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -378,7 +686,8 @@ fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
 @Composable
 fun MinutesRow(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -> Unit) {
     when (state) {
-        EtaState.Loading, EtaState.Failed -> BasicText("–", style = Ink.minute)
+        EtaState.Loading -> ShimmerBox(width = 56.dp, height = 22.dp, radius = 8.dp)
+        EtaState.Failed -> BasicText("–", style = Ink.minute)
         EtaState.Ready -> {
             val shown = etas.take(3)
             if (shown.isEmpty() || shown.all { it.minutes == null }) {
@@ -398,7 +707,7 @@ fun MinutesRow(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -> Unit) {
                             }
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                BasicText("${slot.minutes}′", style = Ink.minute)
+                                AnimatedEtaText("${slot.minutes}′", style = Ink.minute)
                                 if (slot.scheduled) {
                                     Spacer(Modifier.width(2.dp))
                                     HelpMark { onHelp(Help.Scheduled) }
@@ -449,16 +758,25 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
         },
     )
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val progress = remember(topic) { Animatable(if (Ink.reduceMotion) 1f else 0f) }
+    LaunchedEffect(topic) {
+        if (Ink.reduceMotion) progress.snapTo(1f)
+        else progress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0x73000000))
+            .background(Color(0x73000000).copy(alpha = 0.45f * progress.value))
             .clickable(remember { MutableInteractionSource() }, null) { onClose() },
     ) {
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = (1f - progress.value) * 240f
+                    alpha = progress.value.coerceIn(0f, 1f)
+                }
                 .clip(sheetShape)
                 .background(Ink.paper)
                 .border(Ink.lineWidth, Ink.line, sheetShape)
@@ -470,7 +788,7 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
                     .align(Alignment.CenterHorizontally)
                     .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(PillShape)
                     .background(Ink.line),
             )
             Spacer(Modifier.height(14.dp))
@@ -482,7 +800,7 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             BasicText(body, style = Ink.body)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

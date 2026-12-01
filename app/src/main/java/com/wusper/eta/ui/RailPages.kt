@@ -5,7 +5,25 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -232,14 +250,18 @@ private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modi
 
 @Composable
 private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "exitChevron",
+    )
     Column(
         Modifier
             .fillMaxWidth()
             .padding(top = 10.dp, bottom = 6.dp)
-            .clip(shape)
+            .clip(CardShape16)
             .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape),
+            .border(Ink.lineWidth, Ink.line, CardShape16),
     ) {
         Row(
             Modifier
@@ -257,24 +279,30 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
                     .clip(CircleShape)
                     .background(Ink.paper)
                     .border(Ink.lineWidth, Ink.line, CircleShape)
-                    .graphicsLayer { rotationZ = if (open) 180f else 0f },
+                    .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle },
                 contentAlignment = Alignment.Center,
             ) {
                 Glyph(Glyphs.chevron, null, Ink.black, 15.dp)
             }
         }
-        if (open) {
-            Hair()
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                exits.forEachIndexed { idx, exit ->
-                    if (idx > 0) {
-                        Spacer(Modifier.height(10.dp))
-                        Hair()
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    StreamlinedPill(exit.exit, icon = Glyphs.exit, inverted = true)
-                    exit.places.forEach { place ->
-                        BasicText(place, style = Ink.meta, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
+        AnimatedVisibility(
+            visible = open,
+            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130)),
+        ) {
+            Column {
+                Hair()
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    exits.forEachIndexed { idx, exit ->
+                        if (idx > 0) {
+                            Spacer(Modifier.height(10.dp))
+                            Hair()
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        StreamlinedPill(exit.exit, icon = Glyphs.exit, inverted = true)
+                        exit.places.forEach { place ->
+                            BasicText(place, style = Ink.meta, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
+                        }
                     }
                 }
             }
@@ -284,15 +312,19 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
 
 @Composable
 private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "servBg")
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(shape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CardShape16)
+            .background(bg)
+            .border(Ink.lineWidth, Ink.line, CardShape16)
+            .clickable(source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -402,6 +434,9 @@ private data class ArtLine(
 
 private data class ArtSheet(val stations: List<ArtStation>, val lines: List<ArtLine>)
 
+private val railImageCache = HashMap<String, ImageBitmap>()
+private val railSheetCache = HashMap<String, ArtSheet>()
+
 @Composable
 private fun OfficialArt(
     asset: String,
@@ -414,21 +449,61 @@ private fun OfficialArt(
     val density = LocalDensity.current
     val onStationNow by rememberUpdatedState(onStation)
     val onLineNow by rememberUpdatedState(onLine)
-    val image = remember(asset) {
-        context.assets.open(asset).use { BitmapFactory.decodeStream(it) }.asImageBitmap()
+    var loadedImage by remember(asset) { mutableStateOf(railImageCache[asset]) }
+    var loadedArt by remember(sheet) { mutableStateOf(railSheetCache[sheet]) }
+    LaunchedEffect(asset, sheet) {
+        if (loadedImage == null) {
+            val decoded = withContext(Dispatchers.IO) {
+                context.assets.open(asset).use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+            }
+            if (decoded != null) {
+                railImageCache[asset] = decoded
+                loadedImage = decoded
+            }
+        }
+        if (loadedArt == null) {
+            val parsed = withContext(Dispatchers.IO) {
+                val text = context.assets.open("rail_hits.json").bufferedReader().use { it.readText() }
+                parseArt(JSONObject(text).getJSONObject(sheet))
+            }
+            railSheetCache[sheet] = parsed
+            loadedArt = parsed
+        }
     }
-    val art = remember(sheet) {
-        val text = context.assets.open("rail_hits.json").bufferedReader().use { it.readText() }
-        parseArt(JSONObject(text).getJSONObject(sheet))
+    val image = loadedImage
+    val art = loadedArt
+    if (image == null || art == null) {
+        Box(modifier.fillMaxSize().background(Ink.paper), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier
+                    .clip(PillShape)
+                    .background(Ink.wash)
+                    .border(Ink.lineWidth, Ink.line, PillShape)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LivePulseDot(active = true, size = 6.dp, color = Ink.black)
+                Spacer(Modifier.width(8.dp))
+                BasicText(stringResource(R.string.map_loading), style = Ink.small)
+            }
+        }
+        return
     }
     var scale by remember(asset) { mutableFloatStateOf(1f) }
     var pan by remember(asset) { mutableStateOf(Offset.Zero) }
     var viewport by remember(asset) { mutableStateOf(IntSize.Zero) }
     var tapFeedback by remember(asset) { mutableStateOf<Offset?>(null) }
+    val ripple = remember(asset) { Animatable(0f) }
 
     LaunchedEffect(tapFeedback) {
         if (tapFeedback != null) {
-            delay(320)
+            if (Ink.reduceMotion) {
+                ripple.snapTo(0.5f)
+                delay(240)
+            } else {
+                ripple.snapTo(0f)
+                ripple.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+            }
             tapFeedback = null
         }
     }
@@ -554,8 +629,10 @@ private fun OfficialArt(
             tapFeedback?.let { hit ->
                 val sx = ox + hit.x * fit * scale
                 val sy = oy + hit.y * fit * scale
-                drawCircle(Color(0x330B0B0C), radius = 26f, center = Offset(sx, sy))
-                drawCircle(Color(0xFF0B0B0C), radius = 16f, center = Offset(sx, sy), style = Stroke(width = 3f))
+                val t = ripple.value.coerceIn(0f, 1f)
+                val fade = (1f - t).coerceIn(0f, 1f)
+                drawCircle(Color(0xFF0B0B0C).copy(alpha = 0.22f * fade), radius = 14f + 34f * t, center = Offset(sx, sy))
+                drawCircle(Color(0xFF0B0B0C).copy(alpha = 0.9f * fade), radius = 10f + 22f * t, center = Offset(sx, sy), style = Stroke(width = 3f))
             }
         }
         Column(

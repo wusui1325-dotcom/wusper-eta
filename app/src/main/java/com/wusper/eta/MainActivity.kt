@@ -47,11 +47,17 @@ class MainActivity : ComponentActivity() {
                 )
                 window.decorView.post {
                     model.start(applicationContext)
+                    model.onForeground()
                     model.openWidget(intent)
                 }
                 return true
             }
         })
+    }
+
+    override fun onStart() {
+        super.onStart()
+        held?.onForeground()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -61,12 +67,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        held?.onBackground()
         held?.flush()
         super.onStop()
     }
 
     override fun onDestroy() {
         if (isFinishing) {
+            held?.onBackground()
             held?.flush()
             held?.close()
             held = null

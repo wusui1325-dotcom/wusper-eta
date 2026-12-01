@@ -1,10 +1,16 @@
 package com.wusper.eta.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,14 +26,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -49,6 +57,7 @@ import com.wusper.eta.data.Route
 import com.wusper.eta.data.RouteFocus
 import com.wusper.eta.data.Stop
 import com.wusper.eta.data.TrainBoard
+import com.wusper.eta.data.formatMeters
 
 private enum class Live { None, Bus, Fav }
 
@@ -108,8 +117,27 @@ fun FavoriteRoutes(model: AppModel) {
         }.byLiveEtaThenDistance()
     }
     ArrivalColumn {
+        item(key = "fav-live") {
+            LiveStatusBar(
+                lastUpdatedAt = model.lastUpdatedAt,
+                refreshing = model.refreshing,
+                onRefresh = { model.refresh() },
+                leading = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(Glyphs.saved, null, Ink.mute, 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                        BasicText(stringResource(R.string.sec_fav), style = Ink.meta)
+                    }
+                },
+            )
+        }
         items(rows, key = { it.key }, contentType = { "arrival" }) { row ->
-            ArrivalLine(row.shown(model), {}, {}) { row.focus?.let { model.openDetail(it) } }
+            ArrivalLine(
+                row = row.shown(model),
+                onHelp = { model.help = it },
+                onFlip = {},
+                modifier = Modifier.animateItem(),
+            ) { row.focus?.let { model.openDetail(it) } }
         }
     }
 }
@@ -120,14 +148,40 @@ fun BusHome(model: AppModel) {
         busArrivals(model.stops, model.lat, model.lng, model.shownBound, model.boundState, model.boundEta, model.statePlain, model.etaPlain)
     }
     ArrivalColumn {
-        item {
-            QuietHead { model.help = it }
+        item(key = "bus-head") {
+            LiveStatusBar(
+                lastUpdatedAt = model.lastUpdatedAt,
+                refreshing = model.refreshing,
+                onRefresh = { model.refresh() },
+                leading = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(Glyphs.nearby, null, Ink.mute, 15.dp)
+                        Spacer(Modifier.width(6.dp))
+                        BasicText(stringResource(R.string.tab_nearby), style = Ink.meta)
+                        Spacer(Modifier.width(6.dp))
+                        HelpMark { model.help = Help.Nearby }
+                    }
+                },
+            )
         }
         if (model.failed && rows.isEmpty()) {
-            item { FailLine { model.refresh() } }
+            item(key = "bus-fail") { FailLine { model.refresh() } }
+        } else if (rows.isEmpty()) {
+            if (!model.started || model.refreshing) {
+                items(4, key = { "skel-bus-$it" }) { ArrivalSkeleton() }
+            } else {
+                item(key = "bus-empty") {
+                    EmptyStateCard(Glyphs.bus, stringResource(R.string.empty_bus))
+                }
+            }
         }
         items(rows, key = { it.key }, contentType = { "arrival" }) { row ->
-            ArrivalLine(row.shown(model), { model.help = it }, { flipOf(model, it) }) {
+            ArrivalLine(
+                row = row.shown(model),
+                onHelp = { model.help = it },
+                onFlip = { flipOf(model, it) },
+                modifier = Modifier.animateItem(),
+            ) {
                 row.focus?.let { model.openDetail(it) }
             }
         }
@@ -165,8 +219,36 @@ fun MtrHome(model: AppModel) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ArrivalColumn {
+                item(key = "mtr-live") {
+                    LiveStatusBar(
+                        lastUpdatedAt = model.lastUpdatedAt,
+                        refreshing = model.refreshing,
+                        onRefresh = { model.refresh() },
+                        leading = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(Glyphs.mtr, null, Ink.mute, 14.dp)
+                                Spacer(Modifier.width(6.dp))
+                                BasicText(stringResource(R.string.tab_mtr), style = Ink.meta)
+                            }
+                        },
+                    )
+                }
+                if (rows.isEmpty()) {
+                    if (!model.started || model.refreshing) {
+                        items(3, key = { "skel-mtr-$it" }) { ArrivalSkeleton() }
+                    } else {
+                        item(key = "mtr-empty") {
+                            EmptyStateCard(Glyphs.mtr, stringResource(R.string.empty_rail))
+                        }
+                    }
+                }
                 items(rows, key = { it.key }, contentType = { "arrival" }) { row ->
-                    ArrivalLine(row.shown(model), { model.help = it }, { flipOf(model, it) }) {
+                    ArrivalLine(
+                        row = row.shown(model),
+                        onHelp = { model.help = it },
+                        onFlip = { flipOf(model, it) },
+                        modifier = Modifier.animateItem(),
+                    ) {
                         row.focus?.let { model.openDetail(it) }
                     }
                 }
@@ -335,7 +417,7 @@ private fun ArrivalColumn(content: androidx.compose.foundation.lazy.LazyListScop
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = androidx.compose.foundation.lazy.rememberLazyListState(),
-            contentPadding = PaddingValues(bottom = 12.dp),
+            contentPadding = PaddingValues(bottom = 14.dp),
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
@@ -346,32 +428,58 @@ private fun ArrivalColumn(content: androidx.compose.foundation.lazy.LazyListScop
 }
 
 @Composable
-private fun QuietHead(onHelp: (Help) -> Unit) {
+private fun ArrivalSkeleton() {
     Row(
-        Modifier.padding(top = 12.dp, bottom = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(CardShape18)
+            .background(Ink.wash)
+            .border(Ink.lineWidth, Ink.line, CardShape18)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(Glyphs.nearby, null, Ink.mute, 15.dp)
-        Spacer(Modifier.width(6.dp))
-        BasicText(stringResource(R.string.tab_nearby), style = Ink.meta)
-        Spacer(Modifier.width(6.dp))
-        HelpMark { onHelp(Help.Nearby) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShimmerBox(width = 64.dp, height = 26.dp, radius = 999.dp)
+                Spacer(Modifier.width(10.dp))
+                ShimmerBox(width = 110.dp, height = 16.dp, radius = 6.dp)
+            }
+            ShimmerBox(width = 148.dp, height = 13.dp, radius = 6.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        ShimmerBox(width = 48.dp, height = 26.dp, radius = 8.dp)
     }
 }
 
 @Composable
-private fun ArrivalLine(row: Arrival, onHelp: (Help) -> Unit, onFlip: (Flip) -> Unit, onOpen: () -> Unit) {
+private fun ArrivalLine(
+    row: Arrival,
+    onHelp: (Help) -> Unit,
+    onFlip: (Flip) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpen: () -> Unit,
+) {
     val bound = if (row.dest.isBlank()) "" else stringResource(R.string.bound_to, row.dest)
     val open = remember { MutableInteractionSource() }
     val pressed by open.collectIsPressedAsState()
-    val cardShape = RoundedCornerShape(18.dp)
+    val scale = rememberPressScale(pressed, 0.982f)
+    val cardBg by animateColorAsState(
+        targetValue = if (pressed) Ink.surface else Ink.wash,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
+        label = "cardBg",
+    )
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(cardShape)
-            .background(if (pressed) Ink.surface else Ink.wash)
-            .border(Ink.lineWidth, Ink.line, cardShape)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CardShape18)
+            .background(cardBg)
+            .border(Ink.lineWidth, Ink.line, CardShape18)
             .clickable(open, indication = null, onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
@@ -383,7 +491,7 @@ private fun ArrivalLine(row: Arrival, onHelp: (Help) -> Unit, onFlip: (Flip) -> 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(PillShape)
                             .background(Ink.black)
                             .padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -392,7 +500,7 @@ private fun ArrivalLine(row: Arrival, onHelp: (Help) -> Unit, onFlip: (Flip) -> 
                         Spacer(Modifier.width(5.dp))
                         BasicText(
                             row.route,
-                            style = Ink.route.copy(color = Ink.paper, fontSize = (17f * Ink.textScale).sp),
+                            style = Ink.route.copy(color = Ink.paper, fontSize = (16.5f * Ink.textScale).sp),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -425,6 +533,10 @@ private fun ArrivalLine(row: Arrival, onHelp: (Help) -> Unit, onFlip: (Flip) -> 
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (row.meters > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        BasicText("· ${formatMeters(row.meters)}", style = Ink.meta, maxLines = 1, softWrap = false)
+                    }
                     if (row.help != null) {
                         Spacer(Modifier.width(6.dp))
                         HelpMark { onHelp(row.help) }
@@ -443,11 +555,31 @@ private fun BoundButton(onClick: () -> Unit) {
     val diameter = with(LocalDensity.current) { (30f * Ink.textScale).sp.toDp() }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val fill = if (pressed) Ink.black else Ink.paper
-    val glyph = if (pressed) Ink.paper else Ink.black
+    var turns by remember { mutableIntStateOf(0) }
+    val scale = rememberPressScale(pressed, 0.88f)
+    val rotation by animateFloatAsState(
+        targetValue = if (Ink.reduceMotion) 0f else turns * 180f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
+        label = "flipSpin",
+    )
+    val fill by animateColorAsState(
+        targetValue = if (pressed) Ink.black else Ink.paper,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
+        label = "flipFill",
+    )
+    val glyph by animateColorAsState(
+        targetValue = if (pressed) Ink.paper else Ink.black,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
+        label = "flipGlyph",
+    )
     Box(
         Modifier
             .size(diameter)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationZ = rotation
+            }
             .clip(CircleShape)
             .background(fill)
             .border(Ink.lineWidth, if (pressed) Ink.black else Ink.line, CircleShape)
@@ -455,7 +587,10 @@ private fun BoundButton(onClick: () -> Unit) {
                 contentDescription = cd
                 role = Role.Button
             }
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .clickable(interactionSource = source, indication = null) {
+                turns += 1
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Glyph(Glyphs.bothWays, null, glyph, diameter * 0.52f)
@@ -465,44 +600,78 @@ private fun BoundButton(onClick: () -> Unit) {
 @Composable
 private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -> Unit) {
     val noneLabel = stringResource(R.string.none)
-    val label = when (state) {
-        EtaState.Loading, EtaState.Failed -> ""
+    when (state) {
+        EtaState.Loading -> ShimmerBox(width = 48.dp, height = 24.dp, radius = 8.dp)
+        EtaState.Failed -> BasicText("–", style = Ink.arrivalEta.copy(color = Ink.mute))
         EtaState.Ready -> {
             val mins = etas.mapNotNull { it.minutes }
-            if (mins.isEmpty()) noneLabel else mins.take(2).joinToString("  ") { "$it′" }
-        }
-    }
-    val scheduled = state == EtaState.Ready && etas.any { it.scheduled && it.minutes != null }
-    val none = state == EtaState.Ready && etas.none { it.minutes != null }
-    EtaText(label, scheduled, none, onHelp)
-}
-
-@Composable
-private fun EtaText(text: String, scheduled: Boolean, none: Boolean, onHelp: (Help) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (none) {
-            StreamlinedPill(text)
-        } else if (text.isNotEmpty()) {
-            BasicText(text, style = Ink.arrivalEta.copy(fontWeight = FontWeight.Bold))
-        }
-        if (scheduled || none) {
-            Spacer(Modifier.width(4.dp))
-            HelpMark { onHelp(if (none) Help.None else Help.Scheduled) }
+            val scheduled = etas.any { it.scheduled && it.minutes != null }
+            val none = mins.isEmpty()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (none) {
+                    StreamlinedPill(noneLabel)
+                } else {
+                    val primary = mins[0]
+                    val secondary = mins.getOrNull(1)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        if (primary <= 1) {
+                            Row(
+                                Modifier
+                                    .clip(PillShape)
+                                    .background(Ink.black)
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LivePulseDot(active = true, size = 5.dp, color = Ink.paper)
+                                Spacer(Modifier.width(4.dp))
+                                AnimatedEtaText(
+                                    text = "${primary}′",
+                                    style = Ink.arrivalEta.copy(
+                                        color = Ink.paper,
+                                        fontSize = (18f * Ink.textScale).sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                            }
+                        } else {
+                            AnimatedEtaText(
+                                text = "${primary}′",
+                                style = Ink.arrivalEta.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        if (secondary != null) {
+                            Spacer(Modifier.width(6.dp))
+                            AnimatedEtaText(
+                                text = "${secondary}′",
+                                style = Ink.arrivalStop.copy(
+                                    fontSize = (15f * Ink.textScale).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                        }
+                    }
+                }
+                if (scheduled || none) {
+                    Spacer(Modifier.width(5.dp))
+                    HelpMark { onHelp(if (none) Help.None else Help.Scheduled) }
+                }
+            }
         }
     }
 }
 
 @Composable
 internal fun FailLine(onRetry: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp)
-            .clip(shape)
+            .clip(CardShape16)
             .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
+            .border(Ink.lineWidth, Ink.line, CardShape16)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Glyph(Glyphs.info, null, Ink.black, 16.dp)

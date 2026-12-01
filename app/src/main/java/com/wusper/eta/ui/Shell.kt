@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
@@ -14,15 +15,22 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +54,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +82,9 @@ private val capsuleItems = listOf(
     CapsuleItem(Tab.Nav, Glyphs.nav, R.string.tab_nav),
 )
 
+private enum class RootStage { Main, Detail, Rail }
+private enum class MainBodyStage { Tabs, Settings, Map }
+
 @Composable
 fun Root(model: AppModel) {
     val dark = isSystemInDarkTheme()
@@ -92,28 +104,48 @@ fun Root(model: AppModel) {
         if (!model.started) return@LaunchedEffect
         if (model.permitted(context)) model.locateGranted() else permission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
     }
+    val stage = when {
+        model.detail != null -> RootStage.Detail
+        model.rail != null -> RootStage.Rail
+        else -> RootStage.Main
+    }
     Box(Modifier.fillMaxSize().background(Ink.paper)) {
         Column(
             Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars),
         ) {
-            if (model.detail != null) {
-                RouteDetailPane(model, Modifier.weight(1f))
-            } else if (model.rail != null) {
-                RailPane(model, Modifier.weight(1f))
-            } else {
-                TopBar(model)
-                if (model.widgetSizes) WidgetSizeRow { model.widgetSizes = false }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        model.showSettings -> SettingsPane(model)
-                        model.showMap -> MapPane(model)
-                        else -> SectionBody(model)
+            AnimatedContent(
+                targetState = stage,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    if (Ink.reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val enteringOverlay = targetState != RootStage.Main && initialState == RootStage.Main
+                        val glide = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                        if (enteringOverlay) {
+                            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(300, easing = glide)) { it / 14 } +
+                                scaleIn(tween(300, easing = glide), initialScale = 0.98f))
+                                .togetherWith(
+                                    fadeOut(tween(180)) + scaleOut(tween(240), targetScale = 0.985f),
+                                )
+                        } else {
+                            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                scaleIn(tween(260, easing = glide), initialScale = 0.985f))
+                                .togetherWith(
+                                    fadeOut(tween(170)) + slideOutVertically(tween(220, easing = glide)) { it / 16 },
+                                )
+                        }
                     }
-                }
-                if (!model.showSettings) {
-                    CapsuleBar(model.tab) { model.select(it) }
+                },
+                label = "rootStage",
+            ) { current ->
+                when (current) {
+                    RootStage.Detail -> RouteDetailPane(model, Modifier.fillMaxSize())
+                    RootStage.Rail -> RailPane(model, Modifier.fillMaxSize())
+                    RootStage.Main -> MainShell(model)
                 }
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
@@ -135,6 +167,51 @@ fun Root(model: AppModel) {
 }
 
 @Composable
+private fun MainShell(model: AppModel) {
+    val bodyStage = when {
+        model.showSettings -> MainBodyStage.Settings
+        model.showMap -> MainBodyStage.Map
+        else -> MainBodyStage.Tabs
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(model)
+        AnimatedVisibility(
+            visible = model.widgetSizes,
+            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+        ) {
+            WidgetSizeRow { model.widgetSizes = false }
+        }
+        AnimatedContent(
+            targetState = bodyStage,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                if (Ink.reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (fadeIn(tween(200)) + scaleIn(tween(240), initialScale = 0.985f))
+                        .togetherWith(fadeOut(tween(150)))
+                }
+            },
+            label = "mainBody",
+        ) { current ->
+            when (current) {
+                MainBodyStage.Settings -> SettingsPane(model)
+                MainBodyStage.Map -> MapPane(model)
+                MainBodyStage.Tabs -> SectionBody(model)
+            }
+        }
+        AnimatedVisibility(
+            visible = !model.showSettings,
+            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
+            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(160)) + fadeOut(tween(120)),
+        ) {
+            CapsuleBar(model.tab) { model.select(it) }
+        }
+    }
+}
+
+@Composable
 private fun TopBar(model: AppModel) {
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -145,14 +222,14 @@ private fun TopBar(model: AppModel) {
         ) {
             Box(
                 Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Ink.black),
                 contentAlignment = Alignment.Center,
             ) {
                 Glyph(Glyphs.bus, null, Ink.paper, 16.dp)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(9.dp))
             BasicText("Wusper ETA", style = Ink.title)
             Spacer(Modifier.weight(1f))
             InkButton(
@@ -190,12 +267,12 @@ private fun SectionBody(model: AppModel) {
             } else {
                 val forward = targetState.ordinal >= initialState.ordinal
                 val glide = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-                val travel = 48
-                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                    slideInHorizontally(tween(340, easing = glide)) { if (forward) travel else -travel })
+                val travel = 44
+                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(320, easing = glide)) { if (forward) travel else -travel })
                     .togetherWith(
-                        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                            slideOutHorizontally(tween(260, easing = glide)) { if (forward) -travel / 2 else travel / 2 },
+                        fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(240, easing = glide)) { if (forward) -travel / 2 else travel / 2 },
                     )
             }
         },
@@ -212,7 +289,7 @@ private fun SectionBody(model: AppModel) {
 }
 
 private val capsuleSpring = spring<Float>(
-    dampingRatio = 0.88f,
+    dampingRatio = 0.82f,
     stiffness = Spring.StiffnessMediumLow,
     visibilityThreshold = 0.001f,
 )
@@ -232,16 +309,14 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
     ) {
         val barWidth = if (maxWidth > 720.dp) 640.dp else maxWidth
         val itemWidth = barWidth / capsuleItems.size
-        val outerShape = RoundedCornerShape(999.dp)
-        val innerShape = RoundedCornerShape(999.dp)
         Box(
             Modifier
                 .width(barWidth)
                 .height(68.dp)
                 .align(Alignment.Center)
-                .clip(outerShape)
+                .clip(PillShape)
                 .background(Ink.bar)
-                .border(Ink.lineWidth, Ink.line, outerShape),
+                .border(Ink.lineWidth, Ink.line, PillShape),
         ) {
             val density = LocalDensity.current
             val inset = 5.dp
@@ -250,6 +325,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
             val step = with(density) { itemWidth.toPx() }
             val insetPx = with(density) { inset.toPx() }
             val topPx = with(density) { ((68.dp - pillHeight) / 2).toPx() }
+            val liftPx = with(density) { 1.5.dp.toPx() }
             Box(
                 Modifier
                     .graphicsLayer {
@@ -258,18 +334,25 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     }
                     .width(pillWidth)
                     .height(pillHeight)
-                    .clip(innerShape)
+                    .clip(PillShape)
                     .background(Ink.barInk),
             )
             Row(Modifier.fillMaxSize()) {
                 capsuleItems.forEachIndexed { i, item ->
                     val cover = selectionCover(shift.value, i)
                     val source = remember(item.tab) { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val pressScale = rememberPressScale(pressed, 0.92f)
                     val color = lerp(Ink.barInk, Ink.bar, cover)
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                                translationY = if (Ink.reduceMotion) 0f else -liftPx * cover
+                            }
                             .clickable(source, indication = null) { onSelect(item.tab) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,

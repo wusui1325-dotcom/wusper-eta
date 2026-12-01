@@ -4,6 +4,20 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,8 +27,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -58,8 +73,11 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.PolylineOptions
+import com.google.android.gms.maps.model.RoundCap
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.DetailStop
@@ -78,6 +96,13 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
     var showCodes by remember(focus.favId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val favPop = remember { Animatable(1f) }
+    LaunchedEffect(saved) {
+        if (!Ink.reduceMotion) {
+            favPop.snapTo(0.86f)
+            favPop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+        }
+    }
     val focusIcon = when (focus) {
         is RouteFocus.Mtr -> Glyphs.mtr
         is RouteFocus.Bus -> when (focus.route.co) {
@@ -88,6 +113,9 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
             else -> Glyphs.bus
         }
     }
+    val nearest = remember(model.detailStops, model.lat, model.lng) {
+        nearestStop(model.detailStops, model.lat, model.lng)
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(Ink.paper)) {
         val header = (maxHeight * 0.07f).coerceAtLeast(52.dp)
         val tools = (maxHeight * 0.10f).coerceAtLeast(62.dp)
@@ -97,7 +125,8 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
             if (model.detailStops.isEmpty()) return
             val at = index.coerceIn(0, model.detailStops.lastIndex)
             scope.launch {
-                if (Ink.reduceMotion) listState.scrollToItem(at) else listState.animateScrollToItem(at)
+                // +1 offset for the LiveStatusBar header item in LazyColumn
+                if (Ink.reduceMotion) listState.scrollToItem(at + 1) else listState.animateScrollToItem(at + 1)
             }
         }
         Column(Modifier.fillMaxSize()) {
@@ -111,7 +140,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
                     model.closeDetail()
                 }
-                val nearestFare = nearestStop(model.detailStops, model.lat, model.lng)?.let { boardingFare(model.detailFares[it.id]) }
+                val nearestFare = nearest?.let { boardingFare(model.detailFares[it.id]) }
                 Row(
                     Modifier.weight(1f).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -141,12 +170,19 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         StreamlinedPill(nearestFare, icon = Glyphs.fare)
                     }
                 }
-                InkButton(
-                    if (saved) Glyphs.favOn else Glyphs.saved,
-                    stringResource(if (saved) R.string.cd_fav_on else R.string.cd_fav_off),
-                    selected = saved,
-                    label = stringResource(if (saved) R.string.label_saved else R.string.cd_fav_off),
-                ) { model.toggleRouteFav() }
+                Box(
+                    Modifier.graphicsLayer {
+                        scaleX = favPop.value
+                        scaleY = favPop.value
+                    },
+                ) {
+                    InkButton(
+                        if (saved) Glyphs.favOn else Glyphs.saved,
+                        stringResource(if (saved) R.string.cd_fav_on else R.string.cd_fav_off),
+                        selected = saved,
+                        label = stringResource(if (saved) R.string.label_saved else R.string.cd_fav_off),
+                    ) { model.toggleRouteFav() }
+                }
             }
             Hair()
             RouteStopMap(
@@ -170,16 +206,48 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         state = listState,
                         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
                     ) {
+                        item(key = "detail-live") {
+                            LiveStatusBar(
+                                lastUpdatedAt = model.lastUpdatedAt,
+                                refreshing = model.refreshing,
+                                onRefresh = { model.refresh() },
+                                leading = {
+                                    val destLabel = when (focus) {
+                                        is RouteFocus.Bus -> if (focus.route.dest.isNotBlank()) stringResource(R.string.bound_to, focus.route.dest) else ""
+                                        is RouteFocus.Mtr -> stringResource(if (focus.side == "down") R.string.down else R.string.up)
+                                    }
+                                    if (destLabel.isNotEmpty()) {
+                                        BasicText(destLabel, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                },
+                            )
+                        }
+                        if (!model.detailReady) {
+                            items(5, key = { "detail-skel-$it" }) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ShimmerBox(width = 28.dp, height = 28.dp, radius = 999.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    ShimmerBox(width = 160.dp, height = 16.dp, radius = 6.dp)
+                                    Spacer(Modifier.weight(1f))
+                                    ShimmerBox(width = 36.dp, height = 18.dp, radius = 6.dp)
+                                }
+                            }
+                        }
                         itemsIndexed(
                             model.detailStops,
                             key = { _, stop -> "${stop.seq}-${stop.id}" },
                             contentType = { _, _ -> "stop" },
                         ) { index, stop ->
                             val open = expanded[stop.id] == true
+                            val isNearest = nearest?.id == stop.id
                             StopEtaRow(
                                 stop = stop,
                                 isFirst = index == 0,
                                 isLast = index == model.detailStops.lastIndex,
+                                isNearest = isNearest,
                                 next = model.detailNext[stop.id],
                                 times = model.detailTimes[stop.id].orEmpty(),
                                 transfers = model.detailTransfers[stop.id],
@@ -249,14 +317,32 @@ private fun ToolAction(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
-    val fg = if (on) Ink.paper else Ink.black
-    val shape = RoundedCornerShape(16.dp)
+    val scale = rememberPressScale(pressed, 0.93f)
+    val bg by animateColorAsState(
+        targetValue = if (on) Ink.black else Ink.wash,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
+        label = "toolBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (on) Ink.paper else Ink.black,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
+        label = "toolFg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (on) Ink.black else Ink.line,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
+        label = "toolBorder",
+    )
     Column(
         modifier
             .fillMaxSize()
-            .clip(shape)
-            .background(if (on) Ink.black else Ink.wash)
-            .border(Ink.lineWidth, if (on) Ink.black else Ink.line, shape)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CardShape16)
+            .background(bg)
+            .border(Ink.lineWidth, borderColor, CardShape16)
             .clickable(source, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -277,6 +363,7 @@ private fun StopEtaRow(
     stop: DetailStop,
     isFirst: Boolean,
     isLast: Boolean,
+    isNearest: Boolean,
     next: EtaSlot?,
     times: List<EtaSlot>,
     transfers: List<String>?,
@@ -294,6 +381,22 @@ private fun StopEtaRow(
     }
     val upcoming = times.mapNotNull { it.minutes }.take(3)
     val rowClick = remember(stop.id) { MutableInteractionSource() }
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "chevron",
+    )
+    val nodeSolid = open || isFirst || isLast || isNearest
+    val nodeBg by animateColorAsState(
+        targetValue = if (nodeSolid) Ink.black else Ink.wash,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 160),
+        label = "nodeBg",
+    )
+    val nodeFg by animateColorAsState(
+        targetValue = if (nodeSolid) Ink.paper else Ink.black,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 160),
+        label = "nodeFg",
+    )
     Column(
         Modifier
             .fillMaxWidth()
@@ -302,108 +405,162 @@ private fun StopEtaRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(if (open || isFirst || isLast) Ink.black else Ink.wash)
-                        .border(Ink.lineWidth, if (open || isFirst || isLast) Ink.black else Ink.line, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        if (stop.seq > 0) stop.seq.toString() else "",
-                        style = Ink.small.copy(
-                            color = if (open || isFirst || isLast) Ink.paper else Ink.black,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                        ),
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                BasicText(stop.name, style = Ink.detailStop, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (showCode) {
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(Glyphs.codes, null, Ink.mute, 12.dp)
-                        Spacer(Modifier.width(4.dp))
-                        BasicText(stop.id, style = Ink.detailMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            if (eta.isNotEmpty()) {
-                if (next?.minutes == null) {
-                    StreamlinedPill(eta)
-                } else {
-                    BasicText(eta, style = Ink.detailEta)
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            val source = remember(stop.id) { MutableInteractionSource() }
             Box(
                 Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(if (open) Ink.black else Ink.wash)
-                    .border(Ink.lineWidth, if (open) Ink.black else Ink.line, CircleShape)
-                    .graphicsLayer { rotationZ = if (open) 180f else 0f }
-                    .semantics {
-                        contentDescription = more
-                        role = Role.Button
-                    }
-                    .clickable(source, indication = null, onClick = onToggle),
+                    .width(34.dp)
+                    .fillMaxHeight(),
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(Glyphs.chevron, null, if (open) Ink.paper else Ink.black, 16.dp)
+                Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .width(2.dp)
+                            .weight(1f)
+                            .background(if (isFirst) Ink.paper.copy(alpha = 0f) else Ink.line),
+                    )
+                    Box(
+                        Modifier
+                            .width(2.dp)
+                            .weight(1f)
+                            .background(if (isLast && !open) Ink.paper.copy(alpha = 0f) else Ink.line),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(if (isNearest) 32.dp else 28.dp)
+                        .clip(CircleShape)
+                        .background(if (isNearest) Ink.paper else nodeBg)
+                        .border(if (isNearest) 2.dp else Ink.lineWidth, if (nodeSolid) Ink.black else Ink.line, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(if (isNearest) 24.dp else 28.dp)
+                            .clip(CircleShape)
+                            .background(nodeBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            if (stop.seq > 0) stop.seq.toString() else "",
+                            style = Ink.small.copy(
+                                color = nodeFg,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                            ),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Row(
+                Modifier
+                    .weight(1f)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        stop.name,
+                        style = if (isNearest) Ink.detailStop.copy(fontWeight = FontWeight.Bold) else Ink.detailStop,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    AnimatedVisibility(
+                        visible = showCode,
+                        enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(180)) + fadeIn(tween(140)),
+                        exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(150)) + fadeOut(tween(110)),
+                    ) {
+                        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Glyphs.codes, null, Ink.mute, 12.dp)
+                            Spacer(Modifier.width(4.dp))
+                            BasicText(stop.id, style = Ink.detailMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                if (next == null) {
+                    ShimmerBox(width = 34.dp, height = 18.dp, radius = 6.dp)
+                } else if (next.minutes == null) {
+                    StreamlinedPill(eta)
+                } else {
+                    AnimatedEtaText(eta, style = Ink.detailEta)
+                }
+                Spacer(Modifier.width(10.dp))
+                val source = remember(stop.id) { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(if (open) Ink.black else Ink.wash)
+                        .border(Ink.lineWidth, if (open) Ink.black else Ink.line, CircleShape)
+                        .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle }
+                        .semantics {
+                            contentDescription = more
+                            role = Role.Button
+                        }
+                        .clickable(source, indication = null, onClick = onToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(Glyphs.chevron, null, if (open) Ink.paper else Ink.black, 16.dp)
+                }
             }
         }
-        if (open) {
-            val drawerShape = RoundedCornerShape(14.dp)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 44.dp, bottom = 12.dp)
-                    .clip(drawerShape)
-                    .background(Ink.wash)
-                    .border(Ink.lineWidth, Ink.line, drawerShape)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                val extra = when {
-                    next == null -> ""
-                    upcoming.isEmpty() -> none
-                    else -> upcoming.joinToString("   ") { "$it′" }
-                }
-                if (extra.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(Glyphs.clock, null, Ink.black, 15.dp)
-                        Spacer(Modifier.width(6.dp))
-                        BasicText(extra, style = Ink.detailEta)
+        AnimatedVisibility(
+            visible = open,
+            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130)),
+        ) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (!isLast) {
+                        Box(Modifier.width(2.dp).fillMaxHeight().background(Ink.line))
                     }
                 }
-                if (fare != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(Glyphs.fare, null, Ink.mute, 14.dp)
-                        Spacer(Modifier.width(6.dp))
-                        BasicText(stringResource(R.string.fare_line, fare), style = Ink.detailMeta)
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(bottom = 12.dp)
+                        .clip(FieldShape14)
+                        .background(Ink.wash)
+                        .border(Ink.lineWidth, Ink.line, FieldShape14)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    val extra = when {
+                        next == null -> ""
+                        upcoming.isEmpty() -> none
+                        else -> upcoming.joinToString("   ") { "$it′" }
                     }
-                }
-                if (!transfers.isNullOrEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.Top) {
-                        Glyph(Glyphs.transfer, null, Ink.mute, 14.dp)
-                        Spacer(Modifier.width(6.dp))
-                        BasicText(
-                            transfers.joinToString("   "),
-                            style = Ink.detailMeta,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (extra.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Glyphs.clock, null, Ink.black, 15.dp)
+                            Spacer(Modifier.width(6.dp))
+                            AnimatedEtaText(extra, style = Ink.detailEta)
+                        }
+                    }
+                    if (fare != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Glyphs.fare, null, Ink.mute, 14.dp)
+                            Spacer(Modifier.width(6.dp))
+                            BasicText(stringResource(R.string.fare_line, fare), style = Ink.detailMeta)
+                        }
+                    }
+                    if (!transfers.isNullOrEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.Top) {
+                            Glyph(Glyphs.transfer, null, Ink.mute, 14.dp)
+                            Spacer(Modifier.width(6.dp))
+                            BasicText(
+                                transfers.joinToString("   "),
+                                style = Ink.detailMeta,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -457,6 +614,7 @@ private fun GoogleRouteMap(
     }
     DisposableEffect(mapView) {
         onDispose {
+            icons.clear()
             mapView.onPause()
             mapView.onStop()
             mapView.onDestroy()
@@ -498,7 +656,19 @@ private fun placeStops(
         (marker.tag as? String)?.let(onStop)
         true
     }
-    stops.filter { it.lat != 0.0 && it.lng != 0.0 }.forEach { stop ->
+    val valid = stops.filter { it.lat != 0.0 && it.lng != 0.0 }
+    if (valid.size >= 2) {
+        val poly = PolylineOptions()
+            .color(android.graphics.Color.argb(210, 11, 11, 12))
+            .width(10f)
+            .startCap(RoundCap())
+            .endCap(RoundCap())
+            .jointType(JointType.ROUND)
+            .zIndex(1f)
+        valid.forEach { poly.add(LatLng(it.lat, it.lng)) }
+        google.addPolyline(poly)
+    }
+    valid.forEach { stop ->
         val order = if (stop.seq > 0) stop.seq else 0
         val icon = icons.getOrPut(order) { numberedMarker(order) }
         google.addMarker(

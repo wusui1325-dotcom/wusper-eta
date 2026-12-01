@@ -136,4 +136,16 @@
     <string name="help_map_b">这是站点位置示意，不是地图。</string>
     <string name="help_geo_t">港铁距离</string>
     <string name="help_geo_b">距离用车站出口坐标估算，不是月台位置。</string>
+
+    <string name="live_tag">实时</string>
+    <string name="live_now">刚刚更新</string>
+    <string name="live_sec">%1$d 秒前</string>
+    <string name="live_min">%1$d 分钟前</string>
+    <string name="live_syncing">更新中…</string>
+    <string name="empty_saved_title">尚未收藏路线</string>
+    <string name="empty_saved_hint">在路线详情点击书签即可快速追踪到站时间</string>
+    <string name="empty_bus">附近暂无巴士站</string>
+    <string name="empty_rail">附近暂无铁路站</string>
+    <string name="nav_planning">正在规划路线…</string>
+    <string name="map_loading">加载路线图…</string>
 </resources>

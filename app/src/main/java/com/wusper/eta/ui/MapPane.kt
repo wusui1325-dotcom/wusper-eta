@@ -38,6 +38,11 @@ import kotlinx.coroutines.withContext
 
 private data class Plot(val key: String, val lat: Double, val lng: Double, val kind: Int)
 
+private data class PlotBounds(val minLat: Double, val maxLat: Double, val minLng: Double, val maxLng: Double) {
+    val latSpan: Double = (maxLat - minLat).takeIf { it > 1e-6 } ?: 0.002
+    val lngSpan: Double = (maxLng - minLng).takeIf { it > 1e-6 } ?: 0.002
+}
+
 @Composable
 fun MapPane(model: AppModel) {
     val context = LocalContext.current
@@ -93,13 +98,22 @@ private fun Schematic(model: AppModel) {
             if (model.lat != 0.0) add(Plot("here", model.lat, model.lng, 2))
         }
     }
+    val bounds = remember(plots) {
+        if (plots.isEmpty()) null
+        else PlotBounds(
+            minLat = plots.minOf { it.lat },
+            maxLat = plots.maxOf { it.lat },
+            minLng = plots.minOf { it.lng },
+            maxLng = plots.maxOf { it.lng },
+        )
+    }
     Box(Modifier.fillMaxSize().background(Ink.paper)) {
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(plots) {
+                .pointerInput(plots, bounds) {
                     detectTapGestures { tap ->
-                        val hit = hitTest(plots, tap, size.width.toFloat(), size.height.toFloat(), scale, pan)
+                        val hit = hitTest(plots, bounds, tap, size.width.toFloat(), size.height.toFloat(), scale, pan)
                         if (hit != null && !hit.startsWith("mtr:") && hit != "here") model.open(hit)
                     }
                 }
@@ -119,7 +133,7 @@ private fun Schematic(model: AppModel) {
                 drawLine(Ink.line, Offset(0f, h * y / 4f), Offset(w, h * y / 4f), strokeWidth = 1f)
             }
             plots.forEach { plot ->
-                val at = project(plots, plot.lat, plot.lng, w, h, scale, pan)
+                val at = project(bounds, plot.lat, plot.lng, w, h, scale, pan)
                 when (plot.kind) {
                     1 -> drawCircle(Ink.black, 7f, at, style = Stroke(width = 2.2f))
                     2 -> {
@@ -145,16 +159,10 @@ private fun Schematic(model: AppModel) {
     }
 }
 
-private fun project(plots: List<Plot>, lat: Double, lng: Double, w: Float, h: Float, scale: Float, pan: Offset): Offset {
-    if (plots.isEmpty()) return Offset(w / 2f, h / 2f)
-    val minLat = plots.minOf { it.lat }
-    val maxLat = plots.maxOf { it.lat }
-    val minLng = plots.minOf { it.lng }
-    val maxLng = plots.maxOf { it.lng }
-    val latSpan = (maxLat - minLat).takeIf { it > 1e-6 } ?: 0.002
-    val lngSpan = (maxLng - minLng).takeIf { it > 1e-6 } ?: 0.002
-    val nx = ((lng - minLng) / lngSpan).toFloat()
-    val ny = ((maxLat - lat) / latSpan).toFloat()
+private fun project(bounds: PlotBounds?, lat: Double, lng: Double, w: Float, h: Float, scale: Float, pan: Offset): Offset {
+    if (bounds == null) return Offset(w / 2f, h / 2f)
+    val nx = ((lng - bounds.minLng) / bounds.lngSpan).toFloat()
+    val ny = ((bounds.maxLat - lat) / bounds.latSpan).toFloat()
     val cx = w / 2f
     val cy = h / 2f
     val x = cx + (nx - 0.5f) * w * 0.72f * scale + pan.x
@@ -162,11 +170,11 @@ private fun project(plots: List<Plot>, lat: Double, lng: Double, w: Float, h: Fl
     return Offset(x, y)
 }
 
-private fun hitTest(plots: List<Plot>, tap: Offset, w: Float, h: Float, scale: Float, pan: Offset): String? {
+private fun hitTest(plots: List<Plot>, bounds: PlotBounds?, tap: Offset, w: Float, h: Float, scale: Float, pan: Offset): String? {
     var best: String? = null
     var bestD = 40f * 40f
     plots.forEach { plot ->
-        val at = project(plots, plot.lat, plot.lng, w, h, scale, pan)
+        val at = project(bounds, plot.lat, plot.lng, w, h, scale, pan)
         val dx = at.x - tap.x
         val dy = at.y - tap.y
         val d = dx * dx + dy * dy
