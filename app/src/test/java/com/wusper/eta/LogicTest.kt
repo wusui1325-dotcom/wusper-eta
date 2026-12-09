@@ -1,7 +1,7 @@
 package com.wusper.eta
 
 import com.wusper.eta.data.AlongStop
-import com.wusper.eta.ui.Stop
+import com.wusper.eta.data.Stop
 import com.wusper.eta.data.resolveStopFares
 import com.wusper.eta.data.detailStopKey
 import com.wusper.eta.data.filterNearbyRoutes
