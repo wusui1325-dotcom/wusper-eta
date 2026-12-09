@@ -178,9 +178,9 @@
     <string name="ob_preview_stop">Kwun Tong (Yue Man Square) · 35m</string>
     <string name="ob_back">Back</string>
     <string name="ob_next">Next</string>
-    <string name="ob_start">Let's go</string>
+    <string name="ob_start">Let\'s go</string>
     <string name="ob_done_badge">All set</string>
-    <string name="ob_done_title">You're ready to roll!</string>
+    <string name="ob_done_title">You\'re ready to roll!</string>
     <string name="ob_done_encourage">Wishing you smooth, effortless rides today — may your next bus or train arrive right on cue.</string>
     <string name="ob_replay">Replay welcome wizard</string>
     <string name="theme_google_ai_era">Google AI Era Design</string>
