@@ -43,7 +43,6 @@ import com.wusper.eta.data.planMetro
 import com.wusper.eta.data.uniformFit
 import com.wusper.eta.data.METRO_CACHE_MS
 import com.wusper.eta.data.mtrLineOrder
-import com.wusper.eta.data.Stop
 import com.wusper.eta.data.FavRoute
 import com.wusper.eta.data.chooseSecondWidgetRoute
 import com.wusper.eta.data.chooseWidgetRoute
