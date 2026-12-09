@@ -398,7 +398,7 @@ class LogicTest {
     fun `glyphs vector icons contain non-empty path data`() {
         val sample = listOf(
             Glyphs.bus, Glyphs.saved, Glyphs.mtr, Glyphs.search, Glyphs.back,
-            Glyphs.swap, Glyphs.star, Glyphs.starFill, Glyphs.settings, Glyphs.sparkle,
+            Glyphs.swap, Glyphs.refresh, Glyphs.map, Glyphs.settings, Glyphs.sparkle,
         )
         for (icon in sample) {
             assertTrue("Icon ${icon.name} has no nodes", icon.root.size > 0)
