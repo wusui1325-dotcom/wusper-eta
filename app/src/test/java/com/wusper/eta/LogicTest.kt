@@ -1,5 +1,8 @@
 package com.wusper.eta
 
+import androidx.compose.ui.graphics.vector.VectorPath
+import com.wusper.eta.ui.Glyphs
+
 import com.wusper.eta.data.AlongStop
 import com.wusper.eta.data.Stop
 import com.wusper.eta.data.resolveStopFares
@@ -389,5 +392,22 @@ class LogicTest {
         assertTrue(a.startsWith("stop|bus|"))
         val m = mtrStopFavId("KTL", "up", "KWT")
         assertEquals("stop|mtr|KTL|up|KWT", m)
+    }
+
+    @Test
+    fun `glyphs vector icons contain non-empty path data`() {
+        val sample = listOf(
+            Glyphs.bus, Glyphs.saved, Glyphs.mtr, Glyphs.search, Glyphs.back,
+            Glyphs.swap, Glyphs.star, Glyphs.starFill, Glyphs.settings, Glyphs.sparkle,
+        )
+        for (icon in sample) {
+            assertTrue("Icon ${icon.name} has no nodes", icon.root.size > 0)
+            for (i in 0 until icon.root.size) {
+                val node = icon.root[i]
+                if (node is VectorPath) {
+                    assertTrue("Icon ${icon.name} path $i is empty", node.pathData.isNotEmpty())
+                }
+            }
+        }
     }
 }

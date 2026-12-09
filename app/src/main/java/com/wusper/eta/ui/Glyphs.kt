@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
@@ -669,14 +668,13 @@ object Glyphs {
         viewportHeight = 24f,
     ).apply {
         for (d in paths) {
-            path(
+            addPath(
+                pathData = addPathNodes(d),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.9f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
-            ) {
-                addPathNodes(d)
-            }
+            )
         }
     }.build()
 
@@ -688,9 +686,10 @@ object Glyphs {
         viewportHeight = 24f,
     ).apply {
         for (d in paths) {
-            path(fill = SolidColor(Color.Black)) {
-                addPathNodes(d)
-            }
+            addPath(
+                pathData = addPathNodes(d),
+                fill = SolidColor(Color.Black),
+            )
         }
     }.build()
 }

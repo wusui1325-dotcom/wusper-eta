@@ -69,6 +69,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.graphics.SweepGradient
+import android.graphics.Matrix
+import android.graphics.BlurMaskFilter
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import com.wusper.eta.R
 import com.wusper.eta.data.ColorTheme
@@ -124,13 +130,13 @@ object Ink {
         val accent: Color = when (theme) {
             ColorTheme.Mono -> black
             ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF5623A8)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF969FFF) else Color(0xFF5B66E0)
         }
         val onAccent: Color = when (theme) {
             ColorTheme.Mono -> paper
             ColorTheme.YellowPurple -> if (night) Color(0xFF1A0F2E) else Color(0xFFFFF5CC)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFFD9E0F2) else Color(0xFF07223A)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF07152E) else Color(0xFFFFFFFF)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF10132A) else Color(0xFFFFFFFF)
         }
         val accentSoft: Color = when (theme) {
@@ -186,10 +192,11 @@ object Ink {
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFB5BCFF) else Color(0xFF474FA8)
         }
         val s = if (style == DesignStyle.SimpleElder) maxOf(scale, 1.28f) else scale
-        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = 0.2.sp)
-        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.18f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = (-0.2).sp)
+        private val isGai = theme == ColorTheme.GoogleAiEra
+        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = if (isGai) FontWeight.Medium else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.2).sp else 0.2.sp)
+        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.18f else 1f)).sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.38).sp else (-0.2).sp)
         val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.16f else 1f)).sp, fontWeight = FontWeight.Normal, fontFamily = sans)
-        val display = TextStyle(color = black, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = sans, letterSpacing = (-0.6).sp)
+        val display = TextStyle(color = black, fontSize = 28.sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.Bold, fontFamily = sans, letterSpacing = if (isGai) (-0.75).sp else (-0.6).sp)
         val route = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
         val minute = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
         val arrivalRoute = TextStyle(color = black, fontSize = (24f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp)
@@ -238,8 +245,11 @@ object Ink {
             designStyle == DesignStyle.SimpleElder -> 1.5.dp
             else -> 1.dp
         }
+    private val CardShape24 = RoundedCornerShape(24.dp)
     val cardShape: RoundedCornerShape
-        get() = when (designStyle) {
+        get() = if (colorTheme == ColorTheme.GoogleAiEra && designStyle != DesignStyle.SimpleElder) {
+            CardShape24
+        } else when (designStyle) {
             DesignStyle.Frameless -> CardShape20
             DesignStyle.Material -> CardShape20
             DesignStyle.SimpleElder -> CardShape16
@@ -769,14 +779,18 @@ fun HkClock() {
 
 @Composable
 fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
+    val isGai = Ink.colorTheme == ColorTheme.GoogleAiEra
+    val shape = if (isGai) RoundedCornerShape(22.dp) else FieldShape14
+    val bg = if (isGai) (if (Ink.night) Color(0xFF111318) else Color(0xFFFFFFFF)) else Ink.wash
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(FieldShape14)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, FieldShape14)
-            .padding(horizontal = 14.dp),
+            .heightIn(min = if (isGai) 50.dp else 44.dp)
+            .gaiFlowingHalo(enabled = isGai, cornerRadius = 22.dp)
+            .clip(shape)
+            .background(bg)
+            .border(Ink.lineWidth, Ink.line, shape)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -916,53 +930,200 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
 }
 
 /**
- * Subtle 3-Lobe ambient energy field for the Google AI Era Design theme,
- * calibrated to the 90/8/2 coloring rule (pure matte canvas + 2% soft high-chroma radial aura).
+ * Google AI Era Workspace — 7-color high-chroma hue-shifted energy spectrum.
+ * #2B7FFF -> #3CC8FF -> #32D583 -> #FEC802 -> #FC4C4E -> #FE649D -> #8296FF
+ */
+private val GaiSpectrumColors = intArrayOf(
+    0xFF2B7FFF.toInt(),
+    0xFF3CC8FF.toInt(),
+    0xFF32D583.toInt(),
+    0xFFFEC802.toInt(),
+    0xFFFC4C4E.toInt(),
+    0xFFFE649D.toInt(),
+    0xFF8296FF.toInt(),
+    0xFF2B7FFF.toInt(),
+)
+
+private val GaiSpectrumPositions = floatArrayOf(
+    0f,
+    65f / 360f,
+    120f / 360f,
+    175f / 360f,
+    228f / 360f,
+    272f / 360f,
+    318f / 360f,
+    1f,
+)
+
+/**
+ * Dual-layer feathered 7-color flowing conic halo matching `.gai-composer-shell`
+ * (outer vivid blur 28dp + inner tight soft luminance hug 10dp, zero hard 2px border).
+ */
+@Composable
+fun Modifier.gaiFlowingHalo(
+    enabled: Boolean = Ink.colorTheme == ColorTheme.GoogleAiEra,
+    cornerRadius: Dp = 999.dp,
+    intensity: Float = 1f,
+): Modifier {
+    if (!enabled) return this
+    val dark = Ink.night
+    val reduce = Ink.reduceMotion
+    val angle = if (reduce) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "gai_halo")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "gai_angle",
+        ).value
+    }
+    return this.drawBehind {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@drawBehind
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = minOf(cornerRadius.toPx(), h / 2f)
+        val outerBlur = (if (dark) 28.dp else 24.dp).toPx()
+        val innerBlur = 10.dp.toPx()
+        val outerAlpha = ((if (dark) 0.56f else 0.42f) * intensity).coerceIn(0f, 1f)
+        val innerAlpha = ((if (dark) 0.42f else 0.30f) * intensity).coerceIn(0f, 1f)
+
+        val shader = SweepGradient(cx, cy, GaiSpectrumColors, GaiSpectrumPositions)
+        val matrix = Matrix()
+        matrix.setRotate(angle, cx, cy)
+        shader.setLocalMatrix(matrix)
+
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            val outerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.shader = shader
+                this.alpha = (outerAlpha * 255).toInt()
+                this.maskFilter = BlurMaskFilter(outerBlur, BlurMaskFilter.Blur.NORMAL)
+            }
+            val padX = 4.dp.toPx()
+            val padTop = 4.dp.toPx()
+            val padBottom = 8.dp.toPx()
+            native.drawRoundRect(
+                -padX, -padTop, w + padX, h + padBottom,
+                r + padX, r + padX, outerPaint,
+            )
+
+            val innerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.shader = shader
+                this.alpha = (innerAlpha * 255).toInt()
+                this.maskFilter = BlurMaskFilter(innerBlur, BlurMaskFilter.Blur.NORMAL)
+            }
+            val inset = 2.dp.toPx()
+            native.drawRoundRect(
+                -inset, -inset, w + inset, h + inset,
+                r + inset, r + inset, innerPaint,
+            )
+        }
+    }
+}
+
+/**
+ * 3-Lobe Living Background Energy Field for Google AI Era Design (`02-energy-halo.css`),
+ * drifting gently behind the pure matte #FFFFFF / #000000 canvas.
  */
 @Composable
 fun GaiEnergyField(modifier: Modifier = Modifier) {
     if (Ink.colorTheme != ColorTheme.GoogleAiEra) return
     val dark = Ink.night
-    val blueCore = if (dark) Color(0x3032B9FF) else Color(0x2E3CC8FF)
-    val blueEdge = if (dark) Color(0x162B7FFF) else Color(0x162B7FFF)
-    val violetCore = if (dark) Color(0x2A8291FF) else Color(0x2A8296FF)
-    val violetEdge = if (dark) Color(0x14FE5F95) else Color(0x14FE649D)
-    val warmCore = if (dark) Color(0x202ED57D) else Color(0x1E32D583)
-    val warmEdge = if (dark) Color(0x10FEC414) else Color(0x10FEC802)
+    val reduce = Ink.reduceMotion
+    val driftA: Float
+    val driftB: Float
+    val driftC: Float
+    if (reduce) {
+        driftA = 0f; driftB = 0f; driftC = 0f
+    } else {
+        val t = rememberInfiniteTransition(label = "gai_lobes")
+        driftA = t.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(11000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "lobe_a",
+        ).value
+        driftB = t.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "lobe_b",
+        ).value
+        driftC = t.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(15000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "lobe_c",
+        ).value
+    }
+
+    val blueCore = if (dark) Color(0x5C32B9FF) else Color(0x663CC8FF)
+    val blueMid = if (dark) Color(0x362B7FFF) else Color(0x3B2B7FFF)
+    val violetCore = if (dark) Color(0x528291FF) else Color(0x5E8296FF)
+    val violetMid = if (dark) Color(0x38FE5F95) else Color(0x33FE649D)
+    val warmCore = if (dark) Color(0x452ED57D) else Color(0x4A32D583)
+    val warmMid = if (dark) Color(0x2EFEC414) else Color(0x33FEC802)
 
     androidx.compose.foundation.Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val rBlue = w * 0.56f
-        val rViolet = w * 0.52f
-        val rWarm = w * 0.44f
+        val rBlue = w * 0.72f
+        val rViolet = w * 0.68f
+        val rWarm = w * 0.58f
 
+        val cBlue = androidx.compose.ui.geometry.Offset(
+            w * (0.20f + 0.14f * driftA),
+            h * (0.94f - 0.05f * driftA),
+        )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(blueCore, blueEdge, Color.Transparent),
-                center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.96f),
+                0f to blueCore,
+                0.48f to blueMid,
+                0.76f to Color.Transparent,
+                center = cBlue,
                 radius = rBlue,
             ),
             radius = rBlue,
-            center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.96f),
+            center = cBlue,
+        )
+
+        val cViolet = androidx.compose.ui.geometry.Offset(
+            w * (0.82f - 0.16f * driftB),
+            h * (0.92f - 0.06f * driftB),
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(violetCore, violetEdge, Color.Transparent),
-                center = androidx.compose.ui.geometry.Offset(w * 0.74f, h * 0.95f),
+                0f to violetCore,
+                0.52f to violetMid,
+                0.76f to Color.Transparent,
+                center = cViolet,
                 radius = rViolet,
             ),
             radius = rViolet,
-            center = androidx.compose.ui.geometry.Offset(w * 0.74f, h * 0.95f),
+            center = cViolet,
+        )
+
+        val cWarm = androidx.compose.ui.geometry.Offset(
+            w * (0.48f + 0.09f * driftC),
+            h * (0.98f - 0.07f * driftC),
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(warmCore, warmEdge, Color.Transparent),
-                center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 1.02f),
+                0f to warmCore,
+                0.48f to warmMid,
+                0.74f to Color.Transparent,
+                center = cWarm,
                 radius = rWarm,
             ),
             radius = rWarm,
-            center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 1.02f),
+            center = cWarm,
         )
     }
 }

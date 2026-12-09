@@ -377,13 +377,15 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
     ) {
         val barWidth = if (maxWidth > 720.dp) 640.dp else maxWidth
         val itemWidth = barWidth / capsuleItems.size
+        val isGai = Ink.colorTheme == com.wusper.eta.data.ColorTheme.GoogleAiEra
         Box(
             Modifier
                 .width(barWidth)
                 .height(barHeight)
                 .align(Alignment.Center)
+                .gaiFlowingHalo(enabled = isGai, cornerRadius = 999.dp)
                 .clip(PillShape)
-                .background(Ink.bar)
+                .background(if (isGai) (if (Ink.night) Color(0xEB111318) else Color(0xF5FFFFFF)) else Ink.bar)
                 .border(Ink.lineWidth, Ink.line, PillShape),
         ) {
             val density = LocalDensity.current
@@ -402,7 +404,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     .width(pillWidth)
                     .height(pillHeight)
                     .clip(PillShape)
-                    .background(Ink.accent),
+                    .background(if (isGai) Ink.accentSoft else Ink.accent),
             )
             Row(Modifier.fillMaxSize()) {
                 capsuleItems.forEachIndexed { i, item ->
@@ -410,7 +412,9 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     val source = remember(item.tab) { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
                     val pressScale = rememberPressScale(pressed, 0.92f)
-                    val color = lerp(Ink.barInk, Ink.onAccent, cover)
+                    val activeInk = if (isGai) (if (Ink.night) Color(0xFFD9E0F2) else Color(0xFF07223A)) else Ink.onAccent
+                    val idleInk = if (isGai) Ink.mute else Ink.barInk
+                    val color = lerp(idleInk, activeInk, cover)
                     Column(
                         Modifier
                             .weight(1f)
