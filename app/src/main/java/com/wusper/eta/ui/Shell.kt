@@ -1,6 +1,7 @@
 package com.wusper.eta.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import com.wusper.eta.data.ColorTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.dynamicLightColorScheme

@@ -973,7 +973,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }.inStopOrder { it.seq }
         detailStops = ordered
         detailReady = true
-        val ctx = appContext
+        val ctx = app
         if (ctx != null && ordered.size >= 2) {
             scope.launch(Dispatchers.IO) {
                 val book = atlas ?: try { RailAtlas.load(ctx) } catch (_: Exception) { null }
@@ -1613,7 +1613,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         if (token != detailToken) return
         detailStops = stops
         detailReady = true
-        val ctx = appContext
+        val ctx = app
         if (ctx != null && stops.size >= 2) {
             scope.launch(Dispatchers.IO) {
                 val book = atlas ?: try { RailAtlas.load(ctx) } catch (_: Exception) { null }
