@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.FavRoute
 import com.wusper.eta.data.Filter
 import com.wusper.eta.data.Help
 import com.wusper.eta.data.MtrLine
@@ -358,7 +359,9 @@ private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick:
 
 @Composable
 fun SavedPane(model: AppModel) {
-    if (model.savedRoutes.isEmpty() && model.recent.isEmpty()) {
+    val hasFav = model.savedRoutes.isNotEmpty()
+    val hasRecent = model.recentRoutes.isNotEmpty()
+    if (!hasFav && !hasRecent) {
         Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                 EmptyStateCard(
@@ -371,20 +374,105 @@ fun SavedPane(model: AppModel) {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        if (model.savedRoutes.isNotEmpty()) {
+        if (hasFav) {
             Box(Modifier.weight(1f).fillMaxWidth()) { FavoriteRoutes(model) }
         }
-        if (model.recent.isNotEmpty()) {
-            LazyColumn(
+        if (hasRecent) {
+            Box(
                 Modifier
-                    .then(if (model.savedRoutes.isEmpty()) Modifier.weight(1f) else Modifier.heightIn(max = 240.dp))
-                    .padding(horizontal = 20.dp),
+                    .then(if (!hasFav) Modifier.weight(1f) else Modifier.heightIn(max = 260.dp))
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                item { SectionPad(Glyphs.recent, stringResource(R.string.sec_recent)) }
-                items(model.recent, key = { "rc-${it.key}" }) { saved ->
-                    SavedRow(saved) { model.openStop(saved.asStop()) }
+                LazyColumn(
+                    Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    if (!hasFav) {
+                        item(key = "fav-empty-hint") {
+                            EmptyStateCard(
+                                icon = Glyphs.saved,
+                                title = stringResource(R.string.empty_saved_title),
+                                subtitle = stringResource(R.string.empty_saved_hint),
+                            )
+                        }
+                    }
+                    item(key = "rc-head") {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                SectionPad(Glyphs.recent, stringResource(R.string.sec_recent))
+                            }
+                            InkButton(
+                                Glyphs.clear,
+                                stringResource(R.string.cd_clear),
+                                label = stringResource(R.string.cd_clear),
+                            ) {
+                                model.clearRecentRoutes()
+                            }
+                        }
+                    }
+                    items(model.recentRoutes, key = { "rc-${it.id}" }) { item ->
+                        RecentRouteRow(
+                            item = item,
+                            onClick = { model.openRecentRoute(item) },
+                            onRemove = { model.removeRecentRoute(item.id) },
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "recentBg")
+    val icon = opIcon(if (item.line.isNotBlank()) "MTR" else item.co)
+    val sub = buildList {
+        if (item.dest.isNotBlank()) add(stringResource(R.string.to_dest, item.dest))
+        if (item.stopName.isNotBlank()) add(item.stopName)
+    }.joinToString(" · ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(FieldShape14)
+            .background(bg)
+            .border(Ink.lineWidth, Ink.line, FieldShape14)
+            .clickable(source, null, onClick = onClick)
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(icon, null, Ink.black, 17.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            BasicText(
+                item.title.ifBlank { item.route },
+                style = Ink.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (sub.isNotBlank()) {
+                BasicText(sub, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(Glyphs.close, stringResource(R.string.cd_clear), Ink.mute, 14.dp)
         }
     }
 }

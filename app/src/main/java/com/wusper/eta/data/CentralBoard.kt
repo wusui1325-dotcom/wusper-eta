@@ -358,17 +358,7 @@ internal fun centralBoard(): Snapshot {
             ),
         ),
         fav = emptyList(),
-        recent = listOf(
-            SavedStop(
-                key = "CTB|001050",
-                co = "CTB",
-                id = "001050",
-                name = "歷山大廈, 德輔道中",
-                lat = 22.281459,
-                lng = 114.1583,
-                label = "1  10  11  25",
-            ),
-        ),
+        recent = emptyList(),
         origin = null,
         dest = null,
         planMode = "transit",

@@ -82,6 +82,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     val detailFares = mutableStateMapOf<String, Double>()
     var routeFav by mutableStateOf<Set<String>>(emptySet())
     var savedRoutes by mutableStateOf<List<FavRoute>>(emptyList())
+    var recentRoutes by mutableStateOf<List<FavRoute>>(emptyList())
     val favEta = mutableStateMapOf<String, List<EtaSlot>>()
     val etaState = mutableStateMapOf<String, EtaState>()
     val etaSlots = mutableStateMapOf<String, List<EtaSlot>>()
@@ -148,6 +149,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         app = context.applicationContext
         routeFav = UiPrefs.routeFavorites(app!!)
         savedRoutes = UiPrefs.savedRoutes(app!!)
+        recentRoutes = UiPrefs.recentRoutes(app!!)
         scope.launch {
             val ctx = app ?: return@launch
             if (pendingBootSnapshot) {
@@ -617,7 +619,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         showMap = false
         widgetPage = false
         app?.let { ctx ->
-            RouteUsage.record(ctx, focus.asUsage())
+            val used = focus.asUsage()
+            RouteUsage.record(ctx, used)
+            recentRoutes = (listOf(used) + recentRoutes.filterNot { it.id == used.id }).take(10)
+            UiPrefs.setRecentRoutes(ctx, recentRoutes)
             scope.launch(Dispatchers.IO) { com.wusper.eta.widget.EtaWidgets.refreshAll(ctx) }
         }
         detailJob?.cancel()
@@ -794,6 +799,29 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         favNone.remove(id)
         UiPrefs.setRouteFavorites(ctx, routeFav)
         UiPrefs.setSavedRoutes(ctx, savedRoutes)
+    }
+
+    fun openRecentRoute(fav: FavRoute) {
+        val focus = if (fav.line.isNotBlank()) {
+            RouteFocus.Mtr(fav.line, fav.title, fav.side.ifBlank { "up" }, fav.stopId)
+        } else {
+            RouteFocus.Bus(fav.asRoute(), fav.stopId)
+        }
+        openDetail(focus)
+    }
+
+    fun removeRecentRoute(id: String) {
+        val ctx = app ?: return
+        recentRoutes = recentRoutes.filterNot { it.id == id }
+        UiPrefs.setRecentRoutes(ctx, recentRoutes)
+    }
+
+    fun clearRecentRoutes() {
+        val ctx = app ?: return
+        recentRoutes = emptyList()
+        recent = emptyList()
+        UiPrefs.setRecentRoutes(ctx, emptyList())
+        persist()
     }
 
     private fun rememberStopFav(focus: RouteFocus, stop: DetailStop): FavRoute {

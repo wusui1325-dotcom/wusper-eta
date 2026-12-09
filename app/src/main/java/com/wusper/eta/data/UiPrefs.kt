@@ -167,6 +167,63 @@ object UiPrefs {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(ROUTE_ROWS, arr.toString()).apply()
     }
 
+    fun recentRoutes(context: Context): List<FavRoute> {
+        val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(RECENT_ROWS, null) ?: return emptyList()
+        val arr = try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val seen = LinkedHashSet<String>()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank() || !seen.add(id)) continue
+                add(
+                    FavRoute(
+                        id = id,
+                        title = o.optString("title"),
+                        dest = o.optString("dest"),
+                        stopName = o.optString("stop"),
+                        co = o.optString("co"),
+                        route = o.optString("route"),
+                        dir = o.optString("dir"),
+                        serviceType = o.optString("st").ifBlank { "1" },
+                        routeId = o.optString("rid"),
+                        region = o.optString("region"),
+                        stopId = o.optString("sid"),
+                        line = o.optString("line"),
+                        side = o.optString("side"),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun setRecentRoutes(context: Context, routes: List<FavRoute>) {
+        val arr = JSONArray()
+        routes.take(10).forEach { route ->
+            arr.put(
+                JSONObject()
+                    .put("id", route.id)
+                    .put("title", route.title)
+                    .put("dest", route.dest)
+                    .put("stop", route.stopName)
+                    .put("co", route.co)
+                    .put("route", route.route)
+                    .put("dir", route.dir)
+                    .put("st", route.serviceType)
+                    .put("rid", route.routeId)
+                    .put("region", route.region)
+                    .put("sid", route.stopId)
+                    .put("line", route.line)
+                    .put("side", route.side),
+            )
+        }
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(RECENT_ROWS, arr.toString()).apply()
+    }
+
     fun setReduceMotion(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(MOTION, on).apply()
         Ink.reduceMotion = on
