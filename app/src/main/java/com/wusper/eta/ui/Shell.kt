@@ -1,6 +1,10 @@
 package com.wusper.eta.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.foundation.Image
 import androidx.compose.ui.text.style.TextOverflow
 import com.wusper.eta.data.ColorTheme
 import androidx.compose.material3.lightColorScheme
@@ -336,15 +340,13 @@ private fun TopBar(model: AppModel) {
                 .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(if (Ink.isElder) 34.dp else 30.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Ink.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Glyph(Glyphs.bus, null, Ink.onAccent, if (Ink.isElder) 18.dp else 16.dp)
-            }
+            Image(
+                painter = painterResource(R.drawable.ic_logo_mark),
+                contentDescription = "Wusper ETA",
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Ink.black),
+                modifier = Modifier.size(if (Ink.isElder) 32.dp else 28.dp),
+            )
             Spacer(Modifier.width(9.dp))
             BasicText("Wusper ETA", style = Ink.title)
             Spacer(Modifier.weight(1f))

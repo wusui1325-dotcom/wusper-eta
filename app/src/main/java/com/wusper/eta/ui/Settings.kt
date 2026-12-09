@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,7 @@ fun SettingsPane(model: AppModel) {
                 painter = painterResource(R.drawable.ic_logo_lockup),
                 contentDescription = "Wusper ETA",
                 contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Ink.black),
                 modifier = Modifier.fillMaxWidth().height(84.dp),
             )
             Spacer(Modifier.height(6.dp))

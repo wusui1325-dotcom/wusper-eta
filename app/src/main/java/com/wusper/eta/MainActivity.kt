@@ -1,13 +1,19 @@
 package com.wusper.eta
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.UiPrefs
@@ -22,10 +28,32 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        Ink.night = nightMode
         UiPrefs.loadIntoInk(this)
+        window.decorView.setBackgroundColor(Ink.paper.toArgb())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView ->
+                if (Ink.reduceMotion) {
+                    splashView.remove()
+                } else {
+                    splashView.animate()
+                        .alpha(0f)
+                        .setDuration(150L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .setListener(object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                splashView.remove()
+                            }
+                            override fun onAnimationCancel(animation: Animator) {
+                                splashView.remove()
+                            }
+                        })
+                        .start()
+                }
+            }
+        }
         val onboardingDone = UiPrefs.onboardingDone(this)
-        // Zero main-thread blocking: use preloaded snapshot if ready, otherwise start immediately
-        // with centralBoard and swap in cached snapshot asynchronously after Frame 1.
         val early = Boot.snapshotNow()
         val board = early ?: centralBoard()
         val model = held ?: AppModel(board, onboardingDone = onboardingDone).also {
@@ -35,7 +63,7 @@ class MainActivity : ComponentActivity() {
         }
         model.boardWaitMs = 0L
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val lightBars = !Ink.night
+        val lightBars = !nightMode
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars

@@ -81,11 +81,8 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
     var cities by remember { mutableStateOf<List<MetroCity>>(emptyList()) }
     LaunchedEffect(Unit) {
         val allowed = withContext(Dispatchers.IO) { MetroStore.officialCityIds(context) }
-        fun List<MetroCity>.visible() = filter { it.id in allowed }
         val local = withContext(Dispatchers.IO) { MetroStore.bundledCities(context) }
-        cities = local.visible()
-        val remote = withContext(Dispatchers.IO) { MetroStore.cities() }
-        if (!remote.isNullOrEmpty()) cities = remote.visible()
+        cities = local.filter { it.id in allowed }
     }
     Column(modifier.fillMaxSize().background(Ink.paper)) {
         Row(

@@ -968,39 +968,11 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         val idx = index ?: return
         if (token != detailToken) return
         val stations = idx.onLine(focus.code)
-        val ordered = stations.mapIndexed { i, station ->
+        detailStops = stations.mapIndexed { i, station ->
             DetailStop(station.sta, station.name, station.lat, station.lng, i + 1)
         }.inStopOrder { it.seq }
-        detailStops = ordered
+        detailFares.clear()
         detailReady = true
-        val ctx = app
-        if (ctx != null && ordered.size >= 2) {
-            scope.launch(Dispatchers.IO) {
-                val book = atlas ?: try { RailAtlas.load(ctx) } catch (_: Exception) { null }
-                if (book != null) {
-                    if (atlas == null) withContext(Dispatchers.Main) { if (atlas == null) atlas = book }
-                    val table = if (focus.code == "AEL") book.ael else book.heavy
-                    val terminus = if (focus.side == "down") ordered.first() else ordered.last()
-                    val fallbackEnd = if (focus.side == "down") ordered.last() else ordered.first()
-                    val mtrFares = LinkedHashMap<String, Double>(ordered.size)
-                    ordered.forEach { stop ->
-                        val target = if (stop.id == terminus.id) fallbackEnd else terminus
-                        val price = fareBetween(table, stop.id, target.id)
-                            ?: fareBetween(book.heavy, stop.id, target.id)
-                            ?: fareBetween(book.ael, stop.id, target.id)
-                        if (price != null) mtrFares[detailStopKey(stop.seq, stop.id)] = price
-                    }
-                    if (mtrFares.isNotEmpty()) {
-                        withContext(Dispatchers.Main) {
-                            if (token == detailToken) {
-                                detailFares.clear()
-                                detailFares.putAll(mtrFares)
-                            }
-                        }
-                    }
-                }
-            }
-        }
         val gate = Semaphore(6)
         coroutineScope {
         detailStops.forEach { stop ->
@@ -1612,32 +1584,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }
         if (token != detailToken) return
         detailStops = stops
+        detailFares.clear()
         detailReady = true
-        val ctx = app
-        if (ctx != null && stops.size >= 2) {
-            scope.launch(Dispatchers.IO) {
-                val book = atlas ?: try { RailAtlas.load(ctx) } catch (_: Exception) { null }
-                if (book != null) {
-                    if (atlas == null) withContext(Dispatchers.Main) { if (atlas == null) atlas = book }
-                    val terminus = stops.last()
-                    val fallbackEnd = stops.first()
-                    val lrtFares = LinkedHashMap<String, Double>(stops.size)
-                    stops.forEach { stop ->
-                        val target = if (stop.id == terminus.id) fallbackEnd else terminus
-                        val price = fareBetween(book.lrt, stop.id, target.id)
-                        if (price != null) lrtFares[detailStopKey(stop.seq, stop.id)] = price
-                    }
-                    if (lrtFares.isNotEmpty()) {
-                        withContext(Dispatchers.Main) {
-                            if (token == detailToken) {
-                                detailFares.clear()
-                                detailFares.putAll(lrtFares)
-                            }
-                        }
-                    }
-                }
-            }
-        }
         val gate = Semaphore(6)
         coroutineScope {
             detailStops.forEach { stop ->
