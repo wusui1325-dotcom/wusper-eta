@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wusper.eta.R
+import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
@@ -90,57 +92,159 @@ object Ink {
     var textScale by mutableStateOf(1f)
     var highContrast by mutableStateOf(false)
     var reduceMotion by mutableStateOf(false)
+    var colorTheme by mutableStateOf(ColorTheme.Mono)
+    var designStyle by mutableStateOf(DesignStyle.Standard)
     private val sans = FontFamily.SansSerif
 
-    private class Type(val night: Boolean, val contrast: Boolean, val scale: Float) {
-        val paper = if (night) Color(0xFF0A0A0B) else Color(0xFFFFFFFF)
-        val black = if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
-        val mute = if (contrast) black else if (night) Color(0xFF9A9AA1) else Color(0xFF6B6B72)
-        val line = if (contrast) black else if (night) Color(0xFF26262A) else Color(0xFFE5E5EA)
-        val wash = if (night) Color(0xFF151518) else Color(0xFFF6F6F8)
-        val surface = if (night) Color(0xFF1F1F24) else Color(0xFFECECF1)
-        val bar = if (night) Color(0xFF131316) else Color(0xFFFFFFFF)
-        val barInk = if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
-        val word = TextStyle(color = black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = 0.2.sp)
-        val title = TextStyle(color = black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = (-0.2).sp)
-        val body = TextStyle(color = black, fontSize = 15.sp, fontWeight = FontWeight.Normal, fontFamily = sans)
+    val isFrameless: Boolean get() = designStyle == DesignStyle.Frameless
+    val isElder: Boolean get() = designStyle == DesignStyle.SimpleElder
+    val isMaterial: Boolean get() = designStyle == DesignStyle.Material
+    val effectiveScale: Float
+        get() = if (designStyle == DesignStyle.SimpleElder) maxOf(textScale, 1.28f) else textScale
+
+    private class Type(
+        val night: Boolean,
+        val contrast: Boolean,
+        val scale: Float,
+        val theme: ColorTheme,
+        val style: DesignStyle,
+    ) {
+        val paper: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFF0A0A0B) else Color(0xFFFFFFFF)
+            ColorTheme.YellowPurple -> if (night) Color(0xFF150E24) else Color(0xFFFFFDF5)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF000000) else Color(0xFFFFFFFF)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF111326) else Color(0xFFF7F6FF)
+        }
+        val black: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
+            ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF32185E)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFFF2F3F5) else Color(0xFF1F1F1F)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFE6E8FF) else Color(0xFF272A57)
+        }
+        val accent: Color = when (theme) {
+            ColorTheme.Mono -> black
+            ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF5623A8)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF969FFF) else Color(0xFF5B66E0)
+        }
+        val onAccent: Color = when (theme) {
+            ColorTheme.Mono -> paper
+            ColorTheme.YellowPurple -> if (night) Color(0xFF1A0F2E) else Color(0xFFFFF5CC)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFFD9E0F2) else Color(0xFF07223A)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF10132A) else Color(0xFFFFFFFF)
+        }
+        val accentSoft: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFF222228) else Color(0xFFECECF1)
+            ColorTheme.YellowPurple -> if (night) Color(0xFF382661) else Color(0xFFFFF0B8)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF2A2F5C) else Color(0xFFE2E5FF)
+        }
+        val mute: Color = if (contrast || style == DesignStyle.SimpleElder) {
+            black.copy(alpha = 0.82f)
+        } else {
+            when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF9A9AA1) else Color(0xFF6B6B72)
+                ColorTheme.YellowPurple -> if (night) Color(0xFFBBA8DC) else Color(0xFF745B98)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF9CA3AF) else Color(0xFF5F6368)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF9CA3D4) else Color(0xFF686EA3)
+            }
+        }
+        val line: Color = if (contrast) {
+            black
+        } else if (style == DesignStyle.Frameless || style == DesignStyle.Material) {
+            Color.Transparent
+        } else {
+            when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF26262A) else Color(0xFFE5E5EA)
+                ColorTheme.YellowPurple -> if (night) Color(0xFF352659) else Color(0xFFECDFB8)
+                ColorTheme.GoogleAiEra -> if (night) Color(0x12FFFFFF) else Color(0x0D1F1F1F)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF292D52) else Color(0xFFDCDCF7)
+            }
+        }
+        val wash: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFF16161A) else if (style == DesignStyle.Frameless || style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFF6F6F8)
+            ColorTheme.YellowPurple -> if (night) Color(0xFF211738) else Color(0xFFFFF5D1)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF0E0F12) else Color(0xFFF7F8FA)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF1A1D38) else Color(0xFFEEF0FF)
+        }
+        val surface: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFF212127) else Color(0xFFECECF1)
+            ColorTheme.YellowPurple -> if (night) Color(0xFF2F2150) else Color(0xFFF7E5AD)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF17181B) else Color(0xFFF1F3F6)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF25294D) else Color(0xFFDFE3FF)
+        }
+        val bar: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFF131316) else if (style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFFFFFFF)
+            ColorTheme.YellowPurple -> if (night) Color(0xFF1C1330) else Color(0xFFFFF8DF)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFF0C0D0F) else Color(0xFFF4F6F9)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF161933) else Color(0xFFF0F2FF)
+        }
+        val barInk: Color = when (theme) {
+            ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
+            ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF4A1F8A)
+            ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
+            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFB5BCFF) else Color(0xFF474FA8)
+        }
+        val s = if (style == DesignStyle.SimpleElder) maxOf(scale, 1.28f) else scale
+        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = 0.2.sp)
+        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.18f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, letterSpacing = (-0.2).sp)
+        val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.16f else 1f)).sp, fontWeight = FontWeight.Normal, fontFamily = sans)
         val display = TextStyle(color = black, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = sans, letterSpacing = (-0.6).sp)
-        val route = TextStyle(color = black, fontSize = 19.sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
-        val minute = TextStyle(color = black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
-        val arrivalRoute = TextStyle(color = black, fontSize = (24f * scale).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp)
-        val arrivalBound = TextStyle(color = black, fontSize = (16f * scale).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
-        val stopLine = TextStyle(color = black, fontSize = (17f * scale).sp, fontFamily = sans)
-        val stopEta = TextStyle(color = black, fontSize = (17f * scale).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
-        val arrivalStop = TextStyle(color = mute, fontSize = (14f * scale).sp, fontFamily = sans)
-        val arrivalEta = TextStyle(color = black, fontSize = (23f * scale).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
-        val meta = TextStyle(color = mute, fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = sans, fontFeatureSettings = "tnum")
-        val small = TextStyle(color = black, fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = sans)
-        val detailTitle = TextStyle(color = black, fontSize = (18f * scale).sp, fontWeight = FontWeight.Bold, fontFamily = sans, letterSpacing = (-0.2).sp)
-        val detailStop = TextStyle(color = black, fontSize = (18f * scale).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
-        val detailEta = TextStyle(color = black, fontSize = (18f * scale).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum")
-        val detailMeta = TextStyle(color = mute, fontSize = (14f * scale).sp, fontFamily = sans)
-        val toolLabel = TextStyle(color = black, fontSize = (11.5f * scale).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
-        val toolLabelOn = TextStyle(color = paper, fontSize = (11.5f * scale).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans)
+        val route = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
+        val minute = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
+        val arrivalRoute = TextStyle(color = black, fontSize = (24f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp)
+        val arrivalBound = TextStyle(color = black, fontSize = (16f * s).sp, fontWeight = if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium, fontFamily = sans)
+        val stopLine = TextStyle(color = black, fontSize = (17f * s).sp, fontFamily = sans)
+        val stopEta = TextStyle(color = black, fontSize = (17f * s).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
+        val arrivalStop = TextStyle(color = mute, fontSize = (14f * s).sp, fontFamily = sans)
+        val arrivalEta = TextStyle(color = black, fontSize = (23f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
+        val meta = TextStyle(color = mute, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.2f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans, fontFeatureSettings = "tnum")
+        val small = TextStyle(color = black, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.16f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
+        val detailTitle = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, letterSpacing = (-0.2).sp)
+        val detailStop = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium, fontFamily = sans)
+        val detailEta = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum")
+        val detailMeta = TextStyle(color = mute, fontSize = (14f * s).sp, fontFamily = sans)
+        val toolLabel = TextStyle(color = black, fontSize = (11.5f * s).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
+        val toolLabelOn = TextStyle(color = onAccent, fontSize = (11.5f * s).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans)
     }
 
-    private var cached = Type(false, false, 1f)
+    private var cached = Type(false, false, 1f, ColorTheme.Mono, DesignStyle.Standard)
 
     private fun type(): Type {
         val mode = night
         val contrast = highContrast
         val scale = textScale
+        val theme = colorTheme
+        val style = designStyle
         val current = cached
-        if (current.night != mode || current.contrast != contrast || current.scale != scale) {
-            cached = Type(mode, contrast, scale)
+        if (current.night != mode || current.contrast != contrast || current.scale != scale || current.theme != theme || current.style != style) {
+            cached = Type(mode, contrast, scale, theme, style)
         }
         return cached
     }
 
     val paper get() = type().paper
     val black get() = type().black
+    val accent get() = type().accent
+    val onAccent get() = type().onAccent
+    val accentSoft get() = type().accentSoft
     val mute get() = type().mute
     val line get() = type().line
-    val lineWidth get() = if (highContrast) 1.75.dp else 1.dp
+    val lineWidth: Dp
+        get() = when {
+            highContrast -> 1.75.dp
+            designStyle == DesignStyle.Frameless -> 0.dp
+            designStyle == DesignStyle.Material -> 0.dp
+            designStyle == DesignStyle.SimpleElder -> 1.5.dp
+            else -> 1.dp
+        }
+    val cardShape: RoundedCornerShape
+        get() = when (designStyle) {
+            DesignStyle.Frameless -> CardShape20
+            DesignStyle.Material -> CardShape20
+            DesignStyle.SimpleElder -> CardShape16
+            DesignStyle.Standard -> CardShape18
+        }
     val wash get() = type().wash
     val surface get() = type().surface
     val bar get() = type().bar
@@ -284,13 +388,17 @@ fun LiveStatusBar(
         ageSec < 60L -> stringResource(R.string.live_sec, ageSec.toInt())
         else -> stringResource(R.string.live_min, (ageSec / 60L).toInt().coerceAtLeast(1))
     }
-    val spinTransition = rememberInfiniteTransition(label = "refreshSpin")
-    val spinAngle by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
-        label = "spinAngle",
-    )
+    val spinAngle = if (refreshing && !Ink.reduceMotion) {
+        val spinTransition = rememberInfiniteTransition(label = "refreshSpin")
+        spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
+            label = "spinAngle",
+        ).value
+    } else {
+        0f
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.94f)
@@ -632,7 +740,9 @@ fun SectionHead(icon: ImageVector, name: String, help: Help? = null, onHelp: (He
 
 @Composable
 fun Hair() {
-    Box(Modifier.fillMaxWidth().height(Ink.lineWidth).background(Ink.line))
+    if (Ink.lineWidth > 0.dp) {
+        Box(Modifier.fillMaxWidth().height(Ink.lineWidth).background(Ink.line))
+    }
 }
 
 @Composable
@@ -802,5 +912,57 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
             BasicText(body, style = Ink.body)
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/**
+ * Subtle 3-Lobe ambient energy field for the Google AI Era Design theme,
+ * calibrated to the 90/8/2 coloring rule (pure matte canvas + 2% soft high-chroma radial aura).
+ */
+@Composable
+fun GaiEnergyField(modifier: Modifier = Modifier) {
+    if (Ink.colorTheme != ColorTheme.GoogleAiEra) return
+    val dark = Ink.night
+    val blueCore = if (dark) Color(0x3032B9FF) else Color(0x2E3CC8FF)
+    val blueEdge = if (dark) Color(0x162B7FFF) else Color(0x162B7FFF)
+    val violetCore = if (dark) Color(0x2A8291FF) else Color(0x2A8296FF)
+    val violetEdge = if (dark) Color(0x14FE5F95) else Color(0x14FE649D)
+    val warmCore = if (dark) Color(0x202ED57D) else Color(0x1E32D583)
+    val warmEdge = if (dark) Color(0x10FEC414) else Color(0x10FEC802)
+
+    androidx.compose.foundation.Canvas(modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val rBlue = w * 0.56f
+        val rViolet = w * 0.52f
+        val rWarm = w * 0.44f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(blueCore, blueEdge, Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.96f),
+                radius = rBlue,
+            ),
+            radius = rBlue,
+            center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.96f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(violetCore, violetEdge, Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(w * 0.74f, h * 0.95f),
+                radius = rViolet,
+            ),
+            radius = rViolet,
+            center = androidx.compose.ui.geometry.Offset(w * 0.74f, h * 0.95f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(warmCore, warmEdge, Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 1.02f),
+                radius = rWarm,
+            ),
+            radius = rWarm,
+            center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 1.02f),
+        )
     }
 }

@@ -26,7 +26,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-class AppModel(initial: Snapshot) {
+class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
+    var onboardingDone by mutableStateOf(onboardingDone)
+    var onboardingStep by mutableStateOf(0)
+    var pinSupported by mutableStateOf(false)
+    var pendingBootSnapshot: Boolean = false
     var started by mutableStateOf(false)
     var tab by mutableStateOf(initial.tab)
     var filter by mutableStateOf(Filter.All)
@@ -146,8 +150,38 @@ class AppModel(initial: Snapshot) {
         savedRoutes = UiPrefs.savedRoutes(app!!)
         scope.launch {
             val ctx = app ?: return@launch
+            if (pendingBootSnapshot) {
+                pendingBootSnapshot = false
+                val bootSnap = withContext(Dispatchers.IO) { com.wusper.eta.Boot.await() }
+                if (bootSnap.at > lastUpdatedAt && bootSnap.stops.isNotEmpty()) {
+                    tab = bootSnap.tab
+                    lat = bootSnap.lat
+                    lng = bootSnap.lng
+                    radius = bootSnap.radius
+                    openKey = bootSnap.openKey
+                    stops = bootSnap.stops
+                    mtr = bootSnap.mtr
+                    fav = bootSnap.fav
+                    recent = bootSnap.recent
+                    origin = bootSnap.origin
+                    dest = bootSnap.dest
+                    originText = bootSnap.origin?.name.orEmpty()
+                    destText = bootSnap.dest?.name.orEmpty()
+                    planMode = bootSnap.planMode
+                    plan = bootSnap.plan
+                    lastUpdatedAt = bootSnap.at
+                }
+            }
             launch { refreshVisibleEtas() }
-            index = withContext(Dispatchers.IO) { com.wusper.eta.Boot.awaitIndex() ?: MtrIndex.load(ctx) }
+            launch(Dispatchers.IO) {
+                val supported = try {
+                    com.wusper.eta.widget.EtaWidgets.pinSupported(ctx)
+                } catch (_: Exception) {
+                    false
+                }
+                withContext(Dispatchers.Main) { pinSupported = supported }
+            }
+            index = withContext(Dispatchers.IO) { com.wusper.eta.Boot.getOrLoadIndex(ctx) ?: MtrIndex.load(ctx) }
             light = withContext(Dispatchers.IO) { LightRailIndex.load(ctx) }
             remembered = withContext(Dispatchers.IO) { RouteMemory.read(ctx) }
             val pending = query
@@ -605,6 +639,7 @@ class AppModel(initial: Snapshot) {
                 line,
                 intent.getStringExtra("title").orEmpty().ifBlank { line },
                 intent.getStringExtra("side").orEmpty().ifBlank { "up" },
+                intent.getStringExtra("sid").orEmpty(),
             )
         } else {
             val code = intent.getStringExtra("route").orEmpty()
@@ -716,10 +751,24 @@ class AppModel(initial: Snapshot) {
             .distinct()
     }
 
-    fun toggleRouteFav() {
+    fun completeOnboarding() {
+        onboardingDone = true
+        app?.let { UiPrefs.setOnboardingDone(it, true) }
+    }
+
+    fun reopenOnboarding() {
+        showSettings = false
+        onboardingStep = 0
+        onboardingDone = false
+    }
+
+    fun isStopFav(focus: RouteFocus, stopId: String): Boolean =
+        focus.stopFavId(stopId) in routeFav
+
+    fun toggleStopFav(stop: DetailStop) {
         val focus = detail ?: return
         val ctx = app ?: return
-        val id = focus.favId
+        val id = focus.stopFavId(stop.id)
         if (id in routeFav) {
             routeFav = routeFav - id
             savedRoutes = savedRoutes.filterNot { it.id == id }
@@ -727,13 +776,59 @@ class AppModel(initial: Snapshot) {
             favPlain.remove(id)
             favNone.remove(id)
         } else {
-            val row = rememberFav(focus)
+            val row = rememberStopFav(focus, stop)
             routeFav = routeFav + id
             savedRoutes = listOf(row) + savedRoutes.filterNot { it.id == id }
             refreshFavEtas()
         }
         UiPrefs.setRouteFavorites(ctx, routeFav)
         UiPrefs.setSavedRoutes(ctx, savedRoutes)
+    }
+
+    fun removeSavedRoute(id: String) {
+        val ctx = app ?: return
+        routeFav = routeFav - id
+        savedRoutes = savedRoutes.filterNot { it.id == id }
+        favEta.remove(id)
+        favPlain.remove(id)
+        favNone.remove(id)
+        UiPrefs.setRouteFavorites(ctx, routeFav)
+        UiPrefs.setSavedRoutes(ctx, savedRoutes)
+    }
+
+    private fun rememberStopFav(focus: RouteFocus, stop: DetailStop): FavRoute {
+        return when (focus) {
+            is RouteFocus.Bus -> FavRoute(
+                id = focus.stopFavId(stop.id),
+                title = focus.route.route,
+                dest = focus.route.dest,
+                stopName = stop.name,
+                co = focus.route.co,
+                route = focus.route.route,
+                dir = focus.route.dir,
+                serviceType = focus.route.serviceType,
+                routeId = focus.route.routeId,
+                region = focus.route.region,
+                stopId = stop.id,
+            )
+            is RouteFocus.Mtr -> FavRoute(
+                id = focus.stopFavId(stop.id),
+                title = focus.name,
+                dest = "",
+                stopName = stop.name,
+                stopId = stop.id,
+                line = focus.code,
+                side = focus.side,
+            )
+        }
+    }
+
+    fun toggleRouteFav() {
+        val nearest = detailStops.minByOrNull { stop ->
+            if (stop.lat == 0.0 || lat == 0.0) Double.MAX_VALUE
+            else haversineMeters(lat, lng, stop.lat, stop.lng)
+        } ?: detailStops.firstOrNull() ?: return
+        toggleStopFav(nearest)
     }
 
     private fun rememberFav(focus: RouteFocus): FavRoute {
@@ -831,8 +926,10 @@ class AppModel(initial: Snapshot) {
             emptyList()
         }
         if (token != detailToken) return
-        detailStops = stops.map { DetailStop(it.id, it.name, it.lat, it.lng, it.seq) }.inStopOrder { it.seq }
-        stops.forEach { stop -> stop.price?.let { detailFares[stop.id] = it } }
+        val ordered = stops.inStopOrder { it.seq }
+        detailStops = ordered.map { DetailStop(it.id, it.name, it.lat, it.lng, it.seq) }
+        detailFares.clear()
+        detailFares.putAll(resolveStopFares(ordered, emptyMap()))
         detailReady = true
         scope.launch(Dispatchers.IO) {
             val bySeq = try {
@@ -841,12 +938,11 @@ class AppModel(initial: Snapshot) {
                 emptyMap()
             }
             if (token != detailToken || bySeq.isEmpty()) return@launch
+            val resolved = resolveStopFares(ordered, bySeq)
             withContext(Dispatchers.Main) {
                 if (token != detailToken) return@withContext
-                stops.forEach { stop ->
-                    val price = bySeq[stop.seq] ?: return@forEach
-                    detailFares[stop.id] = price
-                }
+                detailFares.clear()
+                detailFares.putAll(resolved)
             }
         }
         val gate = Semaphore(6)
@@ -1101,13 +1197,23 @@ class AppModel(initial: Snapshot) {
     }
 
     private fun reconcileTermini() {
+        val routesWithBoarding = HashSet<String>()
+        stops.forEach { stop ->
+            stop.routes.forEach { route ->
+                if (!isAlightingOnlyStop(stop.name, route.dest)) {
+                    routesWithBoarding.add(routeIdentityKey(route.co, route.route, route.serviceType, route.routeId))
+                }
+            }
+        }
         stops.forEach { stop ->
             stop.routes.forEach { route ->
                 if (shownBound.containsKey(route.key)) return@forEach
-                if (!atDestinationTerminus(stop.name, route.dest)) return@forEach
+                if (!isAlightingOnlyStop(stop.name, route.dest)) return@forEach
+                val ridKey = routeIdentityKey(route.co, route.route, route.serviceType, route.routeId)
+                if (ridKey in routesWithBoarding) return@forEach
                 val local = otherBound(bounds, route)
                 if (local != null) {
-                    if (!atDestinationTerminus(local.stopName, local.dest)) {
+                    if (!isAlightingOnlyStop(local.stopName, local.dest)) {
                         adoptBound(route.key, local, flipGen[route.key] ?: 0)
                     }
                     return@forEach
@@ -1120,7 +1226,7 @@ class AppModel(initial: Snapshot) {
                         null
                     } ?: return@launch
                     if (shownBound.containsKey(route.key)) return@launch
-                    if (atDestinationTerminus(remote.stopName, remote.dest)) return@launch
+                    if (isAlightingOnlyStop(remote.stopName, remote.dest)) return@launch
                     adoptBound(route.key, remote, generation)
                 }
             }

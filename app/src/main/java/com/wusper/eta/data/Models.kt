@@ -8,6 +8,30 @@ enum class Filter { All, Kmb, Ctb, Gmb, Mtr }
 
 enum class EtaState { Loading, Ready, Failed }
 
+enum class ColorTheme(val key: String) {
+    Mono("mono"),
+    YellowPurple("yellow_purple"),
+    GoogleAiEra("google_ai_era"),
+    DreamyVioletBlue("dreamy_violet_blue"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String?): ColorTheme = entries.firstOrNull { it.key == raw } ?: Mono
+    }
+}
+
+enum class DesignStyle(val key: String) {
+    Standard("standard"),
+    Frameless("frameless"),
+    SimpleElder("simple_elder"),
+    Material("material"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String?): DesignStyle = entries.firstOrNull { it.key == raw } ?: Standard
+    }
+}
+
 enum class Help {
     Nearby, Gmb, Scheduled, None, MtrSide, Service, Minutes, Mock, Schematic, MtrGeo, A11y, WidgetAuto, WidgetPin,
 }
@@ -110,6 +134,17 @@ data class FavRoute(
     fun asRoute(): Route = Route(co, route, dir, serviceType, dest, stopId, routeId, region, EtaState.Loading, emptyList())
 }
 
+fun busStopFavId(
+    co: String,
+    route: String,
+    dir: String,
+    serviceType: String,
+    routeId: String,
+    stopId: String,
+): String = "stop|bus|$co|$route|$dir|$serviceType|$routeId|$stopId"
+
+fun mtrStopFavId(code: String, side: String, stopId: String): String = "stop|mtr|$code|$side|$stopId"
+
 data class SavedStop(
     val key: String,
     val co: String,
@@ -157,13 +192,18 @@ sealed class RailFocus {
 
 sealed class RouteFocus {
     abstract val favId: String
+    abstract val focusStopId: String
+    abstract fun stopFavId(stopId: String): String
 
-    data class Bus(val route: Route) : RouteFocus() {
+    data class Bus(val route: Route, override val focusStopId: String = route.stopId) : RouteFocus() {
         override val favId: String = "bus|${route.co}|${route.route}|${route.dir}|${route.serviceType}|${route.routeId}"
+        override fun stopFavId(stopId: String): String =
+            busStopFavId(route.co, route.route, route.dir, route.serviceType, route.routeId, stopId)
     }
 
-    data class Mtr(val code: String, val name: String, val side: String) : RouteFocus() {
+    data class Mtr(val code: String, val name: String, val side: String, override val focusStopId: String = "") : RouteFocus() {
         override val favId: String = "mtr|$code|$side"
+        override fun stopFavId(stopId: String): String = mtrStopFavId(code, side, stopId)
     }
 }
 

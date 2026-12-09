@@ -197,16 +197,125 @@ fun otherBound(bounds: List<BoundHit>, route: Route): BoundHit? {
         .minByOrNull { it.meters }
 }
 
+private val terminusSuffixes = listOf(
+    "公共運輸交匯處",
+    "巴士總站",
+    "專線小巴總站",
+    "小巴總站",
+    "轉車站",
+    "總站",
+    "落客站",
+    "站",
+    "Public Transport Interchange",
+    "Bus Terminus",
+    "Terminus",
+    "PTI",
+)
+
+private fun stripTerminusSuffix(raw: String): String {
+    var s = raw.trim()
+    for (suffix in terminusSuffixes) {
+        if (s.endsWith(suffix, ignoreCase = true) && s.length > suffix.length + 1) {
+            s = s.dropLast(suffix.length).trim()
+        }
+    }
+    return s
+}
+
 fun atDestinationTerminus(stopName: String, dest: String): Boolean {
     val stop = stopName.replace(" ", "")
     val bound = dest.replace(" ", "")
     if (stop.length < 2 || bound.length < 2) return false
-    if (stop == bound || stop.startsWith(bound) || bound.startsWith(stop)) return true
-    val stopHead = headName(stop)
-    val destHead = headName(bound)
-    if (stopHead.length >= 2 && stopHead == destHead) return true
+    if (stop.equals(bound, ignoreCase = true) || stop.startsWith(bound, ignoreCase = true) || bound.startsWith(stop, ignoreCase = true)) {
+        return true
+    }
+    val stopClean = stripTerminusSuffix(stop)
+    val boundClean = stripTerminusSuffix(bound)
+    if (stopClean.length >= 2 && boundClean.length >= 2) {
+        if (stopClean.equals(boundClean, ignoreCase = true) ||
+            stopClean.startsWith(boundClean, ignoreCase = true) ||
+            boundClean.startsWith(stopClean, ignoreCase = true)
+        ) {
+            return true
+        }
+    }
+    val stopHead = stripTerminusSuffix(headName(stop))
+    val destHead = stripTerminusSuffix(headName(bound))
+    if (stopHead.length >= 2 && stopHead.equals(destHead, ignoreCase = true)) return true
     val inner = innerName(bound)
-    return inner.length >= 2 && (stop.contains(inner) || stopHead.contains(inner))
+    if (inner.length >= 2 && (stop.contains(inner, ignoreCase = true) || stopHead.contains(inner, ignoreCase = true))) {
+        return true
+    }
+    return false
+}
+
+fun isAlightingOnlyStop(stopName: String, dest: String): Boolean {
+    val lower = stopName.lowercase()
+    if ("落客" in stopName || "alighting" in lower || "drop off" in lower || "drop-off" in lower) return true
+    return atDestinationTerminus(stopName, dest)
+}
+
+fun routeIdentityKey(co: String, route: String, serviceType: String, routeId: String): String =
+    "$co|$route|$serviceType|$routeId"
+
+/**
+ * Optimizes nearby bus/minibus auto-direction display:
+ * When the user is near both an origin/boarding stop and a terminus/alighting stop
+ * of the same route, hide the alighting-only terminus stop and show the boarding stop.
+ * Within the same route+direction, keep the nearest boarding stop.
+ */
+fun filterNearbyRoutes(items: List<Pair<Stop, Route>>): List<Pair<Stop, Route>> {
+    if (items.isEmpty()) return emptyList()
+    val byRoute = items.groupBy { (_, route) ->
+        routeIdentityKey(route.co, route.route, route.serviceType, route.routeId)
+    }
+    val kept = ArrayList<Pair<Stop, Route>>(items.size)
+    for ((_, group) in byRoute) {
+        val hasBoarding = group.any { (stop, route) -> !isAlightingOnlyStop(stop.name, route.dest) }
+        val filtered = if (hasBoarding) {
+            group.filter { (stop, route) -> !isAlightingOnlyStop(stop.name, route.dest) }
+        } else {
+            group
+        }
+        val byDir = filtered.groupBy { (_, route) -> route.dir }
+        for ((_, dirGroup) in byDir) {
+            val best = dirGroup.minWithOrNull(
+                compareBy<Pair<Stop, Route>>(
+                    { if (isAlightingOnlyStop(it.first.name, it.second.dest)) 1 else 0 },
+                    { it.first.meters },
+                ),
+            )
+            if (best != null) kept.add(best)
+        }
+    }
+    return kept
+}
+
+/**
+ * Deduplicates displayed rows after terminus auto-flipping (`shownBound`) is applied,
+ * ensuring a flipped terminus never duplicates an existing origin/boarding row for the same direction.
+ */
+fun dedupeDisplayedRoutes(items: List<Pair<Stop, Route>>): List<Pair<Stop, Route>> {
+    if (items.isEmpty()) return emptyList()
+    val bestByShown = LinkedHashMap<String, Pair<Stop, Route>>()
+    for (item in items) {
+        val (stop, route) = item
+        val key = "${route.co}|${route.route}|${route.dir}|${route.serviceType}|${route.routeId}"
+        val existing = bestByShown[key]
+        if (existing == null) {
+            bestByShown[key] = item
+        } else {
+            val existingAlighting = isAlightingOnlyStop(existing.first.name, existing.second.dest)
+            val newAlighting = isAlightingOnlyStop(stop.name, route.dest)
+            val replace = when {
+                existingAlighting && !newAlighting -> true
+                !existingAlighting && newAlighting -> false
+                else -> stop.meters < existing.first.meters
+            }
+            if (replace) bestByShown[key] = item
+        }
+    }
+    return bestByShown.values.toList()
 }
 
 private fun headName(value: String): String =
@@ -217,6 +326,45 @@ private fun innerName(value: String): String {
     val close = value.indexOfAny(charArrayOf(')', '）'))
     if (open < 0 || close <= open) return ""
     return value.substring(open + 1, close)
+}
+
+fun detailStopKey(seq: Int, stopId: String): String = "$seq|$stopId"
+
+/**
+ * Resolves the boarding fare for every stop along a route, keyed by `detailStopKey(seq, id)`.
+ * Merges inline stop prices with `/fares` sectional fares, fills intermediate missing gaps
+ * by carrying forward the preceding boarding fare (or looking ahead if the first stop is missing),
+ * and preserves explicit API fares on the last stop (e.g., circular routes) while leaving
+ * non-circular alighting termini null.
+ */
+fun resolveStopFares(stops: List<AlongStop>, bySeq: Map<Int, Double>): Map<String, Double> {
+    if (stops.isEmpty()) return emptyMap()
+    val direct = stops.map { stop ->
+        val raw = stop.price?.takeIf { !it.isNaN() && it > 0.0 }
+            ?: bySeq[stop.seq]?.takeIf { !it.isNaN() && it > 0.0 }
+        raw
+    }
+    val out = LinkedHashMap<String, Double>(stops.size)
+    var lastKnown: Double? = null
+    for (i in stops.indices) {
+        val stop = stops[i]
+        val exact = direct[i]
+        val resolved = when {
+            exact != null -> {
+                lastKnown = exact
+                exact
+            }
+            i < stops.lastIndex -> {
+                lastKnown ?: (i + 1 until stops.lastIndex).firstNotNullOfOrNull { direct[it] }
+                    ?: direct[stops.lastIndex]
+            }
+            else -> null
+        }
+        if (resolved != null && resolved > 0.0) {
+            out[detailStopKey(stop.seq, stop.id)] = resolved
+        }
+    }
+    return out
 }
 
 fun routeSearchRank(query: String, route: String, dest: String): Int? {

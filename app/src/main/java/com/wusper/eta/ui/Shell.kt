@@ -65,10 +65,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.Tab
 import kotlin.math.abs
 
@@ -97,11 +99,15 @@ fun Root(model: AppModel) {
             isAppearanceLightNavigationBars = !dark
         }
     }
+    if (!model.onboardingDone) {
+        OnboardingWizard(model)
+        return
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.locateGranted()
     }
-    LaunchedEffect(model.started) {
-        if (!model.started) return@LaunchedEffect
+    LaunchedEffect(model.started, model.onboardingDone) {
+        if (!model.started || !model.onboardingDone) return@LaunchedEffect
         if (model.permitted(context)) model.locateGranted() else permission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
     }
     val stage = when {
@@ -110,6 +116,7 @@ fun Root(model: AppModel) {
         else -> RootStage.Main
     }
     Box(Modifier.fillMaxSize().background(Ink.paper)) {
+        GaiEnergyField()
         Column(
             Modifier
                 .fillMaxSize()
@@ -206,7 +213,11 @@ private fun MainShell(model: AppModel) {
             enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
             exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(160)) + fadeOut(tween(120)),
         ) {
-            CapsuleBar(model.tab) { model.select(it) }
+            if (Ink.designStyle == DesignStyle.Material) {
+                MaterialNavBar(model.tab) { model.select(it) }
+            } else {
+                CapsuleBar(model.tab) { model.select(it) }
+            }
         }
     }
 }
@@ -222,12 +233,12 @@ private fun TopBar(model: AppModel) {
         ) {
             Box(
                 Modifier
-                    .size(30.dp)
+                    .size(if (Ink.isElder) 34.dp else 30.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Ink.black),
+                    .background(Ink.accent),
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(Glyphs.bus, null, Ink.paper, 16.dp)
+                Glyph(Glyphs.bus, null, Ink.onAccent, if (Ink.isElder) 18.dp else 16.dp)
             }
             Spacer(Modifier.width(9.dp))
             BasicText("Wusper ETA", style = Ink.title)
@@ -238,7 +249,7 @@ private fun TopBar(model: AppModel) {
                 selected = model.widgetSizes,
                 label = stringResource(R.string.widget_add),
             ) { model.widgetSizes = !model.widgetSizes }
-            if (!com.wusper.eta.widget.EtaWidgets.pinSupported(LocalContext.current)) {
+            if (model.started && !model.pinSupported) {
                 Spacer(Modifier.width(4.dp))
                 HelpMark { model.help = com.wusper.eta.data.Help.WidgetPin }
             }
@@ -295,6 +306,60 @@ private val capsuleSpring = spring<Float>(
 )
 
 @Composable
+private fun MaterialNavBar(tab: Tab, onSelect: (Tab) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Ink.bar)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        capsuleItems.forEach { item ->
+            val selected = item.tab == tab
+            val source = remember(item.tab) { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            val scale = rememberPressScale(pressed, 0.94f)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clickable(source, indication = null) { onSelect(item.tab) }
+                    .padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier
+                        .width(56.dp)
+                        .height(32.dp)
+                        .clip(PillShape)
+                        .background(if (selected) Ink.accentSoft else Ink.bar),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(
+                        item.icon,
+                        stringResource(item.label),
+                        if (selected) Ink.accent else Ink.mute,
+                        20.dp,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                BasicText(
+                    stringResource(item.label),
+                    style = Ink.small.copy(
+                        color = if (selected) Ink.black else Ink.mute,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
     val index = capsuleItems.indexOfFirst { it.tab == tab }.coerceAtLeast(0)
     val shift = remember { Animatable(index.toFloat()) }
@@ -302,6 +367,9 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
         if (Ink.reduceMotion) shift.snapTo(index.toFloat())
         else shift.animateTo(index.toFloat(), capsuleSpring)
     }
+    val barHeight = if (Ink.isElder) 76.dp else 68.dp
+    val pillHeight = if (Ink.isElder) 64.dp else 58.dp
+    val iconSize = if (Ink.isElder) 22.dp else 19.dp
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -312,7 +380,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
         Box(
             Modifier
                 .width(barWidth)
-                .height(68.dp)
+                .height(barHeight)
                 .align(Alignment.Center)
                 .clip(PillShape)
                 .background(Ink.bar)
@@ -321,10 +389,9 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
             val density = LocalDensity.current
             val inset = 5.dp
             val pillWidth = itemWidth - inset * 2
-            val pillHeight = 58.dp
             val step = with(density) { itemWidth.toPx() }
             val insetPx = with(density) { inset.toPx() }
-            val topPx = with(density) { ((68.dp - pillHeight) / 2).toPx() }
+            val topPx = with(density) { ((barHeight - pillHeight) / 2).toPx() }
             val liftPx = with(density) { 1.5.dp.toPx() }
             Box(
                 Modifier
@@ -335,7 +402,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     .width(pillWidth)
                     .height(pillHeight)
                     .clip(PillShape)
-                    .background(Ink.barInk),
+                    .background(Ink.accent),
             )
             Row(Modifier.fillMaxSize()) {
                 capsuleItems.forEachIndexed { i, item ->
@@ -343,7 +410,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     val source = remember(item.tab) { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
                     val pressScale = rememberPressScale(pressed, 0.92f)
-                    val color = lerp(Ink.barInk, Ink.bar, cover)
+                    val color = lerp(Ink.barInk, Ink.onAccent, cover)
                     Column(
                         Modifier
                             .weight(1f)
@@ -357,7 +424,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Glyph(item.icon, stringResource(item.label), color, 19.dp)
+                        Glyph(item.icon, stringResource(item.label), color, iconSize)
                         Spacer(Modifier.height(2.dp))
                         BasicText(
                             stringResource(item.label),

@@ -346,4 +346,42 @@ class LogicTest {
         assertEquals(-120.2, pts[0].second, 0.01)
         assertEquals(43.252, pts[2].first, 0.01)
     }
+
+    @Test
+    fun `resolveStopFares fills intermediate gaps and keys by seq and stopId`() {
+        val stops = listOf(
+            AlongStop("CTB", "S1", "中環", 22.28, 114.15, 1, 4.8),
+            AlongStop("CTB", "S2", "歷山大廈", 22.28, 114.16, 2, null),
+            AlongStop("CTB", "S3", "遮打花園", 22.28, 114.16, 3, null),
+            AlongStop("CTB", "S1", "中環(回程)", 22.28, 114.15, 4, 3.6),
+            AlongStop("CTB", "S5", "跑馬地(上)", 22.27, 114.18, 5, null),
+        )
+        val fares = resolveStopFares(stops, mapOf(4 to 3.6))
+        assertEquals(4.8, fares[detailStopKey(1, "S1")]!!, 0.001)
+        assertEquals(4.8, fares[detailStopKey(2, "S2")]!!, 0.001)
+        assertEquals(4.8, fares[detailStopKey(3, "S3")]!!, 0.001)
+        assertEquals(3.6, fares[detailStopKey(4, "S1")]!!, 0.001)
+        assertNull(fares[detailStopKey(5, "S5")])
+    }
+
+    @Test
+    fun `filterNearbyRoutes hides alighting terminus when origin boarding stop is nearby`() {
+        val originRoute = Route("KMB", "101", "O", "1", "堅尼地城", "STOP_A", "", "", EtaState.Ready, emptyList())
+        val terminusRoute = Route("KMB", "101", "I", "1", "觀塘(裕民坊)", "STOP_A", "", "", EtaState.Ready, emptyList())
+        val stop = Stop("KMB|STOP_A", "KMB", "STOP_A", "觀塘(裕民坊)總站", 10, 22.31, 114.22, listOf(originRoute, terminusRoute))
+        val filtered = filterNearbyRoutes(listOf(stop to originRoute, stop to terminusRoute))
+        assertEquals(1, filtered.size)
+        assertEquals("O", filtered.first().second.dir)
+        assertEquals("堅尼地城", filtered.first().second.dest)
+    }
+
+    @Test
+    fun `stop-level favorite ids distinguish different stops on same route`() {
+        val a = busStopFavId("KMB", "101", "O", "1", "", "STOP_1")
+        val b = busStopFavId("KMB", "101", "O", "1", "", "STOP_2")
+        assertTrue(a != b)
+        assertTrue(a.startsWith("stop|bus|"))
+        val m = mtrStopFavId("KTL", "up", "KWT")
+        assertEquals("stop|mtr|KTL|up|KWT", m)
+    }
 }

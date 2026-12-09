@@ -29,6 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.Help
 import com.wusper.eta.data.UiPrefs
 
@@ -59,6 +61,69 @@ fun SettingsPane(model: AppModel) {
                 modifier = Modifier.fillMaxWidth().height(84.dp),
             )
             Spacer(Modifier.height(6.dp))
+
+            // Color Theme Section
+            SectionLabel(Glyphs.palette, stringResource(R.string.theme_section), null)
+            StreamlinedRowButton(
+                icon = Glyphs.palette,
+                label = stringResource(R.string.theme_mono),
+                selected = Ink.colorTheme == ColorTheme.Mono,
+                trailing = null,
+            ) { UiPrefs.setColorTheme(context, ColorTheme.Mono) }
+            StreamlinedRowButton(
+                icon = Glyphs.palette,
+                label = stringResource(R.string.theme_yellow_purple),
+                selected = Ink.colorTheme == ColorTheme.YellowPurple,
+                trailing = null,
+            ) { UiPrefs.setColorTheme(context, ColorTheme.YellowPurple) }
+            StreamlinedRowButton(
+                icon = Glyphs.sparkle,
+                label = stringResource(R.string.theme_google_ai_era),
+                selected = Ink.colorTheme == ColorTheme.GoogleAiEra,
+                trailing = null,
+            ) { UiPrefs.setColorTheme(context, ColorTheme.GoogleAiEra) }
+            StreamlinedRowButton(
+                icon = Glyphs.palette,
+                label = stringResource(R.string.theme_dreamy_violet_blue),
+                selected = Ink.colorTheme == ColorTheme.DreamyVioletBlue,
+                trailing = null,
+            ) { UiPrefs.setColorTheme(context, ColorTheme.DreamyVioletBlue) }
+
+            Spacer(Modifier.height(8.dp))
+            Hair()
+            Spacer(Modifier.height(6.dp))
+
+            // Design Style Section
+            SectionLabel(Glyphs.design, stringResource(R.string.design_section), null)
+            StreamlinedRowButton(
+                icon = Glyphs.design,
+                label = stringResource(R.string.design_standard),
+                selected = Ink.designStyle == DesignStyle.Standard,
+                trailing = null,
+            ) { UiPrefs.setDesignStyle(context, DesignStyle.Standard) }
+            StreamlinedRowButton(
+                icon = Glyphs.frameless,
+                label = stringResource(R.string.design_frameless),
+                selected = Ink.designStyle == DesignStyle.Frameless,
+                trailing = null,
+            ) { UiPrefs.setDesignStyle(context, DesignStyle.Frameless) }
+            StreamlinedRowButton(
+                icon = Glyphs.elder,
+                label = stringResource(R.string.design_elder),
+                selected = Ink.designStyle == DesignStyle.SimpleElder,
+                trailing = null,
+            ) { UiPrefs.setDesignStyle(context, DesignStyle.SimpleElder) }
+            StreamlinedRowButton(
+                icon = Glyphs.material,
+                label = stringResource(R.string.design_material),
+                selected = Ink.designStyle == DesignStyle.Material,
+                trailing = null,
+            ) { UiPrefs.setDesignStyle(context, DesignStyle.Material) }
+
+            Spacer(Modifier.height(8.dp))
+            Hair()
+            Spacer(Modifier.height(6.dp))
+
             SectionLabel(Glyphs.language, stringResource(R.string.language), null)
             LanguageChoice("繁體中文", lang == UiPrefs.HANT) { applyLanguage(context, UiPrefs.HANT) }
             LanguageChoice("簡体中文", lang == UiPrefs.HANS) { applyLanguage(context, UiPrefs.HANS) }
@@ -110,6 +175,12 @@ fun SettingsPane(model: AppModel) {
                 label = stringResource(R.string.widget_section),
             ) {
                 model.widgetPage = true
+            }
+            StreamlinedRowButton(
+                icon = Glyphs.replay,
+                label = stringResource(R.string.ob_replay),
+            ) {
+                model.reopenOnboarding()
             }
             Spacer(Modifier.height(16.dp))
         }

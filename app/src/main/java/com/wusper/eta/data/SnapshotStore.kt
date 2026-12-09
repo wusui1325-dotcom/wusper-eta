@@ -1,16 +1,36 @@
 package com.wusper.eta.data
 
 import android.content.Context
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
 object SnapshotStore {
+    private const val BIN_FILE = "board.bin"
     private const val FILE = "board.json"
     private const val MAX_BYTES = 100_000
     private const val FRESH_MS = 180_000L
+    private const val BIN_MAGIC = 0x57535032 // "WSP2"
+    private const val BIN_VERSION = 1
+
+    fun hasCache(context: Context): Boolean {
+        val bin = File(context.filesDir, BIN_FILE)
+        if (bin.isFile && bin.length() in 16..MAX_BYTES) return true
+        val json = File(context.filesDir, FILE)
+        return json.isFile && json.length() in 32..MAX_BYTES
+    }
 
     fun read(context: Context): Snapshot {
+        val bin = File(context.filesDir, BIN_FILE)
+        if (bin.isFile && bin.length() in 16..MAX_BYTES) {
+            readBinary(bin)?.let { return paint(it) }
+        }
         val file = File(context.filesDir, FILE)
         if (file.isFile && file.length() in 32..MAX_BYTES) {
             parse(readText(file))?.let { return paint(it) }
@@ -21,11 +41,15 @@ object SnapshotStore {
     fun write(context: Context, snapshot: Snapshot) {
         val dir = context.filesDir
         if (!dir.exists()) dir.mkdirs()
-        val tmp = File(dir, "$FILE.tmp")
-        tmp.writeText(toJson(snapshot).toString())
-        val dest = File(dir, FILE)
-        if (!tmp.renameTo(dest)) {
-            dest.writeText(tmp.readText())
+        val tmp = File(dir, "$BIN_FILE.tmp")
+        try {
+            writeBinary(tmp, snapshot)
+            val dest = File(dir, BIN_FILE)
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
             tmp.delete()
         }
     }
@@ -36,6 +60,315 @@ object SnapshotStore {
         val fresh = snapshot.at > 0 && System.currentTimeMillis() - snapshot.at < FRESH_MS
         return if (fresh) snapshot else snapshot.cleared()
     }
+
+    private fun writeBinary(file: File, snapshot: Snapshot) {
+        DataOutputStream(BufferedOutputStream(FileOutputStream(file), 4096)).use { out ->
+            out.writeInt(BIN_MAGIC)
+            out.writeByte(BIN_VERSION)
+            out.writeLong(snapshot.at)
+            out.writeByte(snapshot.tab.ordinal)
+            out.writeDouble(snapshot.lat)
+            out.writeDouble(snapshot.lng)
+            out.writeInt(snapshot.radius)
+            out.writeUTF(snapshot.openKey)
+
+            val stops = snapshot.stops.take(10)
+            out.writeShort(stops.size)
+            for (s in stops) {
+                out.writeUTF(s.key)
+                out.writeUTF(s.co)
+                out.writeUTF(s.id)
+                out.writeUTF(s.name)
+                out.writeInt(s.meters)
+                out.writeDouble(s.lat)
+                out.writeDouble(s.lng)
+                val routes = s.routes.take(6)
+                out.writeShort(routes.size)
+                for (r in routes) {
+                    out.writeUTF(r.co)
+                    out.writeUTF(r.route)
+                    out.writeUTF(r.dir)
+                    out.writeUTF(r.serviceType)
+                    out.writeUTF(r.dest)
+                    out.writeUTF(r.stopId)
+                    out.writeUTF(r.routeId)
+                    out.writeUTF(r.region)
+                    out.writeByte(r.state.ordinal)
+                    val etas = r.etas.take(3)
+                    out.writeByte(etas.size)
+                    for (e in etas) {
+                        out.writeInt(e.minutes ?: Int.MIN_VALUE)
+                        out.writeBoolean(e.scheduled)
+                    }
+                }
+            }
+
+            val mtr = snapshot.mtr.take(4)
+            out.writeShort(mtr.size)
+            for (m in mtr) {
+                out.writeUTF(m.sta)
+                out.writeUTF(m.name)
+                out.writeInt(m.meters)
+                out.writeDouble(m.lat)
+                out.writeDouble(m.lng)
+                out.writeShort(m.lines.size)
+                for (l in m.lines) {
+                    out.writeUTF(l.code)
+                    out.writeUTF(l.name)
+                    val up = l.up.take(3)
+                    out.writeByte(up.size)
+                    for (t in up) {
+                        out.writeInt(t.minutes ?: Int.MIN_VALUE)
+                        out.writeUTF(t.dest)
+                        out.writeBoolean(t.scheduled)
+                        out.writeUTF(t.platform)
+                    }
+                    val down = l.down.take(3)
+                    out.writeByte(down.size)
+                    for (t in down) {
+                        out.writeInt(t.minutes ?: Int.MIN_VALUE)
+                        out.writeUTF(t.dest)
+                        out.writeBoolean(t.scheduled)
+                        out.writeUTF(t.platform)
+                    }
+                }
+            }
+
+            writeSavedList(out, snapshot.fav.take(12))
+            writeSavedList(out, snapshot.recent.take(8))
+            writePlace(out, snapshot.origin)
+            writePlace(out, snapshot.dest)
+            out.writeUTF(snapshot.planMode)
+            val plan = snapshot.plan
+            out.writeBoolean(plan != null)
+            if (plan != null) {
+                out.writeBoolean(plan.mock)
+                out.writeInt(plan.minutes)
+                out.writeInt(plan.minutesMax)
+                out.writeInt(plan.walkMinutes)
+                out.writeDouble(plan.fare ?: Double.NaN)
+                out.writeInt(plan.meters)
+                out.writeUTF(plan.poly)
+                val steps = plan.steps.take(12)
+                out.writeShort(steps.size)
+                for (st in steps) {
+                    out.writeUTF(st.mode)
+                    out.writeUTF(st.title)
+                    out.writeUTF(st.detail)
+                    out.writeInt(st.minutes)
+                }
+                val rides = plan.rides.take(12)
+                out.writeShort(rides.size)
+                for (rd in rides) {
+                    out.writeUTF(rd.kind)
+                    out.writeUTF(rd.name)
+                    out.writeUTF(rd.board)
+                    out.writeUTF(rd.alight)
+                    out.writeInt(rd.minutes)
+                    out.writeInt(rd.minutesMax)
+                    out.writeDouble(rd.fare ?: Double.NaN)
+                }
+            }
+        }
+    }
+
+    private fun readBinary(file: File): Snapshot? = try {
+        DataInputStream(BufferedInputStream(FileInputStream(file), 4096)).use { inp ->
+            if (inp.readInt() != BIN_MAGIC) return null
+            if (inp.readUnsignedByte() != BIN_VERSION) return null
+            val at = inp.readLong()
+            val tabIdx = inp.readUnsignedByte()
+            val tab = Tab.entries.getOrElse(tabIdx) { Tab.Bus }
+            val lat = inp.readDouble()
+            val lng = inp.readDouble()
+            val radius = inp.readInt().coerceIn(200, 1200)
+            val openKey = inp.readUTF()
+
+            val stopCount = inp.readUnsignedShort()
+            val stops = ArrayList<Stop>(stopCount)
+            repeat(stopCount) {
+                val key = inp.readUTF()
+                val co = inp.readUTF()
+                val id = inp.readUTF()
+                val name = inp.readUTF()
+                val meters = inp.readInt()
+                val sLat = inp.readDouble()
+                val sLng = inp.readDouble()
+                val routeCount = inp.readUnsignedShort()
+                val routes = ArrayList<Route>(routeCount)
+                repeat(routeCount) {
+                    val rCo = inp.readUTF()
+                    val code = inp.readUTF()
+                    val dir = inp.readUTF()
+                    val st = inp.readUTF()
+                    val dest = inp.readUTF()
+                    val stopId = inp.readUTF()
+                    val routeId = inp.readUTF()
+                    val region = inp.readUTF()
+                    val stateOrd = inp.readUnsignedByte()
+                    val state = EtaState.entries.getOrElse(stateOrd) { EtaState.Loading }
+                    val etaCount = inp.readUnsignedByte()
+                    val etas = ArrayList<EtaSlot>(etaCount)
+                    repeat(etaCount) {
+                        val m = inp.readInt()
+                        val sch = inp.readBoolean()
+                        etas.add(EtaSlot(if (m == Int.MIN_VALUE) null else m, sch))
+                    }
+                    routes.add(
+                        Route(
+                            co = rCo,
+                            route = code,
+                            dir = dir,
+                            serviceType = st.ifBlank { "1" },
+                            dest = dest,
+                            stopId = stopId.ifBlank { id },
+                            routeId = routeId,
+                            region = region,
+                            state = if (etas.isEmpty() && state == EtaState.Ready) EtaState.Loading else state,
+                            etas = etas,
+                        ),
+                    )
+                }
+                stops.add(Stop(key, co, id, name, meters, sLat, sLng, routes))
+            }
+
+            val mtrCount = inp.readUnsignedShort()
+            val mtr = ArrayList<MtrStop>(mtrCount)
+            repeat(mtrCount) {
+                val sta = inp.readUTF()
+                val name = inp.readUTF()
+                val meters = inp.readInt()
+                val mLat = inp.readDouble()
+                val mLng = inp.readDouble()
+                val lineCount = inp.readUnsignedShort()
+                val lines = ArrayList<MtrLine>(lineCount)
+                repeat(lineCount) {
+                    val code = inp.readUTF()
+                    val lName = inp.readUTF()
+                    val upCount = inp.readUnsignedByte()
+                    val up = ArrayList<MtrTrain>(upCount)
+                    repeat(upCount) {
+                        val m = inp.readInt()
+                        up.add(MtrTrain(if (m == Int.MIN_VALUE) null else m, inp.readUTF(), inp.readBoolean(), inp.readUTF()))
+                    }
+                    val downCount = inp.readUnsignedByte()
+                    val down = ArrayList<MtrTrain>(downCount)
+                    repeat(downCount) {
+                        val m = inp.readInt()
+                        down.add(MtrTrain(if (m == Int.MIN_VALUE) null else m, inp.readUTF(), inp.readBoolean(), inp.readUTF()))
+                    }
+                    lines.add(MtrLine(code, lName, up, down))
+                }
+                mtr.add(MtrStop(sta, name, meters, mLat, mLng, lines))
+            }
+
+            val fav = readSavedList(inp)
+            val recent = readSavedList(inp)
+            val origin = readPlace(inp)
+            val dest = readPlace(inp)
+            val planMode = inp.readUTF().ifBlank { "transit" }
+            val plan = if (inp.readBoolean()) {
+                val mock = inp.readBoolean()
+                val mins = inp.readInt()
+                val max = inp.readInt()
+                val walk = inp.readInt()
+                val fareRaw = inp.readDouble()
+                val meters = inp.readInt()
+                val poly = inp.readUTF()
+                val stepCount = inp.readUnsignedShort()
+                val steps = ArrayList<PlanStep>(stepCount)
+                repeat(stepCount) {
+                    steps.add(PlanStep(inp.readUTF(), inp.readUTF(), inp.readUTF(), inp.readInt()))
+                }
+                val rideCount = inp.readUnsignedShort()
+                val rides = ArrayList<RideLeg>(rideCount)
+                repeat(rideCount) {
+                    val kind = inp.readUTF()
+                    val name = inp.readUTF()
+                    val board = inp.readUTF()
+                    val alight = inp.readUTF()
+                    val rMin = inp.readInt()
+                    val rMax = inp.readInt()
+                    val rFare = inp.readDouble()
+                    rides.add(
+                        RideLeg(
+                            kind,
+                            name,
+                            board,
+                            alight,
+                            rMin,
+                            rMax,
+                            rFare.takeIf { !it.isNaN() && it > 0.0 },
+                        ),
+                    )
+                }
+                TripPlan(
+                    mock,
+                    mins,
+                    meters,
+                    steps,
+                    poly,
+                    max,
+                    rides,
+                    walk,
+                    fareRaw.takeIf { !it.isNaN() && it > 0.0 },
+                )
+            } else {
+                null
+            }
+
+            Snapshot(
+                at = at,
+                tab = tab,
+                lat = lat,
+                lng = lng,
+                radius = radius,
+                openKey = openKey,
+                stops = stops,
+                mtr = mtr,
+                fav = fav,
+                recent = recent,
+                origin = origin,
+                dest = dest,
+                planMode = planMode,
+                plan = plan,
+            )
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun writeSavedList(out: DataOutputStream, list: List<SavedStop>) {
+        out.writeShort(list.size)
+        for (s in list) {
+            out.writeUTF(s.key)
+            out.writeUTF(s.co)
+            out.writeUTF(s.id)
+            out.writeUTF(s.name)
+            out.writeDouble(s.lat)
+            out.writeDouble(s.lng)
+            out.writeUTF(s.label)
+        }
+    }
+
+    private fun readSavedList(inp: DataInputStream): List<SavedStop> {
+        val n = inp.readUnsignedShort()
+        return List(n) {
+            SavedStop(inp.readUTF(), inp.readUTF(), inp.readUTF(), inp.readUTF(), inp.readDouble(), inp.readDouble(), inp.readUTF())
+        }
+    }
+
+    private fun writePlace(out: DataOutputStream, p: Place?) {
+        out.writeBoolean(p != null)
+        if (p != null) {
+            out.writeUTF(p.name)
+            out.writeDouble(p.lat)
+            out.writeDouble(p.lng)
+        }
+    }
+
+    private fun readPlace(inp: DataInputStream): Place? =
+        if (inp.readBoolean()) Place(inp.readUTF(), inp.readDouble(), inp.readDouble()) else null
 
     fun parse(text: String): Snapshot? = try {
         val o = JSONObject(text)
@@ -76,7 +409,6 @@ object SnapshotStore {
         put("planMode", snapshot.planMode)
         put("plan", snapshot.plan?.json() ?: JSONObject.NULL)
     }
-
 }
 
 private fun tabOf(raw: String): Tab = when (raw.lowercase()) {

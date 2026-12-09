@@ -15,9 +15,17 @@ object UiPrefs {
     private const val MOTION = "reduce_motion"
     private const val ROUTES = "route_fav"
     private const val ROUTE_ROWS = "route_fav_rows"
+    private const val COLOR_THEME = "color_theme"
+    private const val DESIGN_STYLE = "design_style"
+    private const val ONBOARDING_DONE = "onboarding_done"
     const val HANT = "zh-TW"
     const val HANS = "zh-CN"
     const val EN = "en"
+
+    /** Warms up SharedPreferences on a background thread during process boot. */
+    fun preload(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT)
+    }
 
     fun wrap(base: Context): Context {
         val lang = base.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
@@ -36,10 +44,35 @@ object UiPrefs {
         Ink.textScale = if (prefs.getBoolean(LARGE, false)) 1.28f else 1f
         Ink.highContrast = prefs.getBoolean(CONTRAST, false)
         Ink.reduceMotion = prefs.getBoolean(MOTION, false)
+        Ink.colorTheme = ColorTheme.fromKey(prefs.getString(COLOR_THEME, null))
+        Ink.designStyle = DesignStyle.fromKey(prefs.getString(DESIGN_STYLE, null))
     }
 
     fun setLanguage(context: Context, tag: String) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LANG, tag).commit()
+    }
+
+    fun colorTheme(context: Context): ColorTheme =
+        ColorTheme.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(COLOR_THEME, null))
+
+    fun setColorTheme(context: Context, theme: ColorTheme) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(COLOR_THEME, theme.key).apply()
+        Ink.colorTheme = theme
+    }
+
+    fun designStyle(context: Context): DesignStyle =
+        DesignStyle.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(DESIGN_STYLE, null))
+
+    fun setDesignStyle(context: Context, style: DesignStyle) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(DESIGN_STYLE, style.key).apply()
+        Ink.designStyle = style
+    }
+
+    fun onboardingDone(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(ONBOARDING_DONE, false)
+
+    fun setOnboardingDone(context: Context, done: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(ONBOARDING_DONE, done).apply()
     }
 
     fun setLargeText(context: Context, on: Boolean) {
@@ -52,8 +85,11 @@ object UiPrefs {
         Ink.highContrast = on
     }
 
-    fun routeFavorites(context: Context): Set<String> =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getStringSet(ROUTES, emptySet())?.toSet().orEmpty()
+    fun routeFavorites(context: Context): Set<String> {
+        val rows = savedRoutes(context)
+        if (rows.isNotEmpty()) return rows.map { it.id }.toSet()
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getStringSet(ROUTES, emptySet())?.toSet().orEmpty()
+    }
 
     fun setRouteFavorites(context: Context, ids: Set<String>) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putStringSet(ROUTES, HashSet(ids)).apply()
@@ -66,26 +102,42 @@ object UiPrefs {
         } catch (_: Exception) {
             return emptyList()
         }
+        val seen = LinkedHashSet<String>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id")
-                if (id.isBlank()) continue
+                val rawId = o.optString("id")
+                if (rawId.isBlank()) continue
+                val co = o.optString("co")
+                val route = o.optString("route")
+                val dir = o.optString("dir")
+                val st = o.optString("st").ifBlank { "1" }
+                val rid = o.optString("rid")
+                val sid = o.optString("sid")
+                val line = o.optString("line")
+                val side = o.optString("side")
+                val normalizedId = when {
+                    rawId.startsWith("stop|") -> rawId
+                    line.isNotBlank() && sid.isNotBlank() -> mtrStopFavId(line, side.ifBlank { "up" }, sid)
+                    route.isNotBlank() && sid.isNotBlank() -> busStopFavId(co, route, dir, st, rid, sid)
+                    else -> rawId
+                }
+                if (!seen.add(normalizedId)) continue
                 add(
                     FavRoute(
-                        id = id,
+                        id = normalizedId,
                         title = o.optString("title"),
                         dest = o.optString("dest"),
                         stopName = o.optString("stop"),
-                        co = o.optString("co"),
-                        route = o.optString("route"),
-                        dir = o.optString("dir"),
-                        serviceType = o.optString("st").ifBlank { "1" },
-                        routeId = o.optString("rid"),
+                        co = co,
+                        route = route,
+                        dir = dir,
+                        serviceType = st,
+                        routeId = rid,
                         region = o.optString("region"),
-                        stopId = o.optString("sid"),
-                        line = o.optString("line"),
-                        side = o.optString("side"),
+                        stopId = sid,
+                        line = line,
+                        side = side,
                     ),
                 )
             }

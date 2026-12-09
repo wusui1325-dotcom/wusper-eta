@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.UiPrefs
+import com.wusper.eta.data.centralBoard
+import com.wusper.eta.ui.Ink
 import com.wusper.eta.ui.Root
 
 class MainActivity : ComponentActivity() {
@@ -21,18 +23,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UiPrefs.loadIntoInk(this)
-        val boardWait = SystemClock.elapsedRealtime()
-        val board = Boot.await()
-        val waited = SystemClock.elapsedRealtime() - boardWait
-        val model = held ?: AppModel(board).also {
+        val onboardingDone = UiPrefs.onboardingDone(this)
+        // Zero main-thread blocking: use preloaded snapshot if ready, otherwise start immediately
+        // with centralBoard and swap in cached snapshot asynchronously after Frame 1.
+        val early = Boot.snapshotNow()
+        val board = early ?: centralBoard()
+        val model = held ?: AppModel(board, onboardingDone = onboardingDone).also {
             it.bootAt = android.os.Process.getStartElapsedRealtime()
+            it.pendingBootSnapshot = (early == null)
             held = it
         }
-        model.boardWaitMs = waited
+        model.boardWaitMs = 0L
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val lightBars = !Ink.night
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
         }
         setContent { Root(model) }
         val observer = window.decorView.viewTreeObserver
@@ -46,6 +52,10 @@ class MainActivity : ComponentActivity() {
                     "first frame ${SystemClock.elapsedRealtime() - model.bootAt}ms parse ${Boot.parseMs}ms wait ${model.boardWaitMs}ms cache ${Boot.fromCache}",
                 )
                 window.decorView.post {
+                    try {
+                        reportFullyDrawn()
+                    } catch (_: Exception) {
+                    }
                     model.start(applicationContext)
                     model.onForeground()
                     model.openWidget(intent)

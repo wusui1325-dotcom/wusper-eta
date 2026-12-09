@@ -57,6 +57,8 @@ import com.wusper.eta.data.Route
 import com.wusper.eta.data.RouteFocus
 import com.wusper.eta.data.Stop
 import com.wusper.eta.data.TrainBoard
+import com.wusper.eta.data.dedupeDisplayedRoutes
+import com.wusper.eta.data.filterNearbyRoutes
 import com.wusper.eta.data.formatMeters
 
 private enum class Live { None, Bus, Fav }
@@ -75,6 +77,7 @@ private data class Arrival(
     val icon: ImageVector,
     val live: Live = Live.None,
     val boardKey: String? = null,
+    val favId: String? = null,
 )
 
 private sealed class Flip {
@@ -106,13 +109,14 @@ fun FavoriteRoutes(model: AppModel) {
                 help = null,
                 flip = null,
                 focus = if (fav.line.isNotBlank()) {
-                    RouteFocus.Mtr(fav.line, fav.title, fav.side)
+                    RouteFocus.Mtr(fav.line, fav.title, fav.side, fav.stopId)
                 } else {
-                    RouteFocus.Bus(fav.asRoute())
+                    RouteFocus.Bus(fav.asRoute(), fav.stopId)
                 },
                 meters = 0,
                 icon = if (fav.line.isNotBlank()) Glyphs.mtr else modeIcon(fav.co),
                 live = Live.Fav,
+                favId = fav.id,
             )
         }.byLiveEtaThenDistance()
     }
@@ -136,6 +140,7 @@ fun FavoriteRoutes(model: AppModel) {
                 row = row.shown(model),
                 onHelp = { model.help = it },
                 onFlip = {},
+                onUnfav = row.favId?.let { id -> { model.removeSavedRoute(id) } },
                 modifier = Modifier.animateItem(),
             ) { row.focus?.let { model.openDetail(it) } }
         }
@@ -307,35 +312,58 @@ private fun busArrivals(
 ): List<Arrival> {
     val ranked = stops
         .filter { it.co != "MTR" && it.routes.isNotEmpty() }
-        .sortedBy { distanceOf(it.lat, it.lng, it.meters, lat, lng) }
-    return ranked.flatMap { stop ->
-        val meters = distanceOf(stop.lat, stop.lng, stop.meters, lat, lng)
-        stop.routes.map { route ->
-            val hit = shown[route.key]
+        .map { stop -> stop.copy(meters = distanceOf(stop.lat, stop.lng, stop.meters, lat, lng)) }
+        .sortedBy { it.meters }
+
+    // Step 1: Hide alighting-only / destination-terminus stops when a boarding stop of the same route is nearby
+    val rawPairs = ranked.flatMap { stop -> stop.routes.map { route -> stop to route } }
+    val filteredPairs = filterNearbyRoutes(rawPairs)
+
+    // Step 2: Project any flipped bounds and deduplicate effective displayed directions
+    val projectedPairs = filteredPairs.map { (stop, route) ->
+        val hit = shown[route.key]
+        val displayStop = if (hit != null) stop.copy(name = hit.stopName, meters = hit.meters.takeIf { it > 0 } ?: stop.meters) else stop
+        val displayRoute = hit?.asRoute() ?: route
+        Triple(route, displayStop, displayRoute)
+    }
+    val dedupedKeys = dedupeDisplayedRoutes(projectedPairs.map { it.second to it.third })
+        .map { "${it.second.co}|${it.second.route}|${it.second.dir}|${it.second.serviceType}|${it.second.routeId}|${it.first.name}" }
+        .toHashSet()
+
+    val kept = ArrayList<Arrival>(projectedPairs.size)
+    val seenDisplayed = HashSet<String>()
+    for ((origRoute, displayStop, displayRoute) in projectedPairs) {
+        val sig = "${displayRoute.co}|${displayRoute.route}|${displayRoute.dir}|${displayRoute.serviceType}|${displayRoute.routeId}|${displayStop.name}"
+        if (sig !in dedupedKeys) continue
+        val dirSig = "${displayRoute.co}|${displayRoute.route}|${displayRoute.dir}|${displayRoute.serviceType}|${displayRoute.routeId}"
+        if (!seenDisplayed.add(dirSig)) continue
+        val hit = shown[origRoute.key]
+        kept.add(
             Arrival(
-                key = route.key,
-                route = route.route,
-                dest = hit?.dest ?: route.dest,
-                stop = hit?.stopName ?: stop.name,
+                key = origRoute.key,
+                route = origRoute.route,
+                dest = hit?.dest ?: origRoute.dest,
+                stop = hit?.stopName ?: displayStop.name,
                 state = if (hit != null) {
-                    states[route.key] ?: EtaState.Loading
+                    states[origRoute.key] ?: EtaState.Loading
                 } else {
-                    liveState[route.key] ?: route.state
+                    liveState[origRoute.key] ?: origRoute.state
                 },
-                etas = if (hit != null) etas[route.key].orEmpty() else liveEta[route.key] ?: route.etas,
+                etas = if (hit != null) etas[origRoute.key].orEmpty() else liveEta[origRoute.key] ?: origRoute.etas,
                 help = when {
-                    route.co == "GMB" -> Help.Gmb
-                    route.serviceType != "1" -> Help.Service
+                    origRoute.co == "GMB" -> Help.Gmb
+                    origRoute.serviceType != "1" -> Help.Service
                     else -> null
                 },
-                flip = Flip.Bus(route),
-                focus = RouteFocus.Bus(hit?.asRoute() ?: route),
-                meters = meters,
-                icon = modeIcon(route.co),
+                flip = Flip.Bus(origRoute),
+                focus = RouteFocus.Bus(displayRoute, displayRoute.stopId),
+                meters = displayStop.meters,
+                icon = modeIcon(origRoute.co),
                 live = if (hit == null) Live.Bus else Live.None,
-            )
-        }
-    }.distinctBy { it.key }.byLiveEtaThenDistance()
+            ),
+        )
+    }
+    return kept.distinctBy { it.key }.byLiveEtaThenDistance()
 }
 
 private fun distanceOf(lat: Double, lng: Double, fallback: Int, userLat: Double, userLng: Double): Int {
@@ -399,7 +427,7 @@ private fun mtrLine(sta: String, stop: String, line: MtrLine, sides: Map<String,
         etas = trains.map { EtaSlot(it.minutes, it.scheduled) },
         help = null,
         flip = Flip.Mtr(sta, line.code),
-        focus = RouteFocus.Mtr(line.code, line.name, side),
+        focus = RouteFocus.Mtr(line.code, line.name, side, sta),
         meters = meters,
         icon = Glyphs.mtr,
         boardKey = "$sta|${line.code}",
@@ -433,9 +461,9 @@ private fun ArrivalSkeleton() {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(CardShape18)
+            .clip(Ink.cardShape)
             .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, CardShape18)
+            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -457,6 +485,7 @@ private fun ArrivalLine(
     row: Arrival,
     onHelp: (Help) -> Unit,
     onFlip: (Flip) -> Unit,
+    onUnfav: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
 ) {
@@ -469,19 +498,20 @@ private fun ArrivalLine(
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "cardBg",
     )
+    val vPad = if (Ink.isElder) 15.dp else 12.dp
     Column(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = if (Ink.isFrameless) 5.dp else 4.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CardShape18)
+            .clip(Ink.cardShape)
             .background(cardBg)
-            .border(Ink.lineWidth, Ink.line, CardShape18)
+            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
             .clickable(open, indication = null, onClick = onOpen)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = vPad),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -492,15 +522,15 @@ private fun ArrivalLine(
                     Row(
                         Modifier
                             .clip(PillShape)
-                            .background(Ink.black)
+                            .background(Ink.accent)
                             .padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Glyph(row.icon, null, Ink.paper, 14.dp)
+                        Glyph(row.icon, null, Ink.onAccent, 14.dp)
                         Spacer(Modifier.width(5.dp))
                         BasicText(
                             row.route,
-                            style = Ink.route.copy(color = Ink.paper, fontSize = (16.5f * Ink.textScale).sp),
+                            style = Ink.route.copy(color = Ink.onAccent, fontSize = (16.5f * Ink.effectiveScale).sp),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -520,6 +550,24 @@ private fun ArrivalLine(
                     if (row.flip != null) {
                         Spacer(Modifier.width(6.dp))
                         BoundButton { onFlip(row.flip) }
+                    }
+                    if (onUnfav != null) {
+                        Spacer(Modifier.width(6.dp))
+                        val cd = stringResource(R.string.cd_fav_on)
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Ink.accentSoft)
+                                .semantics {
+                                    contentDescription = cd
+                                    role = Role.Button
+                                }
+                                .clickable(remember { MutableInteractionSource() }, null, onClick = onUnfav),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(Glyphs.favOn, null, Ink.accent, 15.dp)
+                        }
                     }
                 }
                 Spacer(Modifier.height(7.dp))
@@ -552,7 +600,7 @@ private fun ArrivalLine(
 @Composable
 private fun BoundButton(onClick: () -> Unit) {
     val cd = stringResource(R.string.cd_flip)
-    val diameter = with(LocalDensity.current) { (30f * Ink.textScale).sp.toDp() }
+    val diameter = with(LocalDensity.current) { (30f * Ink.effectiveScale).sp.toDp() }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     var turns by remember { mutableIntStateOf(0) }
@@ -563,12 +611,12 @@ private fun BoundButton(onClick: () -> Unit) {
         label = "flipSpin",
     )
     val fill by animateColorAsState(
-        targetValue = if (pressed) Ink.black else Ink.paper,
+        targetValue = if (pressed) Ink.accent else Ink.paper,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "flipFill",
     )
     val glyph by animateColorAsState(
-        targetValue = if (pressed) Ink.paper else Ink.black,
+        targetValue = if (pressed) Ink.onAccent else Ink.black,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "flipGlyph",
     )
@@ -582,7 +630,7 @@ private fun BoundButton(onClick: () -> Unit) {
             }
             .clip(CircleShape)
             .background(fill)
-            .border(Ink.lineWidth, if (pressed) Ink.black else Ink.line, CircleShape)
+            .border(Ink.lineWidth, if (pressed) Ink.accent else Ink.line, CircleShape)
             .semantics {
                 contentDescription = cd
                 role = Role.Button
@@ -618,17 +666,17 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
                             Row(
                                 Modifier
                                     .clip(PillShape)
-                                    .background(Ink.black)
+                                    .background(Ink.accent)
                                     .padding(horizontal = 9.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                LivePulseDot(active = true, size = 5.dp, color = Ink.paper)
+                                LivePulseDot(active = true, size = 5.dp, color = Ink.onAccent)
                                 Spacer(Modifier.width(4.dp))
                                 AnimatedEtaText(
                                     text = "${primary}′",
                                     style = Ink.arrivalEta.copy(
-                                        color = Ink.paper,
-                                        fontSize = (18f * Ink.textScale).sp,
+                                        color = Ink.onAccent,
+                                        fontSize = (18f * Ink.effectiveScale).sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
                                 )
@@ -644,7 +692,7 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
                             AnimatedEtaText(
                                 text = "${secondary}′",
                                 style = Ink.arrivalStop.copy(
-                                    fontSize = (15f * Ink.textScale).sp,
+                                    fontSize = (15f * Ink.effectiveScale).sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum",
                                 ),
@@ -669,9 +717,9 @@ internal fun FailLine(onRetry: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp)
-            .clip(CardShape16)
+            .clip(Ink.cardShape)
             .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, CardShape16)
+            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Glyph(Glyphs.info, null, Ink.black, 16.dp)

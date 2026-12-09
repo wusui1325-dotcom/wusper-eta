@@ -41,7 +41,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,6 +83,7 @@ import com.wusper.eta.data.DetailStop
 import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.RouteFocus
 import com.wusper.eta.data.boardingFare
+import com.wusper.eta.data.detailStopKey
 import com.wusper.eta.data.haversineMeters
 import com.wusper.eta.data.nearestStop
 import kotlinx.coroutines.launch
@@ -91,18 +91,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
     val focus = model.detail ?: return
-    val saved = focus.favId in model.routeFav
     val expanded = remember(focus.favId) { mutableStateMapOf<String, Boolean>() }
     var showCodes by remember(focus.favId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val favPop = remember { Animatable(1f) }
-    LaunchedEffect(saved) {
-        if (!Ink.reduceMotion) {
-            favPop.snapTo(0.86f)
-            favPop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
-        }
-    }
     val focusIcon = when (focus) {
         is RouteFocus.Mtr -> Glyphs.mtr
         is RouteFocus.Bus -> when (focus.route.co) {
@@ -115,6 +107,14 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
     }
     val nearest = remember(model.detailStops, model.lat, model.lng) {
         nearestStop(model.detailStops, model.lat, model.lng)
+    }
+    // Auto-scroll to favorited or focused stop once stops finish loading
+    LaunchedEffect(focus.favId, focus.focusStopId, model.detailReady) {
+        if (!model.detailReady || model.detailStops.isEmpty() || focus.focusStopId.isBlank()) return@LaunchedEffect
+        val idx = model.detailStops.indexOfFirst { it.id == focus.focusStopId }
+        if (idx >= 0) {
+            if (Ink.reduceMotion) listState.scrollToItem(idx + 1) else listState.animateScrollToItem(idx + 1)
+        }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(Ink.paper)) {
         val header = (maxHeight * 0.07f).coerceAtLeast(52.dp)
@@ -140,7 +140,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
                     model.closeDetail()
                 }
-                val nearestFare = nearest?.let { boardingFare(model.detailFares[it.id]) }
+                val nearestFare = nearest?.let { boardingFare(model.detailFares[detailStopKey(it.seq, it.id)]) }
                 Row(
                     Modifier.weight(1f).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -149,10 +149,10 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         Modifier
                             .size(26.dp)
                             .clip(CircleShape)
-                            .background(Ink.black),
+                            .background(Ink.accent),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Glyph(focusIcon, null, Ink.paper, 14.dp)
+                        Glyph(focusIcon, null, Ink.onAccent, 14.dp)
                     }
                     Spacer(Modifier.width(8.dp))
                     BasicText(
@@ -170,25 +170,13 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         StreamlinedPill(nearestFare, icon = Glyphs.fare)
                     }
                 }
-                Box(
-                    Modifier.graphicsLayer {
-                        scaleX = favPop.value
-                        scaleY = favPop.value
-                    },
-                ) {
-                    InkButton(
-                        if (saved) Glyphs.favOn else Glyphs.saved,
-                        stringResource(if (saved) R.string.cd_fav_on else R.string.cd_fav_off),
-                        selected = saved,
-                        label = stringResource(if (saved) R.string.label_saved else R.string.cd_fav_off),
-                    ) { model.toggleRouteFav() }
-                }
             }
             Hair()
             RouteStopMap(
                 model.detailStops,
                 hereLat = model.lat,
                 hereLng = model.lng,
+                focusStopId = focus.focusStopId,
                 onStop = { key ->
                     val index = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
                     if (index >= 0) jump(index)
@@ -241,22 +229,27 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                             key = { _, stop -> "${stop.seq}-${stop.id}" },
                             contentType = { _, _ -> "stop" },
                         ) { index, stop ->
-                            val open = expanded[stop.id] == true
-                            val isNearest = nearest?.id == stop.id
+                            val rowKey = detailStopKey(stop.seq, stop.id)
+                            val open = expanded[rowKey] == true
+                            val isNearest = nearest?.id == stop.id || (focus.focusStopId.isNotBlank() && focus.focusStopId == stop.id)
+                            val stopSaved = model.isStopFav(focus, stop.id)
+                            val stopFare = boardingFare(model.detailFares[rowKey])
                             StopEtaRow(
                                 stop = stop,
                                 isFirst = index == 0,
                                 isLast = index == model.detailStops.lastIndex,
                                 isNearest = isNearest,
+                                saved = stopSaved,
+                                onToggleFav = { model.toggleStopFav(stop) },
                                 next = model.detailNext[stop.id],
                                 times = model.detailTimes[stop.id].orEmpty(),
                                 transfers = model.detailTransfers[stop.id],
-                                fare = boardingFare(model.detailFares[stop.id]),
+                                fare = stopFare,
                                 open = open,
                                 showCode = showCodes,
                                 onToggle = {
                                     val next = !open
-                                    expanded[stop.id] = next
+                                    expanded[rowKey] = next
                                     if (next) model.ensureTransfers(stop.id)
                                 },
                             )
@@ -319,17 +312,17 @@ private fun ToolAction(
     val on = selected || pressed
     val scale = rememberPressScale(pressed, 0.93f)
     val bg by animateColorAsState(
-        targetValue = if (on) Ink.black else Ink.wash,
+        targetValue = if (on) Ink.accent else Ink.wash,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
         label = "toolBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (on) Ink.paper else Ink.black,
+        targetValue = if (on) Ink.onAccent else Ink.black,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
         label = "toolFg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (on) Ink.black else Ink.line,
+        targetValue = if (on) Ink.accent else Ink.line,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
         label = "toolBorder",
     )
@@ -364,6 +357,8 @@ private fun StopEtaRow(
     isFirst: Boolean,
     isLast: Boolean,
     isNearest: Boolean,
+    saved: Boolean,
+    onToggleFav: () -> Unit,
     next: EtaSlot?,
     times: List<EtaSlot>,
     transfers: List<String>?,
@@ -374,29 +369,38 @@ private fun StopEtaRow(
 ) {
     val none = stringResource(R.string.none)
     val more = stringResource(R.string.cd_more_eta)
+    val favCd = stringResource(if (saved) R.string.cd_fav_on else R.string.cd_fav_off)
     val eta = when {
         next == null -> ""
         next.minutes == null -> none
         else -> "${next.minutes}′"
     }
     val upcoming = times.mapNotNull { it.minutes }.take(3)
-    val rowClick = remember(stop.id) { MutableInteractionSource() }
+    val rowClick = remember(stop.seq, stop.id) { MutableInteractionSource() }
     val chevronAngle by animateFloatAsState(
         targetValue = if (open) 180f else 0f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "chevron",
     )
+    val favPop = remember(stop.seq, stop.id) { Animatable(1f) }
+    LaunchedEffect(saved) {
+        if (!Ink.reduceMotion) {
+            favPop.snapTo(0.84f)
+            favPop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+        }
+    }
     val nodeSolid = open || isFirst || isLast || isNearest
     val nodeBg by animateColorAsState(
-        targetValue = if (nodeSolid) Ink.black else Ink.wash,
+        targetValue = if (nodeSolid) Ink.accent else Ink.wash,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 160),
         label = "nodeBg",
     )
     val nodeFg by animateColorAsState(
-        targetValue = if (nodeSolid) Ink.paper else Ink.black,
+        targetValue = if (nodeSolid) Ink.onAccent else Ink.black,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 160),
         label = "nodeFg",
     )
+    val trackColor = if (Ink.lineWidth > 0.dp) Ink.line else Ink.mute.copy(alpha = 0.25f)
     Column(
         Modifier
             .fillMaxWidth()
@@ -419,13 +423,13 @@ private fun StopEtaRow(
                         Modifier
                             .width(2.dp)
                             .weight(1f)
-                            .background(if (isFirst) Ink.paper.copy(alpha = 0f) else Ink.line),
+                            .background(if (isFirst) Ink.paper.copy(alpha = 0f) else trackColor),
                     )
                     Box(
                         Modifier
                             .width(2.dp)
                             .weight(1f)
-                            .background(if (isLast && !open) Ink.paper.copy(alpha = 0f) else Ink.line),
+                            .background(if (isLast && !open) Ink.paper.copy(alpha = 0f) else trackColor),
                     )
                 }
                 Box(
@@ -433,7 +437,7 @@ private fun StopEtaRow(
                         .size(if (isNearest) 32.dp else 28.dp)
                         .clip(CircleShape)
                         .background(if (isNearest) Ink.paper else nodeBg)
-                        .border(if (isNearest) 2.dp else Ink.lineWidth, if (nodeSolid) Ink.black else Ink.line, CircleShape),
+                        .border(if (isNearest) 2.dp else Ink.lineWidth, if (nodeSolid) Ink.accent else Ink.line, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -458,7 +462,7 @@ private fun StopEtaRow(
             Row(
                 Modifier
                     .weight(1f)
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = if (Ink.isElder) 14.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -468,6 +472,13 @@ private fun StopEtaRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (fare != null) {
+                        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Glyphs.fare, null, Ink.mute, 11.dp)
+                            Spacer(Modifier.width(3.dp))
+                            BasicText(fare, style = Ink.meta, maxLines = 1, softWrap = false)
+                        }
+                    }
                     AnimatedVisibility(
                         visible = showCode,
                         enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(180)) + fadeIn(tween(140)),
@@ -480,7 +491,7 @@ private fun StopEtaRow(
                         }
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 if (next == null) {
                     ShimmerBox(width = 34.dp, height = 18.dp, radius = 6.dp)
                 } else if (next.minutes == null) {
@@ -488,14 +499,41 @@ private fun StopEtaRow(
                 } else {
                     AnimatedEtaText(eta, style = Ink.detailEta)
                 }
-                Spacer(Modifier.width(10.dp))
-                val source = remember(stop.id) { MutableInteractionSource() }
+                Spacer(Modifier.width(8.dp))
+                // Per-stop 1-tap bookmark toggle
+                val favSource = remember(stop.seq, stop.id) { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .graphicsLayer {
+                            scaleX = favPop.value
+                            scaleY = favPop.value
+                        }
+                        .clip(CircleShape)
+                        .background(if (saved) Ink.accent else Ink.wash)
+                        .border(Ink.lineWidth, if (saved) Ink.accent else Ink.line, CircleShape)
+                        .semantics {
+                            contentDescription = favCd
+                            role = Role.Button
+                        }
+                        .clickable(favSource, indication = null, onClick = onToggleFav),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(
+                        if (saved) Glyphs.favOn else Glyphs.saved,
+                        null,
+                        if (saved) Ink.onAccent else Ink.black,
+                        15.dp,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                val source = remember(stop.seq, stop.id) { MutableInteractionSource() }
                 Box(
                     Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(if (open) Ink.black else Ink.wash)
-                        .border(Ink.lineWidth, if (open) Ink.black else Ink.line, CircleShape)
+                        .background(if (open) Ink.accent else Ink.wash)
+                        .border(Ink.lineWidth, if (open) Ink.accent else Ink.line, CircleShape)
                         .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle }
                         .semantics {
                             contentDescription = more
@@ -504,7 +542,7 @@ private fun StopEtaRow(
                         .clickable(source, indication = null, onClick = onToggle),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(Glyphs.chevron, null, if (open) Ink.paper else Ink.black, 16.dp)
+                    Glyph(Glyphs.chevron, null, if (open) Ink.onAccent else Ink.black, 16.dp)
                 }
             }
         }
@@ -516,7 +554,7 @@ private fun StopEtaRow(
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     if (!isLast) {
-                        Box(Modifier.width(2.dp).fillMaxHeight().background(Ink.line))
+                        Box(Modifier.width(2.dp).fillMaxHeight().background(trackColor))
                     }
                 }
                 Spacer(Modifier.width(10.dp))
@@ -574,10 +612,11 @@ private fun RouteStopMap(
     stops: List<DetailStop>,
     hereLat: Double,
     hereLng: Double,
+    focusStopId: String,
     onStop: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    GoogleRouteMap(stops, hereLat, hereLng, onStop, modifier)
+    GoogleRouteMap(stops, hereLat, hereLng, focusStopId, onStop, modifier)
 }
 
 @Composable
@@ -585,6 +624,7 @@ private fun GoogleRouteMap(
     stops: List<DetailStop>,
     hereLat: Double,
     hereLng: Double,
+    focusStopId: String,
     onStop: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -625,10 +665,12 @@ private fun GoogleRouteMap(
         val google = map ?: return@LaunchedEffect
         placeStops(google, stops, icons) { onStopNow.value(it) }
     }
-    LaunchedEffect(map, stops, hereLat, hereLng, followed) {
+    LaunchedEffect(map, stops, hereLat, hereLng, focusStopId, followed) {
         val google = map ?: return@LaunchedEffect
         if (!followed) return@LaunchedEffect
-        val stop = nearestStop(stops, hereLat, hereLng) ?: return@LaunchedEffect
+        val stop = (if (focusStopId.isNotBlank()) stops.firstOrNull { it.id == focusStopId && it.lat != 0.0 } else null)
+            ?: nearestStop(stops, hereLat, hereLng)
+            ?: return@LaunchedEffect
         val update = CameraUpdateFactory.newLatLngZoom(LatLng(stop.lat, stop.lng), 16f)
         try {
             google.moveCamera(update)
