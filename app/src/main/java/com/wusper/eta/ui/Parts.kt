@@ -69,6 +69,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Button
 import android.graphics.SweepGradient
 import android.graphics.Matrix
 import android.graphics.BlurMaskFilter
@@ -100,6 +109,7 @@ object Ink {
     var reduceMotion by mutableStateOf(false)
     var colorTheme by mutableStateOf(ColorTheme.Mono)
     var designStyle by mutableStateOf(DesignStyle.Standard)
+    var materialScheme by mutableStateOf<ColorScheme?>(null)
     private val sans = FontFamily.SansSerif
 
     val isFrameless: Boolean get() = designStyle == DesignStyle.Frameless
@@ -230,13 +240,14 @@ object Ink {
         return cached
     }
 
-    val paper get() = type().paper
-    val black get() = type().black
-    val accent get() = type().accent
-    val onAccent get() = type().onAccent
-    val accentSoft get() = type().accentSoft
-    val mute get() = type().mute
-    val line get() = type().line
+    private val m3: ColorScheme? get() = if (designStyle == DesignStyle.Material) materialScheme else null
+    val paper get() = m3?.background ?: type().paper
+    val black get() = m3?.onBackground ?: type().black
+    val accent get() = m3?.primary ?: type().accent
+    val onAccent get() = m3?.onPrimary ?: type().onAccent
+    val accentSoft get() = m3?.primaryContainer ?: type().accentSoft
+    val mute get() = m3?.onSurfaceVariant ?: type().mute
+    val line get() = m3?.outlineVariant ?: type().line
     val lineWidth: Dp
         get() = when {
             highContrast -> 1.75.dp
@@ -255,10 +266,18 @@ object Ink {
             DesignStyle.SimpleElder -> CardShape16
             DesignStyle.Standard -> CardShape18
         }
-    val wash get() = type().wash
-    val surface get() = type().surface
-    val bar get() = type().bar
-    val barInk get() = type().barInk
+    val wash get() = when {
+        m3 != null -> m3!!.surfaceContainerLow
+        designStyle == DesignStyle.Frameless -> Color.Transparent
+        else -> type().wash
+    }
+    val surface get() = when {
+        m3 != null -> m3!!.surfaceContainer
+        designStyle == DesignStyle.Frameless -> type().wash
+        else -> type().surface
+    }
+    val bar get() = m3?.surfaceContainer ?: type().bar
+    val barInk get() = m3?.onSurfaceVariant ?: type().barInk
     val word get() = type().word
     val title get() = type().title
     val body get() = type().body
@@ -568,10 +587,53 @@ fun InkButton(
     label: String? = null,
     onClick: () -> Unit,
 ) {
+    val text = label ?: cd
+    if (Ink.isMaterial) {
+        val pad = PaddingValues(horizontal = if (text.isEmpty()) 10.dp else 14.dp, vertical = 6.dp)
+        if (selected) {
+            Button(onClick = onClick, contentPadding = pad, modifier = Modifier.heightIn(min = 36.dp)) {
+                Icon(icon, cd, modifier = Modifier.size(16.dp))
+                if (text.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        } else {
+            FilledTonalButton(onClick = onClick, contentPadding = pad, modifier = Modifier.heightIn(min = 36.dp)) {
+                Icon(icon, cd, modifier = Modifier.size(16.dp))
+                if (text.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        return
+    }
+    if (Ink.isFrameless) {
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val on = selected || pressed
+        val fg = if (on) Ink.paper else Ink.black
+        Row(
+            modifier = Modifier
+                .heightIn(min = 38.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (on) Ink.black else Color.Transparent)
+                .clickable(interactionSource = source, indication = null, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(icon, cd, fg, 17.dp)
+            if (text.isNotEmpty()) {
+                Spacer(Modifier.width(4.dp))
+                BasicText(text, style = Ink.small.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
-    val text = label ?: cd
     val scale = rememberPressScale(pressed, 0.95f)
     val bg by animateColorAsState(
         targetValue = if (on) Ink.black else Ink.wash,
@@ -619,6 +681,65 @@ fun StreamlinedRowButton(
     subtitle: String? = null,
     onClick: () -> Unit,
 ) {
+    if (Ink.isMaterial) {
+        val cs = MaterialTheme.colorScheme
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(16.dp),
+            color = if (selected) cs.primaryContainer else cs.surfaceContainerLow,
+            contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
+            tonalElevation = if (selected) 3.dp else 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                val endIcon = if (selected) Glyphs.check else trailing
+                if (endIcon != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(endIcon, null, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        return
+    }
+    if (Ink.isFrameless) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(icon, null, if (selected) Ink.accent else Ink.black, 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText(label, style = Ink.body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!subtitle.isNullOrBlank()) {
+                        BasicText(subtitle, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                val endIcon = if (selected) Glyphs.check else trailing
+                if (endIcon != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Glyph(endIcon, null, if (selected) Ink.accent else Ink.mute, 16.dp)
+                }
+            }
+            Hair()
+        }
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
@@ -685,6 +806,34 @@ fun StreamlinedPill(
     inverted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (Ink.isMaterial) {
+        val cs = MaterialTheme.colorScheme
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(8.dp),
+            color = if (inverted) cs.primary else cs.secondaryContainer,
+            contentColor = if (inverted) cs.onPrimary else cs.onSecondaryContainer,
+        ) {
+            Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, null, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
+        return
+    }
+    if (Ink.isFrameless) {
+        Row(modifier.padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Glyph(icon, null, Ink.mute, 13.dp)
+                Spacer(Modifier.width(3.dp))
+            }
+            BasicText(text, style = Ink.meta.copy(color = if (inverted) Ink.black else Ink.mute, fontWeight = FontWeight.Medium), maxLines = 1)
+        }
+        return
+    }
     val bg = if (inverted) Ink.black else Ink.wash
     val fg = if (inverted) Ink.paper else Ink.black
     val borderColor = if (inverted) Ink.black else Ink.line
@@ -779,6 +928,34 @@ fun HkClock() {
 
 @Composable
 fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
+    if (Ink.isMaterial) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValue,
+            placeholder = { Text(hint) },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    if (Ink.isFrameless) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) BasicText(hint, style = Ink.meta)
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValue,
+                    textStyle = Ink.body,
+                    singleLine = true,
+                    cursorBrush = SolidColor(Ink.black),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.black))
+        }
+        return
+    }
     val isGai = Ink.colorTheme == ColorTheme.GoogleAiEra
     val shape = if (isGai) RoundedCornerShape(22.dp) else FieldShape14
     val bg = if (isGai) (if (Ink.night) Color(0xFF111318) else Color(0xFFFFFFFF)) else Ink.wash

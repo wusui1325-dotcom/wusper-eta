@@ -1,6 +1,17 @@
 package com.wusper.eta.ui
 
 import androidx.compose.ui.graphics.Color
+import com.wusper.eta.data.ColorTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import android.os.Build
 
 import android.Manifest
 import android.app.Activity
@@ -90,9 +101,100 @@ private enum class RootStage { Main, Detail, Rail }
 private enum class MainBodyStage { Tabs, Settings, Map }
 
 @Composable
+private fun WusperMaterialTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dark = Ink.night
+    val theme = Ink.colorTheme
+    val scheme = when {
+        Ink.designStyle == DesignStyle.Material && theme == ColorTheme.Mono && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        theme == ColorTheme.YellowPurple -> if (dark) {
+            darkColorScheme(
+                primary = Color(0xFFFFD54F),
+                onPrimary = Color(0xFF1A0F2E),
+                primaryContainer = Color(0xFF382661),
+                onPrimaryContainer = Color(0xFFFFF0B8),
+                secondaryContainer = Color(0xFF2F2150),
+                onSecondaryContainer = Color(0xFFFFE58F),
+                background = Color(0xFF150E24),
+                surface = Color(0xFF1C1330),
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF5623A8),
+                onPrimary = Color(0xFFFFF5CC),
+                primaryContainer = Color(0xFFFFF0B8),
+                onPrimaryContainer = Color(0xFF32185E),
+                secondaryContainer = Color(0xFFF7E5AD),
+                onSecondaryContainer = Color(0xFF32185E),
+                background = Color(0xFFFFFDF5),
+                surface = Color(0xFFFFF8DF),
+            )
+        }
+        theme == ColorTheme.DreamyVioletBlue -> if (dark) {
+            darkColorScheme(
+                primary = Color(0xFF969FFF),
+                onPrimary = Color(0xFF10132A),
+                primaryContainer = Color(0xFF2A2F5C),
+                onPrimaryContainer = Color(0xFFE6E8FF),
+                secondaryContainer = Color(0xFF25294D),
+                onSecondaryContainer = Color(0xFFD5DAFF),
+                background = Color(0xFF111326),
+                surface = Color(0xFF161933),
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF5B66E0),
+                onPrimary = Color(0xFFFFFFFF),
+                primaryContainer = Color(0xFFE2E5FF),
+                onPrimaryContainer = Color(0xFF272A57),
+                secondaryContainer = Color(0xFFDFE3FF),
+                onSecondaryContainer = Color(0xFF272A57),
+                background = Color(0xFFF7F6FF),
+                surface = Color(0xFFF0F2FF),
+            )
+        }
+        theme == ColorTheme.GoogleAiEra -> if (dark) {
+            darkColorScheme(
+                primary = Color(0xFFB8D2FF),
+                onPrimary = Color(0xFF07152E),
+                primaryContainer = Color(0xFF192967),
+                onPrimaryContainer = Color(0xFFD9E0F2),
+                secondaryContainer = Color(0xFF17181B),
+                onSecondaryContainer = Color(0xFFF2F3F5),
+                background = Color(0xFF000000),
+                surface = Color(0xFF0E0F12),
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF0A4B78),
+                onPrimary = Color(0xFFFFFFFF),
+                primaryContainer = Color(0xFFDBF1FF),
+                onPrimaryContainer = Color(0xFF07223A),
+                secondaryContainer = Color(0xFFF1F3F6),
+                onSecondaryContainer = Color(0xFF1F1F1F),
+                background = Color(0xFFFFFFFF),
+                surface = Color(0xFFF7F8FA),
+            )
+        }
+        else -> if (dark) darkColorScheme() else lightColorScheme()
+    }
+    Ink.materialScheme = if (Ink.designStyle == DesignStyle.Material) scheme else null
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+@Composable
 fun Root(model: AppModel) {
     val dark = isSystemInDarkTheme()
     if (Ink.night != dark) Ink.night = dark
+    WusperMaterialTheme {
+        RootInner(model, dark)
+    }
+}
+
+@Composable
+private fun RootInner(model: AppModel, dark: Boolean) {
     val context = LocalContext.current
     SideEffect {
         val window = (context as? Activity)?.window ?: return@SideEffect
@@ -215,10 +317,10 @@ private fun MainShell(model: AppModel) {
             enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
             exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(160)) + fadeOut(tween(120)),
         ) {
-            if (Ink.designStyle == DesignStyle.Material) {
-                MaterialNavBar(model.tab) { model.select(it) }
-            } else {
-                CapsuleBar(model.tab) { model.select(it) }
+            when (Ink.designStyle) {
+                DesignStyle.Material -> MaterialNavBar(model.tab) { model.select(it) }
+                DesignStyle.Frameless -> FramelessBar(model.tab) { model.select(it) }
+                else -> CapsuleBar(model.tab) { model.select(it) }
             }
         }
     }
@@ -309,53 +411,50 @@ private val capsuleSpring = spring<Float>(
 
 @Composable
 private fun MaterialNavBar(tab: Tab, onSelect: (Tab) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Ink.bar)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    NavigationBar {
         capsuleItems.forEach { item ->
             val selected = item.tab == tab
-            val source = remember(item.tab) { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            val scale = rememberPressScale(pressed, 0.94f)
-            Column(
-                Modifier
-                    .weight(1f)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clickable(source, indication = null) { onSelect(item.tab) }
-                    .padding(vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box(
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onSelect(item.tab) },
+                icon = { Icon(item.icon, contentDescription = stringResource(item.label), modifier = Modifier.size(22.dp)) },
+                label = { Text(stringResource(item.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FramelessBar(tab: Tab, onSelect: (Tab) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Ink.paper)) {
+        Hair()
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            capsuleItems.forEach { item ->
+                val selected = item.tab == tab
+                val color = if (selected) Ink.black else Ink.mute
+                Column(
                     Modifier
-                        .width(56.dp)
-                        .height(32.dp)
-                        .clip(PillShape)
-                        .background(if (selected) Ink.accentSoft else Ink.bar),
-                    contentAlignment = Alignment.Center,
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable { onSelect(item.tab) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Glyph(
-                        item.icon,
+                    Glyph(item.icon, stringResource(item.label), color, 20.dp)
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(
                         stringResource(item.label),
-                        if (selected) Ink.accent else Ink.mute,
-                        20.dp,
+                        style = Ink.small.copy(
+                            color = color,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                BasicText(
-                    stringResource(item.label),
-                    style = Ink.small.copy(
-                        color = if (selected) Ink.black else Ink.mute,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                )
             }
         }
     }

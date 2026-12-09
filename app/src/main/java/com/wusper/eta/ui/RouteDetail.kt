@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.GoogleMapOptions
+import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.JointType
@@ -633,8 +635,19 @@ private fun GoogleRouteMap(
     var followed by remember(stops) { mutableStateOf(true) }
     val icons = remember { HashMap<Int, com.google.android.gms.maps.model.BitmapDescriptor>() }
     val onStopNow = rememberUpdatedState(onStop)
+    val initialPos = remember {
+        val target = (if (focusStopId.isNotBlank()) stops.firstOrNull { it.id == focusStopId && it.lat != 0.0 } else null)
+            ?: nearestStop(stops, hereLat, hereLng)
+            ?: stops.firstOrNull { it.lat != 0.0 && it.lng != 0.0 }
+        when {
+            target != null -> LatLng(target.lat, target.lng)
+            hereLat != 0.0 && hereLng != 0.0 -> LatLng(hereLat, hereLng)
+            else -> LatLng(22.3193, 114.1694)
+        }
+    }
     val mapView = remember {
-        MapView(context).apply {
+        val options = GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(initialPos, 16f))
+        MapView(context, options).apply {
             onCreate(Bundle())
             onStart()
             onResume()
@@ -645,6 +658,7 @@ private fun GoogleRouteMap(
                     isCompassEnabled = false
                     isMyLocationButtonEnabled = false
                 }
+                google.moveCamera(CameraUpdateFactory.newLatLngZoom(initialPos, 16f))
                 google.setOnCameraMoveStartedListener { reason ->
                     if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) followed = false
                 }

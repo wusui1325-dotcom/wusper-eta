@@ -6,11 +6,11 @@ on:
       tag:
         description: 'Release tag (e.g. v1.0.18)'
         required: true
-        default: 'v1.0.20'
+        default: 'v1.0.21'
       version_code:
         description: 'Android versionCode'
         required: true
-        default: '20'
+        default: '21'
   push:
     tags:
       - 'v*'
