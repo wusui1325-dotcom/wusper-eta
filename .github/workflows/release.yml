@@ -1,0 +1,95 @@
+name: Build and Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.18)'
+        required: true
+        default: 'v1.0.18'
+      version_code:
+        description: 'Android versionCode'
+        required: true
+        default: '18'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version metadata
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            VCODE="${{ inputs.version_code }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VCODE="${GITHUB_RUN_NUMBER}"
+          fi
+          VNAME="${TAG#v}"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${VNAME}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VCODE}" >> "$GITHUB_ENV"
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/wusper-eta-release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/wusper-eta-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build and test signed release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest assembleRelease --stacktrace
+
+      - name: Verify APK signature and prepare artifact
+        run: |
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="wusper-eta-${TAG}-release.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK_OUT"
+          ls -lh "$APK_OUT"
+          echo "APK_OUT=${APK_OUT}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Wusper ETA ${{ env.TAG }}
+          body: |
+            ## Wusper ETA ${{ env.TAG }}
+
+            - 修復分段車資計算，每個站顯示該站上車車資
+            - 升級為車站層級收藏（連同路線與方向）並自動捲動定位
+            - 優化附近路線自動方向顯示與純落車站過濾
+            - 大幅壓低冷啟動耗時（二進位快取、主執行緒零阻塞與擴展 Baseline Profile）
+            - 新增首次使用全屏幕四步引導精靈（語言 → 色調主題 → 設計 → 完成畫面）
+            - 新增色調主題：黃紫、Google AI Era Design、淡夢幻紫藍
+            - 新增設計風格：無框設計、簡潔（又稱長者模式）、Material Design（又稱 Android 系統預設）
+            - 全面重繪全套 70 枚向量圖示與啟動器圖示
+          files: ${{ env.APK_OUT }}
+          make_latest: true

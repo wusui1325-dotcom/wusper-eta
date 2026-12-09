@@ -11,8 +11,11 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+fun propRaw(name: String): String =
+    localProps.getProperty(name) ?: System.getenv(name) ?: ""
+
 fun prop(name: String): String =
-    (localProps.getProperty(name) ?: "")
+    propRaw(name)
         .replace("\\", "\\\\")
         .replace("\"", "\\\"")
 
@@ -24,10 +27,27 @@ android {
         applicationId = "com.wusper.eta"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (findProperty("versionCode") as String?)?.toIntOrNull()
+            ?: System.getenv("VERSION_CODE")?.toIntOrNull()
+            ?: 18
+        versionName = (findProperty("versionName") as String?)
+            ?: System.getenv("VERSION_NAME")
+            ?: "1.0.18"
         buildConfigField("String", "MAPS_API_KEY", "\"${prop("MAPS_API_KEY")}\"")
-        manifestPlaceholders["MAPS_API_KEY"] = localProps.getProperty("MAPS_API_KEY") ?: ""
+        manifestPlaceholders["MAPS_API_KEY"] = propRaw("MAPS_API_KEY")
+    }
+
+    signingConfigs {
+        val ksPath = System.getenv("KEYSTORE_FILE")
+        if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
@@ -44,6 +64,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
