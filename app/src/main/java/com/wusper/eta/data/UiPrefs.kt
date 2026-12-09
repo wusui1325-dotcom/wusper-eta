@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object UiPrefs {
+    private const val RECENT_ROWS = "recent_route_rows"
     private const val FILE = "wusper_ui"
     private const val LANG = "lang"
     private const val LARGE = "large_text"

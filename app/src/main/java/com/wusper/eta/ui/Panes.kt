@@ -437,7 +437,7 @@ private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> 
     val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "recentBg")
     val icon = opIcon(if (item.line.isNotBlank()) "MTR" else item.co)
     val sub = buildList {
-        if (item.dest.isNotBlank()) add(stringResource(R.string.to_dest, item.dest))
+        if (item.dest.isNotBlank()) add(item.dest)
         if (item.stopName.isNotBlank()) add(item.stopName)
     }.joinToString(" · ")
     Row(
