@@ -1,10 +1,10 @@
-name: Build and Release APK
+name: Build and Release APK & AAB
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.18)'
+        description: 'Release tag (e.g. v1.0.23)'
         required: true
         default: 'v1.0.23'
       version_code:
@@ -55,7 +55,7 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/wusper-eta-release.jks"
           echo "KEYSTORE_FILE=$RUNNER_TEMP/wusper-eta-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build and test signed release APK
+      - name: Build and test signed release APK and AAB
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -63,17 +63,24 @@ jobs:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease --stacktrace
+          ./gradlew testReleaseUnitTest assembleRelease bundleRelease --stacktrace
 
-      - name: Verify APK signature and prepare artifact
+      - name: Verify APK and AAB signatures and prepare artifacts
         run: |
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
           APK_OUT="wusper-eta-${TAG}-release.apk"
           cp "$APK_SRC" "$APK_OUT"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs "$APK_OUT"
-          ls -lh "$APK_OUT"
+
+          AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
+          AAB_OUT="wusper-eta-${TAG}-release.aab"
+          cp "$AAB_SRC" "$AAB_OUT"
+          jarsigner -verify -certs "$AAB_OUT"
+
+          ls -lh "$APK_OUT" "$AAB_OUT"
           echo "APK_OUT=${APK_OUT}" >> "$GITHUB_ENV"
+          echo "AAB_OUT=${AAB_OUT}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -83,13 +90,12 @@ jobs:
           body: |
             ## Wusper ETA ${{ env.TAG }}
 
-            - 修復分段車資計算，每個站顯示該站上車車資
-            - 升級為車站層級收藏（連同路線與方向）並自動捲動定位
-            - 優化附近路線自動方向顯示與純落車站過濾
-            - 大幅壓低冷啟動耗時（二進位快取、主執行緒零阻塞與擴展 Baseline Profile）
-            - 新增首次使用全屏幕四步引導精靈（語言 → 色調主題 → 設計 → 完成畫面）
-            - 新增色調主題：黃紫、Google AI Era Design、淡夢幻紫藍
-            - 新增設計風格：無框設計、簡潔（又稱長者模式）、Material Design（又稱 Android 系統預設）
-            - 全面重繪全套 70 枚 App 內向量圖示（保留原版 App Logo 與啟動器圖示）
-          files: ${{ env.APK_OUT }}
+            - 修復「最近」分區：移除寫死假站點，改為真實記錄瀏覽過的巴士／鐵路路線並支援直達、單筆移除與一鍵清除
+            - 重做全國地鐵：收錄 21 城官方高清路線圖
+            - 隱藏港鐵與輕鐵車資（保留巴士逐站上車車資）
+            - 適配深淺色開屏過渡、去背反色設定頁標誌與左上角真 Logo
+            - 包含正式簽名 APK 與 Android App Bundle (.aab)
+          files: |
+            ${{ env.APK_OUT }}
+            ${{ env.AAB_OUT }}
           make_latest: true
