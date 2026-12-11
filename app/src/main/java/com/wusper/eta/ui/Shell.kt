@@ -103,7 +103,7 @@ private val capsuleItems = listOf(
     CapsuleItem(Tab.Nav, Glyphs.nav, R.string.tab_nav),
 )
 
-private enum class RootStage { Main, Detail, Rail }
+private enum class RootStage { Main, Detail, Stop, Rail }
 private enum class MainBodyStage { Tabs, Settings, Map }
 
 @Composable
@@ -258,6 +258,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
     }
     val stage = when {
         model.detail != null -> RootStage.Detail
+        model.stopPage != null -> RootStage.Stop
         model.rail != null -> RootStage.Rail
         else -> RootStage.Main
     }
@@ -298,6 +299,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
             ) { current ->
                 when (current) {
                     RootStage.Detail -> RouteDetailPane(model, Modifier.fillMaxSize())
+                    RootStage.Stop -> BoardPane(model)
                     RootStage.Rail -> RailPane(model, Modifier.fillMaxSize())
                     RootStage.Main -> MainShell(model)
                 }
@@ -307,10 +309,11 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         val help = model.help
         if (help != null) HelpSheet(help) { model.help = null }
     }
-    BackHandler(enabled = model.help != null || model.detail != null || model.rail != null || model.widgetSizes || model.widgetPage || model.showSettings || model.showMap) {
+    BackHandler(enabled = model.help != null || model.detail != null || model.stopPage != null || model.rail != null || model.widgetSizes || model.widgetPage || model.showSettings || model.showMap) {
         when {
             model.help != null -> model.help = null
             model.detail != null -> model.closeDetail()
+            model.stopPage != null -> model.closeStopPage()
             model.rail != null -> model.closeRail()
             model.widgetSizes -> model.widgetSizes = false
             model.widgetPage -> model.widgetPage = false

@@ -138,24 +138,67 @@ fun NearbyPane(model: AppModel, inline: Boolean) {
 
 @Composable
 fun BoardPane(model: AppModel) {
-    val stop = model.openStop
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Bar(Glyphs.stopPole, stop?.name ?: stringResource(R.string.sec_stops), Help.Minutes, { model.help = it }) {
-                if (stop != null) {
-                    val on = model.fav.any { it.key == stop.key }
-                    InkButton(if (on) Glyphs.favOn else Glyphs.saved, stringResource(if (on) R.string.cd_fav_on else R.string.cd_fav_off)) {
-                        model.toggleFav(stop)
-                    }
-                    Spacer(Modifier.width(6.dp))
+    val stop = model.stopPageStop
+    val boardListState = rememberLazyListState()
+    if (Ink.isLiquidGlass) {
+        LiquidGlassScrollSync(boardListState)
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(if (Ink.isLiquidGlass) androidx.compose.ui.graphics.Color.Transparent else Ink.paper),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                model.closeStopPage()
+            }
+            Spacer(Modifier.width(10.dp))
+            Glyph(Glyphs.stopPole, null, Ink.black, 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    stop?.name ?: stringResource(R.string.sec_stops),
+                    style = Ink.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val nameEn = stop?.nameEn.orEmpty()
+                if (nameEn.isNotBlank() && !nameEn.equals(stop?.name, ignoreCase = true)) {
+                    BasicText(nameEn, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                InkButton(Glyphs.refresh, stringResource(R.string.cd_refresh)) { model.refresh() }
+            }
+            if (stop != null) {
+                val on = model.fav.any { it.key == stop.key }
+                InkButton(if (on) Glyphs.favOn else Glyphs.saved, stringResource(if (on) R.string.cd_fav_on else R.string.cd_fav_off)) {
+                    model.toggleFav(stop)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            InkButton(Glyphs.refresh, stringResource(R.string.cd_refresh)) { model.refresh() }
+        }
+        Hair()
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                state = boardListState,
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    bottom = if (Ink.isLiquidGlass) LiquidBottomOverlayPadding else 12.dp,
+                ),
+            ) {
+                if (stop != null) {
+                    item(key = "board-${stop.key}") {
+                        Spacer(Modifier.height(8.dp))
+                        StopBody(stop) { model.help = it }
+                    }
+                }
             }
         }
-        if (stop != null) {
-            item { StopBody(stop) { model.help = it } }
-        }
-        items(model.mtr, key = { "b-${it.sta}" }) { station -> MtrBoard(station) { model.help = it } }
     }
 }
 
@@ -305,7 +348,7 @@ fun SearchPane(model: AppModel) {
                         NameRow(Glyphs.stopPole, stop.name, stop.nameEn) { model.openStop(stop) }
                     }
                     items(model.foundMtr, key = { "fm-${it.sta}" }, contentType = { "mtr" }) { station ->
-                        NameRow(Glyphs.mtr, station.name, station.nameEn) { model.openMtr(station) }
+                        NameRow(Glyphs.mtr, station.name, station.nameEn) { model.openRailStationFromSearch("MTR", station.sta) }
                     }
                 }
             }

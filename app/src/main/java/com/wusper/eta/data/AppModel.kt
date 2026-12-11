@@ -91,6 +91,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     var detailReady by mutableStateOf(false)
     var rail by mutableStateOf<RailFocus?>(null)
         private set
+    // Bus stop opened from stop-name search; shown as its own stop board page.
+    var stopPage by mutableStateOf<Stop?>(null)
+        private set
+    private var railFromSearch = false
     var atlas by mutableStateOf<RailAtlas?>(null)
         private set
     var etaOrder by mutableStateOf(0)
@@ -348,11 +352,26 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
 
     fun openRailStation(kind: String, id: String) {
         val lightMap = (rail as? RailFocus.Map)?.light == true
+        railFromSearch = false
         rail = RailFocus.Station(kind, id, lightMap)
         ensureAtlas()
     }
 
+    // Opens a rail station page directly (e.g. from search); back returns to where it was opened.
+    fun openRailStationFromSearch(kind: String, id: String) {
+        if (id.isBlank()) return
+        stopPage = null
+        railFromSearch = true
+        rail = RailFocus.Station(kind, id, kind == "LRT")
+        ensureAtlas()
+    }
+
     fun closeRail() {
+        if (railFromSearch && rail is RailFocus.Station) {
+            railFromSearch = false
+            rail = null
+            return
+        }
         rail = when (val page = rail) {
             is RailFocus.Station -> RailFocus.Map(page.lightMap)
             is RailFocus.Metro -> RailFocus.Nation
@@ -1075,20 +1094,11 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     fun openStop(stop: Stop) {
-        query = ""
-        foundRoutes = emptyList()
-        foundStops = emptyList()
-        foundMtr = emptyList()
-        searching = false
-
+        // Keep the query and results so back returns to the search results.
         if (stop.co == "LRT") {
-            tab = Tab.Mtr
-            showMap = false
-            showSettings = false
-            if (lrt.none { it.id == stop.id }) lrt = listOf(stop) + lrt
             pushRecent(stop.toSaved())
             persist()
-            scope.launch { refreshLrtStop(stop.id) }
+            openRailStationFromSearch("LRT", stop.id)
             return
         }
         val existing = stops.indexOfFirst { it.key == stop.key }
@@ -1097,8 +1107,11 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         } else {
             listOf(stop) + stops
         }
-        tab = Tab.Bus
-        open(stop.key)
+        openKey = stop.key
+        pushRecent(stop.toSaved())
+        persist()
+        stopPage = stops.firstOrNull { it.key == stop.key } ?: stop
+        scope.launch { refreshVisibleEtas() }
         if (stop.routes.isEmpty() || stop.lat == 0.0) {
             scope.launch {
                 val full = try {
@@ -1121,6 +1134,17 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             }
         }
     }
+
+    fun closeStopPage() {
+        stopPage = null
+    }
+
+    // The stop as currently held in the nearby list, so live ETA updates show on the stop page.
+    val stopPageStop: Stop?
+        get() {
+            val page = stopPage ?: return null
+            return stops.firstOrNull { it.key == page.key } ?: page
+        }
 
     fun openMtr(station: MtrStop) {
         tab = Tab.Mtr
