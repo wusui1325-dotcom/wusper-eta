@@ -386,8 +386,8 @@ fun GlassSlideToConfirm(
             .drawBehind {
                 @Suppress("UNUSED_VARIABLE")
                 val tick = frameTick
-                val wDp = size.width / density
-                val hDp = size.height / density
+                val wDp = this.size.width / density
+                val hDp = this.size.height / density
                 val c = clamp(collapseSpring.x)
 
                 // Track bed shrinks from left toward right-aligned thumb during confirm (`DRAW`)

@@ -248,8 +248,8 @@ fun GlassRangeSlider(
                     .drawBehind {
                         @Suppress("UNUSED_VARIABLE")
                         val t = frameTick
-                        val wDp = size.width / density
-                        val hDp = size.height / density
+                        val wDp = this.size.width / density
+                        val hDp = this.size.height / density
                         val lengthDu = max(wDp / unitDp, 1f)
 
                         val fullOpt = ControlOptics.SliderDefaults.copy(
