@@ -301,8 +301,10 @@ fun LiquidGlassLiveChromeHost(
     liveState.surfaceColor = palette.stage
     liveState.isDark = palette.isDark
 
-    val notifyScroll = remember(liveState) {
-        { liveState.frameTick++ }
+    val notifyScroll: () -> Unit = remember(liveState) {
+        {
+            liveState.frameTick += 1L
+        }
     }
     LaunchedEffect(refreshKey, liveState) {
         liveState.frameTick++
