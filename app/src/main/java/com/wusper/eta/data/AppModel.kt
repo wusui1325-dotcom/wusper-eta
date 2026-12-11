@@ -1075,6 +1075,12 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     fun openStop(stop: Stop) {
+        query = ""
+        foundRoutes = emptyList()
+        foundStops = emptyList()
+        foundMtr = emptyList()
+        searching = false
+
         if (stop.co == "LRT") {
             tab = Tab.Mtr
             showMap = false
@@ -1253,6 +1259,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     fun openRoute(route: Route) {
+        showSettings = false
+        showMap = false
         openDetail(RouteFocus.Bus(route))
     }
 
@@ -1645,6 +1653,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailStops = stops
         detailFares.clear()
         detailReady = true
+        detailPathPoints = emptyList()
+        scope.launch(Dispatchers.IO) {
+            loadDetailGeometry(token, "LRT", route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
+        }
         val gate = Semaphore(6)
         coroutineScope {
             detailStops.forEach { stop ->

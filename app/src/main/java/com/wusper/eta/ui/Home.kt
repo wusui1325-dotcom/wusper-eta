@@ -179,7 +179,7 @@ fun BusHome(model: AppModel) {
                         Spacer(Modifier.width(6.dp))
                         BasicText(stringResource(R.string.tab_nearby), style = Ink.meta)
                         Spacer(Modifier.width(6.dp))
-                        HelpMark { model.help = Help.Nearby }
+                        if (!Ink.isElder) HelpMark { model.help = Help.Nearby }
                     }
                 },
             )
@@ -263,7 +263,7 @@ fun MtrHome(model: AppModel) {
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                HelpMark { model.help = Help.MtrGeo }
+                if (!Ink.isElder) HelpMark { model.help = Help.MtrGeo }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -653,11 +653,11 @@ private fun ArrivalLine(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (row.meters > 0) {
+                    if (!Ink.isElder && row.meters > 0) {
                         Spacer(Modifier.width(6.dp))
                         BasicText("· ${formatMeters(row.meters)}", style = Ink.meta, maxLines = 1, softWrap = false)
                     }
-                    if (row.help != null) {
+                    if (!Ink.isElder && row.help != null) {
                         Spacer(Modifier.width(6.dp))
                         HelpMark { onHelp(row.help) }
                     }
@@ -824,7 +824,7 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
                 }
                 if (scheduled || none) {
                     Spacer(Modifier.width(5.dp))
-                    HelpMark { onHelp(if (none) Help.None else Help.Scheduled) }
+                    if (!Ink.isElder) HelpMark { onHelp(if (none) Help.None else Help.Scheduled) }
                 }
             }
         }

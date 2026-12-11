@@ -254,7 +254,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         )
                         if (nearestFare != null) {
                             Spacer(Modifier.width(8.dp))
-                            StreamlinedPill(nearestFare, icon = Glyphs.fare)
+                            if (!Ink.isElder) StreamlinedPill(nearestFare, icon = Glyphs.fare)
                         }
                     }
                 }
@@ -635,7 +635,7 @@ private fun StopEtaRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (fare != null) {
+                    if (!Ink.isElder && fare != null) {
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(Glyphs.fare, null, Ink.mute, 11.dp)
                             Spacer(Modifier.width(3.dp))
@@ -739,7 +739,7 @@ private fun StopEtaRow(
                                 AnimatedEtaText(extra, style = Ink.detailEta)
                             }
                         }
-                        if (fare != null) {
+                        if (!Ink.isElder && fare != null) {
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Glyph(Glyphs.fare, null, Ink.mute, 14.dp)

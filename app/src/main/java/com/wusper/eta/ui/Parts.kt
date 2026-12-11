@@ -127,7 +127,7 @@ object Ink {
     val isMaterial: Boolean get() = designStyle == DesignStyle.Material
     val isLiquidGlass: Boolean get() = designStyle == DesignStyle.LiquidGlass
     val effectiveScale: Float
-        get() = if (designStyle == DesignStyle.SimpleElder) maxOf(textScale, 1.28f) else textScale
+        get() = if (designStyle == DesignStyle.SimpleElder) maxOf(textScale, 1.48f) else textScale
 
     private class Type(
         val night: Boolean,
@@ -217,22 +217,22 @@ object Ink {
             ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFB5BCFF) else Color(0xFF474FA8)
         }
-        val s = if (style == DesignStyle.SimpleElder) maxOf(scale, 1.28f) else scale
+        val s = if (style == DesignStyle.SimpleElder) maxOf(scale, 1.48f) else scale
         private val isGai = !isGlass && theme == ColorTheme.GoogleAiEra
-        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = if (isGai) FontWeight.Medium else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.2).sp else 0.2.sp)
-        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.18f else 1f)).sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.38).sp else (-0.2).sp)
-        val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.16f else 1f)).sp, fontWeight = FontWeight.Normal, fontFamily = sans)
+        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = if (isGai) FontWeight.Medium else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.2).sp else 0.2.sp)
+        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.30f else 1f)).sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.38).sp else (-0.2).sp)
+        val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.26f else 1f)).sp, fontWeight = FontWeight.Normal, fontFamily = sans)
         val display = TextStyle(color = black, fontSize = 28.sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.Bold, fontFamily = sans, letterSpacing = if (isGai) (-0.75).sp else (-0.6).sp)
-        val route = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
-        val minute = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
+        val route = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
+        val minute = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
         val arrivalRoute = TextStyle(color = black, fontSize = (24f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp)
         val arrivalBound = TextStyle(color = black, fontSize = (16f * s).sp, fontWeight = if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium, fontFamily = sans)
         val stopLine = TextStyle(color = black, fontSize = (17f * s).sp, fontFamily = sans)
         val stopEta = TextStyle(color = black, fontSize = (17f * s).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
         val arrivalStop = TextStyle(color = mute, fontSize = (14f * s).sp, fontFamily = sans)
         val arrivalEta = TextStyle(color = black, fontSize = (23f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
-        val meta = TextStyle(color = mute, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.2f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans, fontFeatureSettings = "tnum")
-        val small = TextStyle(color = black, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.16f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
+        val meta = TextStyle(color = mute, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.28f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans, fontFeatureSettings = "tnum")
+        val small = TextStyle(color = black, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.26f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
         val detailTitle = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, letterSpacing = (-0.2).sp)
         val detailStop = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium, fontFamily = sans)
         val detailEta = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum")
