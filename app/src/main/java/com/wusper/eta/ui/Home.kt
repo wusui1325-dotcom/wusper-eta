@@ -661,7 +661,7 @@ private fun ArrivalLine(
                 if (onUnfav != null) {
                     Spacer(Modifier.width(6.dp))
                     val cd = stringResource(R.string.cd_fav_on)
-                    val unfavBg = if (Ink.isLiquidGlass) glassPalette.brandSoft else Ink.accentSoft
+                    val unfavBg = if (Ink.isLiquidGlass) glassPalette.brand.copy(alpha = if (glassPalette.isDark) 0.20f else 0.14f) else Ink.accentSoft
                     val unfavFg = if (Ink.isLiquidGlass) glassPalette.brand else Ink.accent
                     Box(
                         Modifier
