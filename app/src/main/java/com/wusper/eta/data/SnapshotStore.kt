@@ -15,7 +15,8 @@ object SnapshotStore {
     private const val BIN_FILE = "board.bin"
     private const val FILE = "board.json"
     private const val MAX_BYTES = 100_000
-    private const val FRESH_MS = 180_000L
+    /** Kept for docs/tests: boot UI never restores ETA values from disk. */
+    internal const val FRESH_MS = 180_000L
     private const val BIN_MAGIC = 0x57535032 // "WSP2"
     private const val BIN_VERSION = 1
 
@@ -56,10 +57,11 @@ object SnapshotStore {
 
     private fun readText(file: File): String = file.readText()
 
-    private fun paint(snapshot: Snapshot): Snapshot {
-        val fresh = snapshot.at > 0 && System.currentTimeMillis() - snapshot.at < FRESH_MS
-        return if (fresh) snapshot else snapshot.cleared()
-    }
+    /**
+     * First paint must show the real board layout (stops/routes) with Loading ETAs,
+     * never leftover arrival times from the previous session — even if the cache is fresh.
+     */
+    private fun paint(snapshot: Snapshot): Snapshot = snapshot.cleared()
 
     private fun writeBinary(file: File, snapshot: Snapshot) {
         DataOutputStream(BufferedOutputStream(FileOutputStream(file), 4096)).use { out ->

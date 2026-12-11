@@ -448,4 +448,64 @@ class LogicTest {
         assertEquals(0f, offset, 1e-5f)
     }
 
+
+    @Test
+    fun snapshotClearedStripsArrivalTimes() {
+        val ready = Route(
+            co = "KMB",
+            route = "101",
+            dir = "O",
+            serviceType = "1",
+            dest = "堅尼地城",
+            stopId = "s1",
+            routeId = "",
+            region = "",
+            state = EtaState.Ready,
+            etas = listOf(com.wusper.eta.data.EtaSlot(3, false), com.wusper.eta.data.EtaSlot(12, false)),
+        )
+        val snap = com.wusper.eta.data.Snapshot(
+            at = System.currentTimeMillis(),
+            tab = com.wusper.eta.data.Tab.Bus,
+            lat = 22.3,
+            lng = 114.1,
+            radius = 400,
+            openKey = "KMB|s1",
+            stops = listOf(
+                Stop("KMB|s1", "KMB", "s1", "測試站", 10, 22.3, 114.1, listOf(ready)),
+            ),
+            mtr = listOf(
+                com.wusper.eta.data.MtrStop(
+                    "TST",
+                    "尖沙咀",
+                    20,
+                    22.3,
+                    114.1,
+                    listOf(
+                        com.wusper.eta.data.MtrLine(
+                            "TWL",
+                            "荃灣線",
+                            listOf(MtrTrain(2, "中環", false, "1")),
+                            listOf(MtrTrain(5, "荃灣", false, "2")),
+                        ),
+                    ),
+                ),
+            ),
+            fav = emptyList(),
+            recent = emptyList(),
+            origin = null,
+            dest = null,
+            planMode = "transit",
+            plan = null,
+        )
+        val clean = snap.cleared()
+        assertEquals(0L, clean.at)
+        assertEquals(1, clean.stops.size)
+        assertEquals("測試站", clean.stops[0].name)
+        assertEquals("101", clean.stops[0].routes[0].route)
+        assertEquals(EtaState.Loading, clean.stops[0].routes[0].state)
+        assertTrue(clean.stops[0].routes[0].etas.isEmpty())
+        assertTrue(clean.mtr[0].lines[0].up.isEmpty())
+        assertTrue(clean.mtr[0].lines[0].down.isEmpty())
+    }
+
 }

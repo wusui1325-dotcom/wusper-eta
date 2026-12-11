@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.SystemClock
+import com.wusper.eta.data.FavRoute
 import com.wusper.eta.data.MtrIndex
 import com.wusper.eta.data.Snapshot
 import com.wusper.eta.data.SnapshotStore
@@ -26,6 +27,17 @@ class Boot : ContentProvider() {
                 snapshot = SnapshotStore.read(ctx)
             } catch (_: Exception) {
                 snapshot = centralBoard()
+            }
+            // Route favorites are structure for the Saved tab — not arrival times.
+            try {
+                val saved = UiPrefs.savedRoutes(ctx)
+                savedRoutes = saved
+                routeFav = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
+                recentRoutes = UiPrefs.recentRoutes(ctx)
+            } catch (_: Exception) {
+                savedRoutes = emptyList()
+                routeFav = emptySet()
+                recentRoutes = emptyList()
             } finally {
                 parseMs = SystemClock.elapsedRealtime() - began
                 ready.countDown()
@@ -55,6 +67,15 @@ class Boot : ContentProvider() {
     companion object {
         @Volatile
         var snapshot: Snapshot? = null
+
+        @Volatile
+        var savedRoutes: List<FavRoute>? = null
+
+        @Volatile
+        var routeFav: Set<String>? = null
+
+        @Volatile
+        var recentRoutes: List<FavRoute>? = null
         var parseMs: Long = 0
         var startedAt: Long = 0
         var fromCache: Boolean = false
@@ -66,6 +87,19 @@ class Boot : ContentProvider() {
 
         /** Returns immediately without blocking the main thread if still loading. */
         fun snapshotNow(): Snapshot? = snapshot
+
+        /** True once the cached board and saved/recent routes have been read (or failed). */
+        fun localReady(): Boolean =
+            snapshot != null && savedRoutes != null && routeFav != null && recentRoutes != null
+
+        /** Blocks the calling (background) thread until [localReady]. */
+        fun awaitLocal() {
+            if (localReady()) return
+            try {
+                ready.await()
+            } catch (_: InterruptedException) {
+            }
+        }
 
         fun await(): Snapshot {
             val early = snapshot

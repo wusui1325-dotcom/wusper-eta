@@ -1,15 +1,14 @@
 package com.wusper.eta
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.ViewTreeObserver
-import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
@@ -23,6 +22,9 @@ import com.wusper.eta.ui.LiquidBgCache
 import com.wusper.eta.ui.Root
 
 class MainActivity : ComponentActivity() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var contentAttached = false
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(UiPrefs.wrap(newBase))
     }
@@ -37,33 +39,18 @@ class MainActivity : ComponentActivity() {
         val onboardingDone = UiPrefs.onboardingDone(this)
         val early = Boot.snapshotNow()
         val board = early ?: centralBoard()
-        val model = held ?: AppModel(board, onboardingDone = onboardingDone).also {
+        val existing = held
+        val model = existing ?: AppModel(board, onboardingDone = onboardingDone).also {
             it.bootAt = android.os.Process.getStartElapsedRealtime()
             it.pendingBootSnapshot = (early == null)
             held = it
         }
         model.boardWaitMs = 0L
-        // Keep splash until cached board/prefs are applied so the first reveal already shows info.
+        // Keep the blank system splash only until the real content frame is ready to draw.
+        // Do not wait for network ETAs — first content frame shows Loading for arrivals.
         splash.setKeepOnScreenCondition { !model.splashReady }
-        splash.setOnExitAnimationListener { splashView ->
-            if (Ink.reduceMotion) {
-                splashView.remove()
-            } else {
-                splashView.view.animate()
-                    .alpha(0f)
-                    .setDuration(150L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .setListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            splashView.remove()
-                        }
-                        override fun onAnimationCancel(animation: Animator) {
-                            splashView.remove()
-                        }
-                    })
-                    .start()
-            }
-        }
+        // Content is already drawn behind the splash: remove immediately, no fade that keeps covering it.
+        splash.setOnExitAnimationListener { splashView -> splashView.remove() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // Match first-frame status/nav icons to liquid-glass wallpaper polarity when that style is active.
         val barDark = if (Ink.isLiquidGlass) {
@@ -76,10 +63,50 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars
         }
-        setContent { Root(model) }
-        // Start loading under the splash so content is ready when it dismisses.
-        model.start(applicationContext)
+
+        if (existing != null && existing.started) {
+            attachContent(model, applyLocal = false)
+        } else if (Boot.localReady()) {
+            // Boot already read board + saved routes: first composition is the real layout
+            // (with Loading ETAs), drawn behind the launch animation.
+            attachContent(model, applyLocal = true)
+        } else {
+            // Avoid flashing the Central placeholder as if it were the user's board.
+            Thread({
+                Boot.awaitLocal()
+                mainHandler.post {
+                    if (!isDestroyed) attachContent(model, applyLocal = Boot.localReady())
+                }
+            }, "wusper-boot-ui").start()
+            mainHandler.postDelayed({
+                if (!contentAttached && !isDestroyed) {
+                    Log.i(TAG, "boot wait timeout ${SystemClock.elapsedRealtime() - model.bootAt}ms")
+                    attachContent(model, applyLocal = Boot.localReady())
+                }
+            }, SPLASH_WAIT_MS)
+        }
+    }
+
+    private fun attachContent(model: AppModel, applyLocal: Boolean) {
+        if (contentAttached) return
+        contentAttached = true
+        mainHandler.removeCallbacksAndMessages(null)
+        // Prefer whatever local board/routes Boot has; ETAs are cleared inside applyLocalBoot.
+        val snap = Boot.snapshotNow()
+        if (applyLocal || snap != null) {
+            model.applyLocalBoot(
+                snap,
+                Boot.routeFav.orEmpty(),
+                Boot.savedRoutes.orEmpty(),
+                Boot.recentRoutes.orEmpty(),
+            )
+        }
         model.openWidget(intent)
+        // Allow the blank splash to leave on the next draw of this real content frame.
+        model.splashReady = true
+        setContent { Root(model) }
+        // Kick network ETA refresh as early as practical — does not block first content frame.
+        model.start(applicationContext)
         val observer = window.decorView.viewTreeObserver
         observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -120,6 +147,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         if (isFinishing) {
             held?.onBackground()
             held?.flush()
@@ -131,6 +159,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "WusperETA"
+        /** Upper bound while waiting for the local board structure — not for network ETAs. */
+        private const val SPLASH_WAIT_MS = 800L
         private var held: AppModel? = null
     }
 }

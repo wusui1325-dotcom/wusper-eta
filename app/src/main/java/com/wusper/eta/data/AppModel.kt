@@ -33,7 +33,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     var pinSupported by mutableStateOf(false)
     var pendingBootSnapshot: Boolean = false
     var started by mutableStateOf(false)
-    /** False until prefs + boot snapshot are applied so splash can cover first content paint. */
+    /** False until the real content frame (board layout, Loading ETAs) may be revealed. */
     var splashReady by mutableStateOf(false)
     var tab by mutableStateOf(initial.tab)
     var filter by mutableStateOf(Filter.All)
@@ -152,6 +152,45 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
 
     val openStop: Stop? get() = stops.firstOrNull { it.key == openKey }
 
+    /**
+     * Applies the cached board layout and saved/recent routes before the first composition.
+     * Arrival times are always Loading — never previous-session ETA values.
+     */
+    fun applyLocalBoot(
+        bootSnap: Snapshot?,
+        favIds: Set<String>,
+        saved: List<FavRoute>,
+        recentRows: List<FavRoute>,
+    ) {
+        routeFav = favIds
+        savedRoutes = saved
+        recentRoutes = recentRows
+        if (bootSnap == null) return
+        val clean = bootSnap.cleared()
+        val hasBoard = clean.stops.isNotEmpty() || clean.mtr.isNotEmpty() || clean.fav.isNotEmpty()
+        if (!hasBoard && !pendingBootSnapshot) return
+        pendingBootSnapshot = false
+        tab = clean.tab
+        lat = clean.lat
+        lng = clean.lng
+        radius = clean.radius
+        openKey = clean.openKey
+        stops = clean.stops
+        mtr = clean.mtr
+        fav = clean.fav
+        recent = clean.recent
+        origin = clean.origin
+        dest = clean.dest
+        originText = clean.origin?.name.orEmpty()
+        destText = clean.dest?.name.orEmpty()
+        planMode = clean.planMode
+        plan = clean.plan
+        // at=0: UI treats arrivals as not yet updated this launch.
+        lastUpdatedAt = clean.at
+        savedAt = clean.at
+    }
+
+
     fun start(context: Context) {
         if (started) {
             splashReady = true
@@ -161,19 +200,11 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         app = context.applicationContext
         scope.launch {
             val ctx = app ?: return@launch
-            // Prefs / favorites once on IO — avoids double JSON parse of savedRoutes on the main thread.
-            val prefsTriple = withContext(Dispatchers.IO) {
-                val saved = UiPrefs.savedRoutes(ctx)
-                val favIds = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
-                Triple(favIds, saved, UiPrefs.recentRoutes(ctx))
-            }
-            routeFav = prefsTriple.first
-            savedRoutes = prefsTriple.second
-            recentRoutes = prefsTriple.third
             if (pendingBootSnapshot) {
                 pendingBootSnapshot = false
-                val bootSnap = withContext(Dispatchers.IO) { com.wusper.eta.Boot.await() }
-                if (bootSnap.at > lastUpdatedAt && bootSnap.stops.isNotEmpty()) {
+                val bootSnap = withContext(Dispatchers.IO) { com.wusper.eta.Boot.await() }.cleared()
+                val hasBoard = bootSnap.stops.isNotEmpty() || bootSnap.mtr.isNotEmpty() || bootSnap.fav.isNotEmpty()
+                if (hasBoard) {
                     tab = bootSnap.tab
                     lat = bootSnap.lat
                     lng = bootSnap.lng
@@ -190,10 +221,24 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     planMode = bootSnap.planMode
                     plan = bootSnap.plan
                     lastUpdatedAt = bootSnap.at
+                    savedAt = bootSnap.at
                 }
             }
-            // Cached board is on screen under the splash; dismiss splash before network ETA work.
+            // Board layout is ready (Loading ETAs). Do not hold splash for network.
             splashReady = true
+            // Prefs in parallel with first ETA refresh when applyLocalBoot did not already set them.
+            val prefsJob = launch {
+                if (savedRoutes.isEmpty() && routeFav.isEmpty() && recentRoutes.isEmpty()) {
+                    val prefsTriple = withContext(Dispatchers.IO) {
+                        val saved = UiPrefs.savedRoutes(ctx)
+                        val favIds = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
+                        Triple(favIds, saved, UiPrefs.recentRoutes(ctx))
+                    }
+                    routeFav = prefsTriple.first
+                    savedRoutes = prefsTriple.second
+                    recentRoutes = prefsTriple.third
+                }
+            }
             launch(Dispatchers.IO) {
                 val supported = try {
                     com.wusper.eta.widget.EtaWidgets.pinSupported(ctx)
@@ -225,7 +270,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     pullLocation()
                 }
                 Tab.Saved -> {
-                    launch { refreshFavEtas() }
+                    launch {
+                        prefsJob.join()
+                        refreshFavEtas()
+                    }
                     launch { ensureMtrIndex() }
                     launch { ensureLightIndex() }
                     pullLocation()
