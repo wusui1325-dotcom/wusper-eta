@@ -18,7 +18,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
@@ -91,6 +90,10 @@ import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassIconPosition
 import com.onemorethink.liquidglass.engine.GlassStyles
+import com.onemorethink.liquidglass.popup.GlassPopupFrom
+import com.onemorethink.liquidglass.popup.GlassDropdownMenu
+import com.onemorethink.liquidglass.popup.GlassDropdownEntry
+import androidx.compose.material3.LocalContentColor
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.DetailStop
@@ -583,12 +586,18 @@ private fun StopEtaRow(
     val none = stringResource(R.string.none)
     val more = stringResource(R.string.cd_more_eta)
     val favCd = stringResource(if (saved) R.string.cd_fav_on else R.string.cd_fav_off)
+    val fareLine = if (!Ink.isElder) fare?.let { stringResource(R.string.fare_line, it) } else null
     val eta = when {
         next == null -> ""
         next.minutes == null -> none
         else -> "${next.minutes}′"
     }
     val upcoming = times.mapNotNull { it.minutes }.take(3)
+    val extra = when {
+        next == null -> ""
+        upcoming.isEmpty() -> none
+        else -> upcoming.joinToString("   ") { "$it′" }
+    }
     val rowClick = remember(stop.seq, stop.id) { MutableInteractionSource() }
     val chevronAngle by animateFloatAsState(
         targetValue = if (open) 180f else 0f,
@@ -620,6 +629,47 @@ private fun StopEtaRow(
         label = "nodeFg",
     )
     val trackColor = if (Ink.isLiquidGlass) glassPalette.rail else if (Ink.lineWidth > 0.dp) Ink.line else Ink.mute.copy(alpha = 0.25f)
+
+    // Sample GlassDropdownMenu surface content: ETA extras, fare, transfers.
+    val dropdownItems = buildList {
+        if (extra.isNotEmpty()) {
+            add(
+                GlassDropdownEntry.Action(
+                    label = extra,
+                    icon = {
+                        Glyph(Glyphs.clock, null, LocalContentColor.current, 16.dp)
+                    },
+                    onClick = {},
+                ),
+            )
+        }
+        if (fareLine != null) {
+            add(
+                GlassDropdownEntry.Action(
+                    label = fareLine,
+                    icon = {
+                        Glyph(Glyphs.fare, null, LocalContentColor.current, 16.dp)
+                    },
+                    onClick = {},
+                ),
+            )
+        }
+        if (!transfers.isNullOrEmpty()) {
+            add(
+                GlassDropdownEntry.Action(
+                    label = transfers.joinToString("   "),
+                    icon = {
+                        Glyph(Glyphs.transfer, null, LocalContentColor.current, 16.dp)
+                    },
+                    onClick = {},
+                ),
+            )
+        }
+        if (isEmpty()) {
+            add(GlassDropdownEntry.Action(label = none, onClick = {}))
+        }
+    }
+
     Column(
         Modifier
             .fillMaxWidth()
@@ -767,159 +817,117 @@ private fun StopEtaRow(
                         },
                     )
                     Spacer(Modifier.width(6.dp))
-                    GlassButton(
-                        onClick = onToggle,
-                        tint = if (open) 0.62f else (if (glassPalette.isDark) 0.28f else 0.22f),
-                        blur = 0f,
-                        preset = if (open) GlassStyles.Sapphire else null,
-                        optics = if (open) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
-                        contentColor = if (open) Color.White else glassPalette.foreground,
-                        size = GlassButtonSize.Sm,
-                        icon = {
-                            Glyph(
-                                Glyphs.chevron,
-                                more,
-                                if (open) Color.White else glassPalette.foreground,
-                                16.dp,
+                    // Real sample GlassDropdownMenu (Morph / over=true), not a homemade expand.
+                    GlassDropdownMenu(
+                        triggerLabel = more,
+                        items = dropdownItems,
+                        over = true,
+                        from = GlassPopupFrom.Top,
+                        customAnchor = { popupState ->
+                            LaunchedEffect(open) {
+                                if (open) popupState.open() else popupState.close()
+                            }
+                            LaunchedEffect(popupState.expanded) {
+                                if (!popupState.expanded && open) onToggle()
+                            }
+                            GlassButton(
+                                onClick = onToggle,
+                                tint = if (open) 0.62f else (if (glassPalette.isDark) 0.28f else 0.22f),
+                                blur = 0f,
+                                preset = if (open) GlassStyles.Sapphire else null,
+                                optics = if (open) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
+                                contentColor = if (open) Color.White else glassPalette.foreground,
+                                size = GlassButtonSize.Sm,
+                                icon = {
+                                    Glyph(
+                                        Glyphs.chevron,
+                                        more,
+                                        if (open) Color.White else glassPalette.foreground,
+                                        16.dp,
+                                    )
+                                },
+                                modifier = Modifier.graphicsLayer {
+                                    rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle
+                                },
                             )
-                        },
-                        modifier = Modifier.graphicsLayer {
-                            rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle
                         },
                     )
                 } else {
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .graphicsLayer {
-                            scaleX = favPop.value
-                            scaleY = favPop.value
-                        }
-                        .clip(CircleShape)
-                        .background(favBg)
-                        .border(Ink.lineWidth, favBorder, CircleShape)
-                        .semantics {
-                            contentDescription = favCd
-                            role = Role.Button
-                        }
-                        .clickable(favSource, indication = null, onClick = onToggleFav),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph(
-                        if (saved) Glyphs.favOn else Glyphs.saved,
-                        null,
-                        if (saved) Ink.onAccent else Ink.black,
-                        15.dp,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                val source = remember(stop.seq, stop.id) { MutableInteractionSource() }
-                val openBg = when {
-                    open -> Ink.accent
-                    else -> Ink.wash
-                }
-                val openBorder = when {
-                    open -> Ink.accent
-                    else -> Ink.line
-                }
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(openBg)
-                        .border(Ink.lineWidth, openBorder, CircleShape)
-                        .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle }
-                        .semantics {
-                            contentDescription = more
-                            role = Role.Button
-                        }
-                        .clickable(source, indication = null, onClick = onToggle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph(Glyphs.chevron, null, if (open) Ink.onAccent else Ink.black, 16.dp)
-                }
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .graphicsLayer {
+                                scaleX = favPop.value
+                                scaleY = favPop.value
+                            }
+                            .clip(CircleShape)
+                            .background(favBg)
+                            .border(Ink.lineWidth, favBorder, CircleShape)
+                            .semantics {
+                                contentDescription = favCd
+                                role = Role.Button
+                            }
+                            .clickable(favSource, indication = null, onClick = onToggleFav),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(
+                            if (saved) Glyphs.favOn else Glyphs.saved,
+                            null,
+                            if (saved) Ink.onAccent else Ink.black,
+                            15.dp,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    val source = remember(stop.seq, stop.id) { MutableInteractionSource() }
+                    val openBg = when {
+                        open -> Ink.accent
+                        else -> Ink.wash
+                    }
+                    val openBorder = when {
+                        open -> Ink.accent
+                        else -> Ink.line
+                    }
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(openBg)
+                            .border(Ink.lineWidth, openBorder, CircleShape)
+                            .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle }
+                            .semantics {
+                                contentDescription = more
+                                role = Role.Button
+                            }
+                            .clickable(source, indication = null, onClick = onToggle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.chevron, null, if (open) Ink.onAccent else Ink.black, 16.dp)
+                    }
                 }
             }
         }
-        AnimatedVisibility(
-            visible = open,
-            enter = if (Ink.reduceMotion) {
-                EnterTransition.None
-            } else if (Ink.isLiquidGlass) {
-                // GlassDropdownMenu-like Morph: expand from the trigger while fading/scaling in.
-                expandVertically(tween(260, easing = FastOutSlowInEasing)) +
-                    fadeIn(tween(200)) +
-                    scaleIn(initialScale = 0.88f, animationSpec = tween(260, easing = FastOutSlowInEasing))
-            } else {
-                expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
-            },
-            exit = if (Ink.reduceMotion) {
-                ExitTransition.None
-            } else if (Ink.isLiquidGlass) {
-                shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
-            } else {
-                shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
-            },
-        ) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    if (!isLast) {
-                        Box(Modifier.width(2.dp).fillMaxHeight().background(trackColor))
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                val expandInner: @Composable () -> Unit = {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        val extra = when {
-                            next == null -> ""
-                            upcoming.isEmpty() -> none
-                            else -> upcoming.joinToString("   ") { "$it′" }
-                        }
-                        if (extra.isNotEmpty()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Glyph(Glyphs.clock, null, Ink.black, 15.dp)
-                                Spacer(Modifier.width(6.dp))
-                                AnimatedEtaText(extra, style = Ink.detailEta)
-                            }
-                        }
-                        if (!Ink.isElder && fare != null) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Glyph(Glyphs.fare, null, Ink.mute, 14.dp)
-                                Spacer(Modifier.width(6.dp))
-                                BasicText(stringResource(R.string.fare_line, fare), style = Ink.detailMeta)
-                            }
-                        }
-                        if (!transfers.isNullOrEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.Top) {
-                                Glyph(Glyphs.transfer, null, Ink.mute, 14.dp)
-                                Spacer(Modifier.width(6.dp))
-                                BasicText(
-                                    transfers.joinToString("   "),
-                                    style = Ink.detailMeta,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-                if (Ink.isLiquidGlass) {
-                    // Match sample dropdown surface: frosted GlassCard + Press physics.
-                    LiquidGlassCard(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(bottom = 12.dp),
-                        cornerRadius = 18.dp,
-                        elevation = 8.dp,
-                        interactive = true,
-                    ) { expandInner() }
+        // Non-liquid-glass keeps the inline expand panel. Liquid glass uses GlassDropdownMenu above.
+        if (!Ink.isLiquidGlass) {
+            AnimatedVisibility(
+                visible = open,
+                enter = if (Ink.reduceMotion) {
+                    EnterTransition.None
                 } else {
+                    expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                },
+                exit = if (Ink.reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
+                },
+            ) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        if (!isLast) {
+                            Box(Modifier.width(2.dp).fillMaxHeight().background(trackColor))
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Box(
                         Modifier
                             .weight(1f)
@@ -927,7 +935,42 @@ private fun StopEtaRow(
                             .clip(FieldShape14)
                             .background(Ink.wash)
                             .border(Ink.lineWidth, Ink.line, FieldShape14),
-                    ) { expandInner() }
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            if (extra.isNotEmpty()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Glyph(Glyphs.clock, null, Ink.black, 15.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    AnimatedEtaText(extra, style = Ink.detailEta)
+                                }
+                            }
+                            if (!Ink.isElder && fare != null) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Glyph(Glyphs.fare, null, Ink.mute, 14.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    BasicText(fareLine ?: fare, style = Ink.detailMeta)
+                                }
+                            }
+                            if (!transfers.isNullOrEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Glyph(Glyphs.transfer, null, Ink.mute, 14.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    BasicText(
+                                        transfers.joinToString("   "),
+                                        style = Ink.detailMeta,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
