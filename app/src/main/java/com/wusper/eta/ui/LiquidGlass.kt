@@ -271,6 +271,15 @@ object LiquidGlassTokens {
     val stageBg: Color get() = palette.stage
     val border: Color get() = palette.border
     val well: Color get() = palette.well
+
+    fun paper(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).stage
+    fun text(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).foreground
+    fun textMuted(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).mutedForeground
+    fun rimMid(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).border
+    fun frostCenter(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).surface
+    fun surfacePressed(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).well
+    fun bar(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).surface
+    fun barInk(night: Boolean): Color = LiquidGlassPalettes.forTheme(night).foreground
 }
 
 /**
@@ -393,7 +402,7 @@ fun LiquidGlassThemeHost(
     val palette = LiquidGlassPalettes.forTheme(dark)
     val systemReducedMotion = rememberSystemReducedMotion()
     val reducedMotion = Ink.reduceMotion || systemReducedMotion
-    val tempo = if (reducedMotion) GlassTempo.Snappy else GlassTempo.Default
+    val tempo = if (reducedMotion) GlassTempo.Quick else GlassTempo.Default
 
     LaunchedEffect(Ink.isLiquidGlass) {
         if (!Ink.isLiquidGlass) return@LaunchedEffect
@@ -947,61 +956,64 @@ fun LiquidGlassDock(
                     .fillMaxSize()
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 state = lensState,
-                refraction = 0.85f,
-                magnify = 0.24f,
-                dispersion = 0.45f,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                liquidDockItems.forEach { item ->
-                    val selected = item.tab == tab
-                    val activeTint = palette.brand
-                    val idleTint = palette.foreground.copy(alpha = 0.72f)
-                    val label = stringResource(item.labelRes)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(dockHeight - 8.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .onGloballyPositioned { coords ->
-                                if (!coords.isAttached) return@onGloballyPositioned
-                                val p = coords.positionInParent()
-                                val w = coords.size.width / density
-                                val h = coords.size.height / density
-                                if (w > 1f && h > 1f) {
-                                    slotMap[item.tab] = GlassLensSlot(
-                                        key = item.tab,
-                                        cxDp = p.x / density + w / 2f,
-                                        cyDp = p.y / density + h / 2f,
-                                        widthDp = w,
-                                        heightDp = h,
+                trackContent = {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        liquidDockItems.forEach { item ->
+                            val selected = item.tab == tab
+                            val activeTint = palette.brand
+                            val idleTint = palette.foreground.copy(alpha = 0.72f)
+                            val label = stringResource(item.labelRes)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(dockHeight - 8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .onGloballyPositioned { coords ->
+                                        if (!coords.isAttached) return@onGloballyPositioned
+                                        val pos = coords.positionInParent()
+                                        val w = coords.size.width / density
+                                        val h = coords.size.height / density
+                                        if (w > 1f && h > 1f) {
+                                            slotMap[item.tab] = GlassLensSlot(
+                                                key = item.tab,
+                                                cxDp = pos.x / density + w / 2f,
+                                                cyDp = pos.y / density + h / 2f,
+                                                wDp = w,
+                                                hDp = h,
+                                            )
+                                        }
+                                    }
+                                    .clickable(
+                                        interactionSource = remember(item.tab) { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { onSelect(item.tab) },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Glyph(item.icon, label, if (selected) activeTint else idleTint, iconSize)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = label,
+                                        color = if (selected) activeTint else idleTint,
+                                        fontSize = if (Ink.isElder) 12.sp else 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
-                            .clickable(
-                                interactionSource = remember(item.tab) { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSelect(item.tab) },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Glyph(item.icon, label, if (selected) activeTint else idleTint, iconSize)
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = label,
-                                color = if (selected) activeTint else idleTint,
-                                fontSize = if (Ink.isElder) 12.sp else 10.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -1046,7 +1058,7 @@ fun LiquidGlassCheckIndicator(
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         size = GlassCheckboxSize.Sm,
-        shape = GlassCheckboxShape.Round,
+        shape = GlassCheckboxShape.Circle,
         accentColor = palette.brandSolid,
         disabled = !enabled,
     )
