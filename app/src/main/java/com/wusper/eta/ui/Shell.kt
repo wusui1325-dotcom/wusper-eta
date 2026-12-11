@@ -783,31 +783,7 @@ private fun CapsuleBar(
                     .width(pillWidth)
                     .height(pillHeight)
                     .clip(PillShape)
-                    .background(if (isGai) Ink.accentSoft else Ink.accent)
-                    .then(
-                        if (dragFollowEnabled && pagerState != null) {
-                            Modifier.pointerInput(step, lastIndex, pagerState) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { dragging = true },
-                                    onDragCancel = { settleToNearest() },
-                                    onDragEnd = { settleToNearest() },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val next = (shift.value + dragAmount.x / step)
-                                            .coerceIn(0f, lastIndex.toFloat())
-                                        scope.launch {
-                                            shift.snapTo(next)
-                                            val page = floor(next.toDouble()).toInt().coerceIn(0, lastIndex)
-                                            val fraction = (next - page).coerceIn(0f, 1f)
-                                            pagerState.scrollToPage(page, fraction)
-                                        }
-                                    },
-                                )
-                            }
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .background(if (isGai) Ink.accentSoft else Ink.accent),
             )
             Row(Modifier.fillMaxSize()) {
                 capsuleItems.forEachIndexed { i, item ->
@@ -839,6 +815,37 @@ private fun CapsuleBar(
                         )
                     }
                 }
+            }
+            // Drawn above the clickable tab row so the long-press drag actually receives pointers.
+            // Covers only the currently selected capsule; other tabs keep their normal taps.
+            if (dragFollowEnabled && pagerState != null) {
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            translationX = shift.value * step + insetPx
+                            translationY = topPx
+                        }
+                        .width(pillWidth)
+                        .height(pillHeight)
+                        .pointerInput(step, lastIndex, pagerState) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { dragging = true },
+                                onDragCancel = { settleToNearest() },
+                                onDragEnd = { settleToNearest() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val next = (shift.value + dragAmount.x / step)
+                                        .coerceIn(0f, lastIndex.toFloat())
+                                    scope.launch {
+                                        shift.snapTo(next)
+                                        val page = floor(next.toDouble()).toInt().coerceIn(0, lastIndex)
+                                        val fraction = (next - page).coerceIn(0f, 1f)
+                                        pagerState.scrollToPage(page, fraction)
+                                    }
+                                },
+                            )
+                        },
+                )
             }
         }
     }

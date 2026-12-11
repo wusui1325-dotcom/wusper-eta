@@ -93,7 +93,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
         cities = local.filter { it.id in allowed }
     }
     val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
-    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
             Row(
@@ -278,7 +278,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
         val to = end
         if (!planning || net == null || from == null || to == null) null else planMetro(net, from, to)
     }
-    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         Row(
             Modifier
                 .fillMaxWidth()

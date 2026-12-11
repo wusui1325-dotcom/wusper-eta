@@ -159,7 +159,7 @@ fun BoardPane(model: AppModel) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper),
+            .background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper),
     ) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current

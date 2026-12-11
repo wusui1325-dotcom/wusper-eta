@@ -115,7 +115,7 @@ fun RailPane(model: AppModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
-    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
             Row(
@@ -278,7 +278,7 @@ private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modi
     val exits = model.exitsOf(if (heavyStation) page.id else "")
     var exitsOpen by remember(page.id) { mutableStateOf(false) }
     val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
-    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
             Row(
@@ -668,7 +668,7 @@ private fun OfficialArt(
         Box(
             modifier
                 .fillMaxSize()
-                .background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper),
+                .background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper),
             contentAlignment = Alignment.Center,
         ) {
             val pillInner: @Composable () -> Unit = {
