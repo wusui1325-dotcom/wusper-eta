@@ -1,10 +1,13 @@
 package com.wusper.eta.data
 
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -657,54 +660,44 @@ class TransitApi {
     }
 
     private fun post(url: String, json: String, connectMs: Int = 4000, readMs: Int = 8000): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = connectMs
-            readTimeout = readMs
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; WusperETA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-            )
-        }
-        try {
-            conn.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) error("HTTP $code")
-            return body
-        } finally {
-            conn.disconnect()
+        val client = httpClient.newBuilder()
+            .connectTimeout(connectMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+        val body = json.toRequestBody(JSON_MEDIA)
+        val request = Request.Builder()
+            .url(url)
+            .post(body)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            return text
         }
     }
 
     private fun get(url: String, gmb: Boolean = false, connectMs: Int = 2500, readMs: Int = 3500): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectMs
-            readTimeout = readMs
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Accept-Language", "zh-HK,zh-TW;q=0.9")
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; WusperETA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-            )
-            if (gmb || url.contains("etagmb.gov.hk")) {
-                setRequestProperty("Referer", "https://www.etagmb.gov.hk/")
-                setRequestProperty("Origin", "https://www.etagmb.gov.hk")
-            }
+        val client = httpClient.newBuilder()
+            .connectTimeout(connectMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+        val builder = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/json")
+            .header("Accept-Language", "zh-HK,zh-TW;q=0.9")
+            .header("User-Agent", USER_AGENT)
+        if (gmb || url.contains("etagmb.gov.hk")) {
+            builder.header("Referer", "https://www.etagmb.gov.hk/")
+            builder.header("Origin", "https://www.etagmb.gov.hk")
         }
-        try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) error("HTTP $code")
-            return body
-        } finally {
-            conn.disconnect()
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            return text
         }
     }
 
@@ -720,6 +713,15 @@ class TransitApi {
     companion object {
         private const val WUSPER = "https://wusper.com/api/eta"
         private const val ROUTE_GEO_URL = "https://eta.wusper.com/api/v1/maps/real/draw/routes/"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; WusperETA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        // Shared client keeps HTTP/2 + connection pool across calls (replaces per-call HttpURLConnection.disconnect).
+        private val httpClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
     }
 }
 

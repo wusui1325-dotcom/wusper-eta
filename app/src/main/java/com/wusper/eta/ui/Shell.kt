@@ -127,9 +127,12 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = Ink.night
     val theme = Ink.colorTheme
-    val scheme = when {
-        Ink.designStyle == DesignStyle.LiquidGlass -> {
-            val lgDark = Ink.liquidDark
+    val style = Ink.designStyle
+    val liquidDark = Ink.liquidDark
+    val scheme = remember(dark, theme, style, liquidDark) {
+    when {
+        style == DesignStyle.LiquidGlass -> {
+            val lgDark = liquidDark
             val lp = LiquidGlassPalettes.forTheme(lgDark)
             if (lgDark) {
                 darkColorScheme(
@@ -157,7 +160,7 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
                 )
             }
         }
-        Ink.designStyle == DesignStyle.Material && theme == ColorTheme.Mono && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        style == DesignStyle.Material && theme == ColorTheme.Mono && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         theme == ColorTheme.YellowPurple -> if (dark) {
@@ -231,14 +234,19 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
         }
         else -> if (dark) darkColorScheme() else lightColorScheme()
     }
-    Ink.materialScheme = if (Ink.designStyle == DesignStyle.Material) scheme else null
+    }
+    SideEffect {
+        Ink.materialScheme = if (style == DesignStyle.Material) scheme else null
+    }
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
 @Composable
 fun Root(model: AppModel) {
     val dark = isSystemInDarkTheme()
-    if (Ink.night != dark) Ink.night = dark
+    SideEffect {
+        if (Ink.night != dark) Ink.night = dark
+    }
     LiquidGlassThemeHost(dark = dark) {
         WusperMaterialTheme {
             RootInner(model, dark)
@@ -838,9 +846,27 @@ private fun CapsuleBar(
                                         .coerceIn(0f, lastIndex.toFloat())
                                     scope.launch {
                                         shift.snapTo(next)
-                                        val page = floor(next.toDouble()).toInt().coerceIn(0, lastIndex)
-                                        val fraction = (next - page).coerceIn(0f, 1f)
-                                        pagerState.scrollToPage(page, fraction)
+                                        // PagerState.scrollToPage only accepts pageOffsetFraction in -0.5..0.5.
+                                        // When the capsule is past halfway, fold into the next page with a negative offset.
+                                        var page = kotlin.math.floor(next.toDouble()).toInt()
+                                        var offset = next - page
+                                        if (offset > 0.5f) {
+                                            if (page < lastIndex) {
+                                                page += 1
+                                                offset -= 1f
+                                            } else {
+                                                offset = 0.5f
+                                            }
+                                        } else if (offset < -0.5f) {
+                                            if (page > 0) {
+                                                page -= 1
+                                                offset += 1f
+                                            } else {
+                                                offset = -0.5f
+                                            }
+                                        }
+                                        page = page.coerceIn(0, lastIndex)
+                                        pagerState.scrollToPage(page, offset.coerceIn(-0.5f, 0.5f))
                                     }
                                 },
                             )

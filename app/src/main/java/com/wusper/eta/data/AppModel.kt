@@ -8,12 +8,12 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+@Stable
 class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     var onboardingDone by mutableStateOf(onboardingDone)
     var onboardingStep by mutableStateOf(0)
@@ -153,11 +154,17 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         if (started) return
         started = true
         app = context.applicationContext
-        routeFav = UiPrefs.routeFavorites(app!!)
-        savedRoutes = UiPrefs.savedRoutes(app!!)
-        recentRoutes = UiPrefs.recentRoutes(app!!)
         scope.launch {
             val ctx = app ?: return@launch
+            // Prefs / favorites once on IO — avoids double JSON parse of savedRoutes on the main thread.
+            val prefsTriple = withContext(Dispatchers.IO) {
+                val saved = UiPrefs.savedRoutes(ctx)
+                val favIds = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
+                Triple(favIds, saved, UiPrefs.recentRoutes(ctx))
+            }
+            routeFav = prefsTriple.first
+            savedRoutes = prefsTriple.second
+            recentRoutes = prefsTriple.third
             if (pendingBootSnapshot) {
                 pendingBootSnapshot = false
                 val bootSnap = withContext(Dispatchers.IO) { com.wusper.eta.Boot.await() }
@@ -180,7 +187,6 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     lastUpdatedAt = bootSnap.at
                 }
             }
-            launch { refreshVisibleEtas() }
             launch(Dispatchers.IO) {
                 val supported = try {
                     com.wusper.eta.widget.EtaWidgets.pinSupported(ctx)
@@ -189,23 +195,82 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 }
                 withContext(Dispatchers.Main) { pinSupported = supported }
             }
-            index = withContext(Dispatchers.IO) { com.wusper.eta.Boot.getOrLoadIndex(ctx) ?: MtrIndex.load(ctx) }
-            light = withContext(Dispatchers.IO) { LightRailIndex.load(ctx) }
-            remembered = withContext(Dispatchers.IO) { RouteMemory.read(ctx) }
+            // Prioritize the visible tab; load indexes when that surface needs them.
+            when (tab) {
+                Tab.Bus -> {
+                    pullLocation()
+                    launch { refreshVisibleEtas() }
+                    launch { enrichCoords() }
+                    launch {
+                        ensureMtrIndex()
+                        refreshMtr()
+                    }
+                    launch {
+                        ensureLightIndex()
+                        refreshLrt()
+                    }
+                }
+                Tab.Mtr -> {
+                    ensureMtrIndex()
+                    ensureLightIndex()
+                    launch { refreshMtr() }
+                    launch { refreshLrt() }
+                    pullLocation()
+                }
+                Tab.Saved -> {
+                    launch { refreshFavEtas() }
+                    launch { ensureMtrIndex() }
+                    launch { ensureLightIndex() }
+                    pullLocation()
+                }
+                Tab.Search, Tab.Nav -> {
+                    remembered = withContext(Dispatchers.IO) { RouteMemory.read(ctx) }
+                    launch { ensureMtrIndex() }
+                    launch { ensureLightIndex() }
+                    pullLocation()
+                }
+            }
             val pending = query
             if (pending.isNotBlank()) {
                 val cached = lastSearch
                 if (!searching && !searchFailed && cached != null) publishSearch(cached, pending)
                 else publishSearch(localBundle(pending), pending)
             }
-            launch { refreshMtr() }
-            launch { refreshLrt() }
-            launch { refreshFavEtas() }
-            launch { enrichCoords() }
-            pullLocation()
-            launch(Dispatchers.IO) { com.wusper.eta.widget.EtaWidgets.refreshAll(ctx) }
-            if (foreground) startAutoRefreshLoop()
+            if (tab != Tab.Search && tab != Tab.Nav) {
+                launch(Dispatchers.IO) {
+                    val mem = RouteMemory.read(ctx)
+                    withContext(Dispatchers.Main) { remembered = mem }
+                }
+            }
+            if (tab != Tab.Saved) {
+                launch {
+                    delay(400)
+                    refreshFavEtas()
+                }
+            }
+            // Widget refresh is not needed for first paint — defer a few seconds.
+            launch(Dispatchers.IO) {
+                delay(3_000)
+                com.wusper.eta.widget.EtaWidgets.refreshAll(ctx)
+            }
+            // Cold start: onStart already set foreground before start(); refresh once here (not again from Activity post).
+            if (foreground) {
+                startAutoRefreshLoop()
+                refreshActiveSurface(force = false)
+            }
         }
+    }
+
+    private suspend fun ensureMtrIndex() {
+        if (index != null) return
+        val ctx = app ?: return
+        index = withContext(Dispatchers.IO) { com.wusper.eta.Boot.getOrLoadIndex(ctx) ?: MtrIndex.load(ctx) }
+    }
+
+    private suspend fun ensureLightIndex() {
+        if (light != null) return
+        val ctx = app ?: return
+        light = withContext(Dispatchers.IO) { LightRailIndex.load(ctx) }
     }
 
     fun onForeground() {
@@ -251,8 +316,14 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             Tab.Mtr -> {
                 if (force || now - lastMtrSyncAt >= STALE_MS) {
                     lastMtrSyncAt = now
-                    scope.launch { refreshMtr() }
-                    scope.launch { refreshLrtLive() }
+                    scope.launch {
+                        ensureMtrIndex()
+                        refreshMtr()
+                    }
+                    scope.launch {
+                        ensureLightIndex()
+                        refreshLrtLive()
+                    }
                     refreshShownBounds(lrtOnly = true)
                 }
             }
@@ -291,8 +362,14 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             }
             Tab.Mtr -> if (now - lastMtrSyncAt >= STALE_MS) {
                 lastMtrSyncAt = now
-                scope.launch { refreshMtr() }
-                scope.launch { refreshLrtLive() }
+                scope.launch {
+                    ensureMtrIndex()
+                    refreshMtr()
+                }
+                scope.launch {
+                    ensureLightIndex()
+                    refreshLrtLive()
+                }
                 refreshShownBounds(lrtOnly = true)
             }
             Tab.Search, Tab.Nav -> Unit
@@ -346,8 +423,22 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     fun openMetro(id: String, key: String, name: String) {
         if (id.isBlank() || key.isBlank()) return
         val ctx = app
-        if (ctx != null && id !in MetroStore.officialCityIds(ctx)) return
-        rail = RailFocus.Metro(id, key, name)
+        val cached = MetroStore.cachedOfficialCityIds()
+        if (cached != null) {
+            if (id !in cached) return
+            rail = RailFocus.Metro(id, key, name)
+            return
+        }
+        if (ctx == null) {
+            rail = RailFocus.Metro(id, key, name)
+            return
+        }
+        // First open: verify on IO so we never parse metro_maps.json on the main thread.
+        scope.launch {
+            val allowed = withContext(Dispatchers.IO) { MetroStore.officialCityIds(ctx) }
+            if (id !in allowed) return@launch
+            rail = RailFocus.Metro(id, key, name)
+        }
     }
 
     fun openRailStation(kind: String, id: String) {
@@ -538,9 +629,61 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     }
                 }
             }
-            else -> {
+            Tab.Search -> {
+                val value = query
+                if (value.isBlank()) {
+                    refreshing = false
+                } else {
+                    scope.launch {
+                        try {
+                            searching = true
+                            searchFailed = false
+                            val bundle = try {
+                                api.search(value)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (query == value) {
+                                if (bundle != null) {
+                                    searching = false
+                                    searchFailed = false
+                                    rememberRoutes(bundle.routes)
+                                    val idx = index
+                                    val placed = bundle.copy(
+                                        mtr = bundle.mtr.map { station ->
+                                            val geo = idx?.stations?.firstOrNull { it.sta == station.sta }
+                                            if (geo == null) station else station.copy(lat = geo.lat, lng = geo.lng, nameEn = station.nameEn)
+                                        },
+                                    )
+                                    publishSearch(placed, value)
+                                } else {
+                                    searching = false
+                                    publishSearch(localBundle(value), value)
+                                    searchFailed = true
+                                }
+                            }
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                }
+            }
+            Tab.Nav -> {
+                if (origin == null || dest == null) {
+                    refreshing = false
+                } else {
+                    scope.launch {
+                        try {
+                            runPlan()
+                            planJob?.join()
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                }
+            }
+            Tab.Bus -> {
                 lastBusSyncAt = now
-                lastMtrSyncAt = now
                 refreshNearby(manual = true)
                 refreshShownBounds(lrtOnly = false)
             }
@@ -1513,8 +1656,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         persistJob?.cancel()
         val ctx = app ?: return
         val snap = capture()
+        // Never block the main thread waiting on disk; SnapshotStore.write already uses atomic rename.
         try {
-            writer.submit { SnapshotStore.write(ctx, snap) }.get(150, TimeUnit.MILLISECONDS)
+            writer.execute { SnapshotStore.write(ctx, snap) }
         } catch (_: Exception) {
             persist()
         }
@@ -1733,6 +1877,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             if (stops.none { it.key == openKey }) openKey = stops.firstOrNull()?.key.orEmpty()
             enrichCoords()
             refreshVisibleEtas()
+            // Keep the pull-to-refresh spinner until visible ETA requests finish, not just the nearby list.
+            if (manual) etaJob?.join()
             reconcileTermini()
             index?.let { applyMtr(it) }
             refreshMtr()
@@ -1908,11 +2054,17 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 refreshNearby()
             }
         }
-        val provider = when {
-            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> return
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+        ).filter { provider ->
+            try {
+                lm.isProviderEnabled(provider)
+            } catch (_: Exception) {
+                false
+            }
         }
+        if (providers.isEmpty()) return
         fixListener?.let { previous ->
             try {
                 lm.removeUpdates(previous)
@@ -1921,6 +2073,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: android.location.Location) {
+                if (fixListener !== this) return
+                fixListener = null
                 try {
                     lm.removeUpdates(this)
                 } catch (_: Exception) {
@@ -1935,9 +2089,19 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             }
         }
         fixListener = listener
-        try {
-            lm.requestLocationUpdates(provider, 0L, 0f, listener, android.os.Looper.getMainLooper())
-        } catch (_: Exception) {
+        // Request GPS and network together so indoor / MTR still gets a fix; use a sane interval (not 0).
+        for (provider in providers) {
+            try {
+                lm.requestLocationUpdates(provider, 1_000L, 5f, listener, android.os.Looper.getMainLooper())
+            } catch (_: Exception) {
+            }
+        }
+        // Stop listening if nothing arrives — avoids draining battery in deep indoor dead zones.
+        scope.launch {
+            delay(12_000L)
+            if (fixListener === listener) {
+                stopLocationUpdates()
+            }
         }
     }
 

@@ -23,11 +23,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
@@ -43,17 +47,18 @@ import com.wusper.eta.data.AppModel
 @Composable
 fun GoogleMapPane(model: AppModel) {
     val context = LocalContext.current
+    val lifecycleOwner = context as? LifecycleOwner
     var map by remember { mutableStateOf<GoogleMap?>(null) }
     var framed by remember { mutableStateOf(false) }
     val initialPos = remember {
         if (model.lat != 0.0 && model.lng != 0.0) LatLng(model.lat, model.lng) else LatLng(22.3193, 114.1694)
     }
+    val squareIcon = remember { markerIcon(filled = false) }
+    val dotIcon = remember { markerIcon(filled = true) }
     val mapView = remember {
         val options = GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(initialPos, 16f))
         MapView(context, options).apply {
             onCreate(Bundle())
-            onStart()
-            onResume()
             getMapAsync { google ->
                 google.uiSettings.apply {
                     isZoomControlsEnabled = false
@@ -72,11 +77,40 @@ fun GoogleMapPane(model: AppModel) {
             }
         }
     }
-    DisposableEffect(mapView) {
-        onDispose {
-            mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
+    DisposableEffect(lifecycleOwner, mapView) {
+        var destroyed = false
+        fun teardown() {
+            if (destroyed) return
+            destroyed = true
+            runCatching { mapView.onPause() }
+            runCatching { mapView.onStop() }
+            runCatching { mapView.onDestroy() }
+        }
+        val owner = lifecycleOwner
+        if (owner == null) {
+            mapView.onStart()
+            mapView.onResume()
+            onDispose { teardown() }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> if (!destroyed) mapView.onStart()
+                    Lifecycle.Event.ON_RESUME -> if (!destroyed) mapView.onResume()
+                    Lifecycle.Event.ON_PAUSE -> if (!destroyed) mapView.onPause()
+                    Lifecycle.Event.ON_STOP -> if (!destroyed) mapView.onStop()
+                    Lifecycle.Event.ON_DESTROY -> teardown()
+                    else -> Unit
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            // Sync to the current lifecycle state (MapView was created without start/resume).
+            val state = owner.lifecycle.currentState
+            if (state.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+            if (state.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
+            onDispose {
+                owner.lifecycle.removeObserver(observer)
+                teardown()
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -134,16 +168,14 @@ fun GoogleMapPane(model: AppModel) {
     LaunchedEffect(map, model.stops, model.mtr, model.lat, model.lng) {
         val google = map ?: return@LaunchedEffect
         google.clear()
-        val square = marker(false)
-        val dot = marker(true)
         model.stops.filter { it.lat != 0.0 && it.lng != 0.0 }.forEach { stop ->
             google.addMarker(
-                MarkerOptions().position(LatLng(stop.lat, stop.lng)).icon(square).anchor(0.5f, 0.5f).title(stop.name),
+                MarkerOptions().position(LatLng(stop.lat, stop.lng)).icon(squareIcon).anchor(0.5f, 0.5f).title(stop.name),
             )?.apply { tag = stop.key }
         }
         model.mtr.filter { it.lat != 0.0 }.forEach { station ->
             google.addMarker(
-                MarkerOptions().position(LatLng(station.lat, station.lng)).icon(dot).anchor(0.5f, 0.5f).title(station.name),
+                MarkerOptions().position(LatLng(station.lat, station.lng)).icon(dotIcon).anchor(0.5f, 0.5f).title(station.name),
             )?.apply { tag = "mtr:${station.sta}" }
         }
         if (!framed && model.lat != 0.0) {
@@ -153,7 +185,7 @@ fun GoogleMapPane(model: AppModel) {
     }
 }
 
-private fun marker(filled: Boolean) = BitmapDescriptorFactory.fromBitmap(
+private fun markerIcon(filled: Boolean): BitmapDescriptor = BitmapDescriptorFactory.fromBitmap(
     Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).also { bitmap ->
         val canvas = Canvas(bitmap)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -29,6 +29,8 @@ import com.wusper.eta.data.WidgetPrefs
 import com.wusper.eta.data.chooseSecondWidgetRoute
 import com.wusper.eta.data.chooseWidgetRoute
 import com.wusper.eta.data.nearestStop
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 
 object EtaWidgets {
@@ -322,6 +324,8 @@ object EtaWidgets {
             views.setTextViewText(R.id.widget_stop, face.stop)
             views.setViewVisibility(R.id.widget_stop, if (face.stop.isBlank()) View.GONE else View.VISIBLE)
         }
+        // Resolve click targets once — activeRoute(slot=1) used to re-enter slot 0 and re-parse prefs/board.bin.
+        val routes = activeRoutes(context, id, dual = size == "2x2")
         if (size == "2x2") {
             val boundB = boundText(localized, face.boundB)
             paintBlock(views, R.id.widget_route_b, R.id.widget_minutes_b, R.id.widget_bound_b, ink, mute, face.routeB, face.minutesB, boundB)
@@ -329,10 +333,10 @@ object EtaWidgets {
             views.setTextViewText(R.id.widget_stop_b, face.stopB)
             views.setViewVisibility(R.id.widget_stop_b, if (face.stopB.isBlank()) View.GONE else View.VISIBLE)
             views.setInt(R.id.widget_rule, "setBackgroundColor", mute)
-            views.setOnClickPendingIntent(R.id.widget_top, openIntent(context, id * 2, activeRoute(context, id, 0)))
-            views.setOnClickPendingIntent(R.id.widget_bottom, openIntent(context, id * 2 + 1, activeRoute(context, id, 1)))
+            views.setOnClickPendingIntent(R.id.widget_top, openIntent(context, id * 2, routes.first))
+            views.setOnClickPendingIntent(R.id.widget_bottom, openIntent(context, id * 2 + 1, routes.second))
         } else {
-            views.setOnClickPendingIntent(R.id.widget_root, openIntent(context, id, activeRoute(context, id, 0)))
+            views.setOnClickPendingIntent(R.id.widget_root, openIntent(context, id, routes.first))
         }
         manager.updateAppWidget(id, views)
     }
@@ -386,20 +390,36 @@ object EtaWidgets {
     }
 
     fun activeRoute(context: Context, id: Int, slot: Int = 0): FavRoute? {
+        val pair = activeRoutes(context, id, dual = slot != 0)
+        return if (slot == 0) pair.first else pair.second
+    }
+
+    /** Parses widget choice / favorites / usage / board.bin at most once per widget update. */
+    fun activeRoutes(context: Context, id: Int, dual: Boolean): Pair<FavRoute?, FavRoute?> {
         val choice = WidgetPrefs.choice(context, id)
-        val manual = if (slot == 0) choice.manual else choice.manualB
-        val chosen = if (slot == 0) choice.route else choice.routeB
-        if (manual && chosen != null) return chosen
         val favorites = UiPrefs.savedRoutes(context)
         val usage = RouteUsage.read(context)
         val last = RouteUsage.last(context)
         val fallback = fallbackRoutes(context)
-        return if (slot == 0) {
-            chooseWidgetRoute(favorites, usage, last, fallback.firstOrNull())
+        val first = if (choice.manual && choice.route != null) {
+            choice.route
         } else {
-            val first = activeRoute(context, id, 0)?.id.orEmpty()
-            chooseSecondWidgetRoute(favorites, usage, last, fallback.firstOrNull { it.id != first }, first)
+            chooseWidgetRoute(favorites, usage, last, fallback.firstOrNull())
         }
+        if (!dual) return first to null
+        val second = if (choice.manualB && choice.routeB != null) {
+            choice.routeB
+        } else {
+            val except = first?.id.orEmpty()
+            chooseSecondWidgetRoute(
+                favorites,
+                usage,
+                last,
+                fallback.firstOrNull { it.id != except },
+                except,
+            )
+        }
+        return first to second
     }
 
     fun provider(size: String): Class<*> = sizes.first { it.second == size }.first
@@ -443,7 +463,16 @@ private fun AppWidgetProvider.deliver(context: Context, manager: AppWidgetManage
     val pending = goAsync()
     Thread {
         try {
-            ids.forEach { EtaWidgets.refreshOne(context, it, size, cls) }
+            // Fetch widget faces in parallel so multiple widgets don't serialize past the ANR budget.
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.coroutineScope {
+                    ids.map { id ->
+                        async(kotlinx.coroutines.Dispatchers.IO) {
+                            EtaWidgets.refreshOne(context, id, size, cls)
+                        }
+                    }.forEach { it.await() }
+                }
+            }
         } finally {
             pending.finish()
         }

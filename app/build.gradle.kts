@@ -117,5 +117,7 @@ dependencies {
     implementation(libs.maps)
     implementation(libs.app.update)
     implementation(libs.app.update.ktx)
+    implementation(libs.okhttp)
+    implementation(libs.profileinstaller)
     testImplementation(libs.junit)
 }

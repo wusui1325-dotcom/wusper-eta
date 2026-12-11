@@ -19,6 +19,7 @@ import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.UiPrefs
 import com.wusper.eta.data.centralBoard
 import com.wusper.eta.ui.Ink
+import com.wusper.eta.ui.LiquidBgCache
 import com.wusper.eta.ui.Root
 
 class MainActivity : ComponentActivity() {
@@ -63,7 +64,13 @@ class MainActivity : ComponentActivity() {
         }
         model.boardWaitMs = 0L
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val lightBars = !nightMode
+        // Match first-frame status/nav icons to liquid-glass wallpaper polarity when that style is active.
+        val barDark = if (Ink.isLiquidGlass) {
+            LiquidBgCache.predictDark(Ink.liquidBgMode, nightMode, null)
+        } else {
+            nightMode
+        }
+        val lightBars = !barDark
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars
@@ -85,7 +92,6 @@ class MainActivity : ComponentActivity() {
                     } catch (_: Exception) {
                     }
                     model.start(applicationContext)
-                    model.onForeground()
                     model.openWidget(intent)
                 }
                 return true
@@ -95,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Sets foreground=true even before start(); start() then runs the first surface refresh once.
         held?.onForeground()
     }
 

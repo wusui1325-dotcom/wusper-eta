@@ -35,7 +35,8 @@ class Boot : ContentProvider() {
             } catch (_: Exception) {
             }
         }, "wusper-boot").apply {
-            priority = Thread.MAX_PRIORITY
+            // Normal priority avoids lock contention with MainActivity reading the same prefs on the main thread.
+            priority = Thread.NORM_PRIORITY
             start()
         }
         return true

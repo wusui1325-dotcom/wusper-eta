@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -85,7 +86,6 @@ import android.graphics.Matrix
 import android.graphics.BlurMaskFilter
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import com.wusper.eta.R
 import com.onemorethink.liquidglass.components.GlassButton
@@ -349,7 +349,7 @@ fun LivePulseDot(active: Boolean = true, size: Dp = 7.dp, color: Color = Ink.bla
         return
     }
     val infinite = rememberInfiniteTransition(label = "livePulse")
-    val ringScale by infinite.animateFloat(
+    val ringScale = infinite.animateFloat(
         initialValue = 1f,
         targetValue = 2.2f,
         animationSpec = infiniteRepeatable(
@@ -358,7 +358,7 @@ fun LivePulseDot(active: Boolean = true, size: Dp = 7.dp, color: Color = Ink.bla
         ),
         label = "ringScale",
     )
-    val ringAlpha by infinite.animateFloat(
+    val ringAlpha = infinite.animateFloat(
         initialValue = 0.55f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
@@ -372,9 +372,9 @@ fun LivePulseDot(active: Boolean = true, size: Dp = 7.dp, color: Color = Ink.bla
             Modifier
                 .size(size)
                 .graphicsLayer {
-                    scaleX = ringScale
-                    scaleY = ringScale
-                    alpha = ringAlpha
+                    scaleX = ringScale.value
+                    scaleY = ringScale.value
+                    alpha = ringAlpha.value
                 }
                 .clip(CircleShape)
                 .background(color),
@@ -398,7 +398,7 @@ fun ShimmerBox(width: Dp, height: Dp, radius: Dp = 8.dp, modifier: Modifier = Mo
         return
     }
     val infinite = rememberInfiniteTransition(label = "shimmer")
-    val shift by infinite.animateFloat(
+    val shift = infinite.animateFloat(
         initialValue = -1f,
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
@@ -407,17 +407,21 @@ fun ShimmerBox(width: Dp, height: Dp, radius: Dp = 8.dp, modifier: Modifier = Mo
         ),
         label = "shimmerShift",
     )
-    val brush = Brush.horizontalGradient(
-        colors = listOf(base, highlight, base),
-        startX = shift * 180f,
-        endX = shift * 180f + 160f,
-    )
     Box(
         modifier
             .width(width)
             .height(height)
             .clip(RoundedCornerShape(radius))
-            .background(brush),
+            .drawBehind {
+                val x = shift.value * 180f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(base, highlight, base),
+                        startX = x,
+                        endX = x + 160f,
+                    ),
+                )
+            },
     )
 }
 
@@ -452,9 +456,9 @@ fun LiveStatusBar(
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
             label = "spinAngle",
-        ).value
+        )
     } else {
-        0f
+        null
     }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -487,7 +491,7 @@ fun LiveStatusBar(
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier.graphicsLayer {
-                            rotationZ = if (refreshing && !Ink.reduceMotion) spinAngle else 0f
+                            rotationZ = spinAngle?.value ?: 0f
                         },
                     ) {
                         Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), palette.foreground, 13.dp)
@@ -526,7 +530,7 @@ fun LiveStatusBar(
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier.graphicsLayer {
-                        rotationZ = if (refreshing && !Ink.reduceMotion) spinAngle else 0f
+                        rotationZ = spinAngle?.value ?: 0f
                     },
                 ) {
                     Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), Ink.black, 13.dp)
@@ -1551,7 +1555,7 @@ fun Modifier.gaiFlowingHalo(
     val dark = Ink.night
     val reduce = Ink.reduceMotion
     val angle = if (reduce) {
-        0f
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "gai_halo")
         transition.animateFloat(
@@ -1562,7 +1566,7 @@ fun Modifier.gaiFlowingHalo(
                 repeatMode = RepeatMode.Restart,
             ),
             label = "gai_angle",
-        ).value
+        )
     }
     return this.drawBehind {
         val w = size.width
@@ -1578,7 +1582,7 @@ fun Modifier.gaiFlowingHalo(
 
         val shader = SweepGradient(cx, cy, GaiSpectrumColors, GaiSpectrumPositions)
         val matrix = Matrix()
-        matrix.setRotate(angle, cx, cy)
+        matrix.setRotate(angle?.value ?: 0f, cx, cy)
         shader.setLocalMatrix(matrix)
 
         drawIntoCanvas { canvas ->
@@ -1619,31 +1623,30 @@ fun GaiEnergyField(modifier: Modifier = Modifier) {
     if (Ink.isLiquidGlass || Ink.colorTheme != ColorTheme.GoogleAiEra) return
     val dark = Ink.night
     val reduce = Ink.reduceMotion
-    val driftA: Float
-    val driftB: Float
-    val driftC: Float
-    if (reduce) {
-        driftA = 0f; driftB = 0f; driftC = 0f
+    val drifts = if (reduce) {
+        null
     } else {
         val t = rememberInfiniteTransition(label = "gai_lobes")
-        driftA = t.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(11000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "lobe_a",
-        ).value
-        driftB = t.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "lobe_b",
-        ).value
-        driftC = t.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(15000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "lobe_c",
-        ).value
+        Triple(
+            t.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(11000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "lobe_a",
+            ),
+            t.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "lobe_b",
+            ),
+            t.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(15000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "lobe_c",
+            ),
+        )
     }
 
     val blueCore = if (dark) Color(0x5C32B9FF) else Color(0x663CC8FF)
@@ -1654,6 +1657,9 @@ fun GaiEnergyField(modifier: Modifier = Modifier) {
     val warmMid = if (dark) Color(0x2EFEC414) else Color(0x33FEC802)
 
     androidx.compose.foundation.Canvas(modifier.fillMaxSize()) {
+        val driftA = drifts?.first?.value ?: 0f
+        val driftB = drifts?.second?.value ?: 0f
+        val driftC = drifts?.third?.value ?: 0f
         val w = size.width
         val h = size.height
         val rBlue = w * 0.72f

@@ -407,18 +407,32 @@ object LiquidBgCache {
         }
     }
 
-    suspend fun loadDrawable(context: Context, resId: Int): LoadedLiquidBg? {
-        val key = "res:$resId"
+    suspend fun loadDrawable(context: Context, resId: Int, maxDim: Int = 1600, needFrosted: Boolean = true): LoadedLiquidBg? {
+        val key = "res:$resId:$maxDim:$needFrosted"
         bgMem[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             bgMem[key]?.let { return@withContext it }
             runCatching {
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                    inScaled = false
+                }
+                BitmapFactory.decodeResource(context.resources, resId, bounds)
+                val rawW = bounds.outWidth
+                val rawH = bounds.outHeight
+                var sample = 1
+                if (rawW > 0 && rawH > 0) {
+                    while (rawW / sample > maxDim || rawH / sample > maxDim) {
+                        sample *= 2
+                    }
+                }
                 val opts = BitmapFactory.Options().apply {
                     inScaled = false
+                    inSampleSize = sample
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
                 val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
-                buildLoadedBg(bmp)
+                buildLoadedBg(bmp, needFrosted = needFrosted)
             }.getOrNull()?.also { bgMem[key] = it }
         }
     }
@@ -438,13 +452,13 @@ object LiquidBgCache {
         }
     }
 
-    suspend fun loadCustom(context: Context, version: Long, maxDim: Int = 2560): LoadedLiquidBg? {
-        val key = "custom:$version:$maxDim"
+    suspend fun loadCustom(context: Context, version: Long, maxDim: Int = 2560, needFrosted: Boolean = true): LoadedLiquidBg? {
+        val key = "custom:$version:$maxDim:$needFrosted"
         bgMem[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             bgMem[key]?.let { return@withContext it }
             val bmp = decodeCustomBitmap(context, maxDim) ?: return@withContext null
-            runCatching { buildLoadedBg(bmp) }.getOrNull()?.also { bgMem[key] = it }
+            runCatching { buildLoadedBg(bmp, needFrosted = needFrosted) }.getOrNull()?.also { bgMem[key] = it }
         }
     }
 
@@ -479,9 +493,14 @@ object LiquidBgCache {
         }.getOrNull()
     }
 
-    private fun buildLoadedBg(sharpBmp: Bitmap): LoadedLiquidBg {
+    private fun buildLoadedBg(sharpBmp: Bitmap, needFrosted: Boolean = true): LoadedLiquidBg {
         val luma = computeAverageLuminance(sharpBmp)
-        val frostedBmp = createFrostedBitmap(sharpBmp, maxSide = 240, blurRadius = 4)
+        val frostedBmp = if (needFrosted) {
+            createFrostedBitmap(sharpBmp, maxSide = 240, blurRadius = 4)
+        } else {
+            // Standard mode only draws the sharp wallpaper; keep a tiny placeholder to satisfy the data class.
+            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        }
         return LoadedLiquidBg(
             sharp = sharpBmp.asImageBitmap(),
             frosted = frostedBmp.asImageBitmap(),
@@ -637,44 +656,64 @@ fun LiquidGlassThemeHost(
     val customVer = Ink.liquidBgCustomVersion
     val builtInRes = resolveBuiltInBgRes(bgMode)
 
-    val initialCached = remember(wantsWallpaper, bgMode, builtInRes, customVer) {
+    val initialCached = remember(wantsWallpaper, bgMode, builtInRes, customVer, isGlass) {
         if (!wantsWallpaper) {
             null
         } else {
+            // Best-effort peek; exact key includes maxDim and may miss until async load fills the cache.
             when (bgMode) {
                 LiquidBgMode.None -> null
                 LiquidBgMode.Custom -> LiquidBgCache.peekBg("custom:$customVer:2560")
-                else -> builtInRes?.let { LiquidBgCache.peekBg("res:$it") }
+                    ?: LiquidBgCache.peekBg("custom:$customVer:1600")
+                    ?: LiquidBgCache.peekBg("custom:$customVer:1280")
+                else -> builtInRes?.let { resId ->
+                    LiquidBgCache.peekBg("res:$resId:1600:true")
+                        ?: LiquidBgCache.peekBg("res:$resId:1280:false")
+                        ?: LiquidBgCache.peekBg("res:$resId:1600:false")
+                }
             }
         }
     }
-    var loadedBg by remember(wantsWallpaper, bgMode, builtInRes, customVer) { mutableStateOf(initialCached) }
+    var loadedBg by remember(wantsWallpaper, bgMode, builtInRes, customVer, isGlass) { mutableStateOf(initialCached) }
     var bgEpoch by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(isGlass) {
         if (!isGlass) return@LaunchedEffect
+        // Spread AGSL compile across frames so the second frame after first paint doesn't hitch.
         withFrameNanos { }
         GlassEngineShader.prewarm()
+        withFrameNanos { }
         ControlGlassShader.prewarm()
+        withFrameNanos { }
         GlassWaveShader.prewarm()
+        withFrameNanos { }
         GlassGatherShader.prewarm()
     }
 
-    LaunchedEffect(wantsWallpaper, bgMode, builtInRes, customVer) {
+    LaunchedEffect(wantsWallpaper, bgMode, builtInRes, customVer, isGlass) {
         if (!wantsWallpaper) {
             loadedBg = null
             return@LaunchedEffect
         }
+        val metrics = context.resources.displayMetrics
+        val screenMax = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
+        // Cap decode size near screen resolution; glass keeps frost, Standard skips frost work.
+        val maxDim = if (isGlass) minOf(1600, screenMax) else minOf(1280, screenMax)
+        val needFrosted = isGlass
         val bmp = when (bgMode) {
             LiquidBgMode.None -> null
             LiquidBgMode.Custom -> {
-                LiquidBgCache.loadCustom(context, customVer, maxDim = 2560)
+                LiquidBgCache.loadCustom(context, customVer, maxDim = maxDim, needFrosted = needFrosted)
                     ?: LiquidBgCache.loadDrawable(
                         context,
                         if (Ink.sessionRandomBgIndex == 0) R.drawable.bg_liquid_glass_crystal else R.drawable.bg_liquid_glass_obsidian,
+                        maxDim = maxDim,
+                        needFrosted = needFrosted,
                     )
             }
-            else -> builtInRes?.let { LiquidBgCache.loadDrawable(context, it) }
+            else -> builtInRes?.let {
+                LiquidBgCache.loadDrawable(context, it, maxDim = maxDim, needFrosted = needFrosted)
+            }
         }
         loadedBg = bmp
         bgEpoch++

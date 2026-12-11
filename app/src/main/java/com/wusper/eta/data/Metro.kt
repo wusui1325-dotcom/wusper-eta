@@ -295,10 +295,16 @@ object MetroStore {
         return parseCities(text)
     }
 
+    @Volatile
+    private var officialIdsCache: Set<String>? = null
+
+    fun cachedOfficialCityIds(): Set<String>? = officialIdsCache
+
     /** City ids that have a verified official poster. The nation list shows only these. */
     fun officialCityIds(context: Context): Set<String> {
+        officialIdsCache?.let { return it }
         val text = context.assets.open("metro_maps.json").bufferedReader().use { it.readText() }
-        return parsePosters(text).keys
+        return parsePosters(text).keys.also { officialIdsCache = it }
     }
 
     fun cities(): List<MetroCity>? = try {
