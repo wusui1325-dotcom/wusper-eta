@@ -1,5 +1,6 @@
 package com.onemorethink.liquidglass.controls
 
+import androidx.compose.ui.unit.Density
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -276,7 +277,11 @@ fun DrawScope.drawControlGlass(
         layer.renderEffect = RenderEffect
             .createRuntimeShaderEffect(shader, "uBack")
             .asComposeRenderEffect()
-        layer.record(size = IntSize(devW, devH)) {
+        layer.record(
+            density = Density(density, fontScale),
+            layoutDirection = layoutDirection,
+            size = IntSize(devW, devH),
+        ) {
             drawBg()
         }
         translate(left = offsetXDp * density, top = offsetYDp * density) {

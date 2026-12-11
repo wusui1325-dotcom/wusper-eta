@@ -298,6 +298,7 @@ fun LiquidGlassLiveChromeHost(
     floatingChrome: @Composable BoxScope.() -> Unit,
 ) {
     val palette = LocalLiquidGlassPalette.current
+    val safeDensity = LocalDensity.current
     val liveLayer = rememberGraphicsLayer()
     val liveState = remember(liveLayer) { GlassBackdropState(liveLayer) }
     val liveCohesion = remember { GlassCohesionRegistry() }
@@ -326,6 +327,7 @@ fun LiquidGlassLiveChromeHost(
                 .matchParentSize()
                 .drawWithContent {
                     liveLayer.record {
+                        this@drawWithContent.drawContext.density = safeDensity
                         this@drawWithContent.drawContent()
                     }
                     liveState.hasContent = true

@@ -155,7 +155,8 @@ fun GlassLensContainer(
     trackContent: @Composable BoxScope.() -> Unit,
     selectedOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
-    val density = LocalDensity.current.density
+    val safeDensity = LocalDensity.current
+    val density = safeDensity.density
     val trackLayer = rememberGraphicsLayer()
     val lensLayer = rememberGraphicsLayer()
     val shader = remember {
@@ -382,6 +383,7 @@ fun GlassLensContainer(
         Box(
             modifier = Modifier.drawWithContent {
                 trackLayer.record {
+                    this@drawWithContent.drawContext.density = safeDensity
                     this@drawWithContent.drawContent()
                 }
                 drawLayer(trackLayer)
@@ -469,7 +471,11 @@ fun GlassLensContainer(
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
-                    lensLayer.record(size = IntSize(devW, devH)) {
+                    lensLayer.record(
+                        density = safeDensity,
+                        layoutDirection = layoutDirection,
+                        size = IntSize(devW, devH),
+                    ) {
                         drawRect(color = surfaceColor)
                         translate(left = padXPx, top = padTopPx) {
                             drawLayer(trackLayer)

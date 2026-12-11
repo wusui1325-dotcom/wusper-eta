@@ -1,5 +1,6 @@
 package com.onemorethink.liquidglass.components
 
+import androidx.compose.ui.unit.Density
 import android.graphics.RenderEffect
 import android.os.Build
 import androidx.compose.foundation.layout.Box
@@ -179,7 +180,11 @@ fun GlassBadge(
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
-                    lensLayer.record(size = IntSize(devW, devH)) {
+                    lensLayer.record(
+                        density = Density(density, fontScale),
+                        layoutDirection = layoutDirection,
+                        size = IntSize(devW, devH),
+                    ) {
                         paintInterior()
                     }
                     translate(left = -padXPx, top = -padTopPx) {

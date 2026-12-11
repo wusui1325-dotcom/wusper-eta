@@ -1,5 +1,7 @@
 package com.onemorethink.liquidglass.engine
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -193,6 +195,7 @@ fun GlassBackdropHost(
     backdrop: @Composable BoxScope.() -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
 ) {
+    val safeDensity = LocalDensity.current
     val graphicsLayer = rememberGraphicsLayer()
     val state = remember(graphicsLayer) { GlassBackdropState(graphicsLayer) }
     val cohesion = remember { GlassCohesionRegistry() }
@@ -210,6 +213,7 @@ fun GlassBackdropHost(
                 .matchParentSize()
                 .drawWithContent {
                     graphicsLayer.record {
+                        this@drawWithContent.drawContext.density = safeDensity
                         this@drawWithContent.drawContent()
                     }
                     state.hasContent = true
@@ -252,7 +256,11 @@ fun DrawScope.drawGlassLens(
         lensLayer.renderEffect = RenderEffect
             .createRuntimeShaderEffect(shader, "uBack")
             .asComposeRenderEffect()
-        lensLayer.record(size = IntSize(devW, devH)) {
+        lensLayer.record(
+            density = Density(density, fontScale),
+            layoutDirection = layoutDirection,
+            size = IntSize(devW, devH),
+        ) {
             drawRect(color = spec.surface.toColor(1f))
             if (backdrop != null && backdrop.hasContent) {
                 val relX = hostOriginInRoot.x - backdrop.originInRoot.x - padLeftPx

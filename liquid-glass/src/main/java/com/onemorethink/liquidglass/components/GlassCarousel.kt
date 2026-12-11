@@ -1,5 +1,6 @@
 package com.onemorethink.liquidglass.components
 
+import androidx.compose.ui.platform.LocalDensity
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -188,6 +189,7 @@ fun GlassCarousel(
         }
     }
 
+    val safeDensity = LocalDensity.current
     val bendModifier = Modifier.drawWithContent {
         if (bend && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bendShader != null) {
             val vertical = orientation == GlassCarouselOrientation.Vertical
@@ -207,6 +209,7 @@ fun GlassCarousel(
                 .createRuntimeShaderEffect(bendShader, "uContent")
                 .asComposeRenderEffect()
             bendLayer.record {
+                this@drawWithContent.drawContext.density = safeDensity
                 this@drawWithContent.drawContent()
             }
             drawLayer(bendLayer)

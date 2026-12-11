@@ -418,7 +418,8 @@ fun GlassSweepHost(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current.density
+    val safeDensity = LocalDensity.current
+    val density = safeDensity.density
     val rootLayer = rememberGraphicsLayer()
     val controller = remember(scope, rootLayer) { GlassSweepController(scope, rootLayer) }
     controller.density = density
@@ -511,6 +512,7 @@ fun GlassSweepHost(
                         }
 
                         rootLayer.record {
+                            this@drawWithContent.drawContext.density = safeDensity
                             this@drawWithContent.drawContent()
                         }
                         drawLayer(rootLayer)
