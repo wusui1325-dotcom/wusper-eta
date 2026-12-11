@@ -18,6 +18,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
@@ -88,6 +89,8 @@ import com.google.android.gms.maps.model.PolylineOptions
 import com.google.android.gms.maps.model.RoundCap
 import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
+import com.onemorethink.liquidglass.components.GlassIconPosition
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.DetailStop
@@ -503,36 +506,20 @@ private fun ToolAction(
     val scale = rememberPressScale(pressed, 0.93f)
     if (Ink.isLiquidGlass) {
         val palette = LocalLiquidGlassPalette.current
-        val bg by animateColorAsState(
-            targetValue = if (on) palette.brandSolid else Color.Transparent,
-            animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
-            label = "toolGlassBg",
-        )
-        val fg by animateColorAsState(
-            targetValue = if (on) Color.White else palette.foreground,
-            animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
-            label = "toolGlassFg",
-        )
-        Column(
-            modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(PillShape)
-                .background(bg)
-                .clickable(source, indication = null, onClick = onClick),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Glyph(icon, label, fg, 18.dp)
-            Spacer(Modifier.height(2.dp))
-            BasicText(
-                label,
-                style = Ink.toolLabel.copy(color = fg, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        val fg = if (selected) Color.White else palette.foreground
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            GlassButton(
+                onClick = onClick,
+                text = label,
+                preset = if (selected) GlassStyles.Sapphire else null,
+                tint = if (selected) 0.62f else (if (palette.isDark) 0.28f else 0.22f),
+                blur = 0f,
+                optics = if (selected) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
+                contentColor = fg,
+                size = GlassButtonSize.Md,
+                icon = { Glyph(icon, label, fg, 16.dp) },
+                iconPosition = GlassIconPosition.Start,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         return
@@ -757,6 +744,50 @@ private fun StopEtaRow(
                     Ink.isLiquidGlass -> glassPalette.border
                     else -> Ink.line
                 }
+                if (Ink.isLiquidGlass) {
+                    GlassButton(
+                        onClick = onToggleFav,
+                        tint = if (saved) 0.62f else (if (glassPalette.isDark) 0.28f else 0.22f),
+                        blur = 0f,
+                        preset = if (saved) GlassStyles.Sapphire else null,
+                        optics = if (saved) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
+                        contentColor = if (saved) Color.White else glassPalette.foreground,
+                        size = GlassButtonSize.Sm,
+                        icon = {
+                            Glyph(
+                                if (saved) Glyphs.favOn else Glyphs.saved,
+                                favCd,
+                                if (saved) Color.White else glassPalette.foreground,
+                                15.dp,
+                            )
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = favPop.value
+                            scaleY = favPop.value
+                        },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    GlassButton(
+                        onClick = onToggle,
+                        tint = if (open) 0.62f else (if (glassPalette.isDark) 0.28f else 0.22f),
+                        blur = 0f,
+                        preset = if (open) GlassStyles.Sapphire else null,
+                        optics = if (open) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
+                        contentColor = if (open) Color.White else glassPalette.foreground,
+                        size = GlassButtonSize.Sm,
+                        icon = {
+                            Glyph(
+                                Glyphs.chevron,
+                                more,
+                                if (open) Color.White else glassPalette.foreground,
+                                16.dp,
+                            )
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle
+                        },
+                    )
+                } else {
                 Box(
                     Modifier
                         .size(32.dp)
@@ -766,7 +797,7 @@ private fun StopEtaRow(
                         }
                         .clip(CircleShape)
                         .background(favBg)
-                        .border(if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, favBorder, CircleShape)
+                        .border(Ink.lineWidth, favBorder, CircleShape)
                         .semantics {
                             contentDescription = favCd
                             role = Role.Button
@@ -784,15 +815,11 @@ private fun StopEtaRow(
                 Spacer(Modifier.width(6.dp))
                 val source = remember(stop.seq, stop.id) { MutableInteractionSource() }
                 val openBg = when {
-                    open && Ink.isLiquidGlass -> glassPalette.brandSolid
                     open -> Ink.accent
-                    Ink.isLiquidGlass -> glassPalette.well
                     else -> Ink.wash
                 }
                 val openBorder = when {
-                    open && Ink.isLiquidGlass -> glassPalette.brand
                     open -> Ink.accent
-                    Ink.isLiquidGlass -> glassPalette.border
                     else -> Ink.line
                 }
                 Box(
@@ -800,7 +827,7 @@ private fun StopEtaRow(
                         .size(32.dp)
                         .clip(CircleShape)
                         .background(openBg)
-                        .border(if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, openBorder, CircleShape)
+                        .border(Ink.lineWidth, openBorder, CircleShape)
                         .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle }
                         .semantics {
                             contentDescription = more
@@ -811,12 +838,28 @@ private fun StopEtaRow(
                 ) {
                     Glyph(Glyphs.chevron, null, if (open) Ink.onAccent else Ink.black, 16.dp)
                 }
+                }
             }
         }
         AnimatedVisibility(
             visible = open,
-            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130)),
+            enter = if (Ink.reduceMotion) {
+                EnterTransition.None
+            } else if (Ink.isLiquidGlass) {
+                // GlassDropdownMenu-like Morph: expand from the trigger while fading/scaling in.
+                expandVertically(tween(260, easing = FastOutSlowInEasing)) +
+                    fadeIn(tween(200)) +
+                    scaleIn(initialScale = 0.88f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+            } else {
+                expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+            },
+            exit = if (Ink.reduceMotion) {
+                ExitTransition.None
+            } else if (Ink.isLiquidGlass) {
+                shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+            } else {
+                shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
+            },
         ) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -867,14 +910,14 @@ private fun StopEtaRow(
                     }
                 }
                 if (Ink.isLiquidGlass) {
-                    val innerShape = RoundedCornerShape(18.dp)
-                    Box(
-                        Modifier
+                    // Match sample dropdown surface: frosted GlassCard + Press physics.
+                    LiquidGlassCard(
+                        modifier = Modifier
                             .weight(1f)
-                            .padding(bottom = 12.dp)
-                            .clip(innerShape)
-                            .background(glassPalette.well)
-                            .border(0.75.dp, glassPalette.border, innerShape),
+                            .padding(bottom = 12.dp),
+                        cornerRadius = 18.dp,
+                        elevation = 8.dp,
+                        interactive = true,
                     ) { expandInner() }
                 } else {
                     Box(

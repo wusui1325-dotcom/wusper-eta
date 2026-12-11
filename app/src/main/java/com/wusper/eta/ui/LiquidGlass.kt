@@ -90,6 +90,9 @@ import androidx.compose.ui.unit.sp
 import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassCard
+import com.onemorethink.liquidglass.components.GlassTabsSize
+import com.onemorethink.liquidglass.components.GlassTabs
+import com.onemorethink.liquidglass.components.GlassTabOption
 import com.onemorethink.liquidglass.components.GlassToaster
 import com.onemorethink.liquidglass.components.LocalGlassToast
 import com.onemorethink.liquidglass.components.rememberGlassToastController
@@ -1014,6 +1017,8 @@ fun LiquidGlassCard(
     tintedColor: Color = LiquidGlassTokens.accentSolid,
     blur: Float = 0f,
     elevation: Dp = 10.dp,
+    /** Match GlassButton Press physics (q彈 swell + rubber-band drag-follow). */
+    interactive: Boolean = true,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -1043,6 +1048,8 @@ fun LiquidGlassCard(
             live = false,
             mirrorEnabled = false,
             elevation = elevation,
+            swell = interactive && !Ink.reduceMotion,
+            pull = interactive && !Ink.reduceMotion,
             optics = resolvedOptics,
             contentAlignment = contentAlignment,
             content = content,
@@ -1238,11 +1245,8 @@ private val liquidDockItems = listOf(
 )
 
 /**
- * 5-slot floating Liquid Glass Bottom Dock built directly with `GlassLensContainer`:
- * - Resting state shows a crisp translucent specular glass capsule behind the active tab.
- * - Tap, hold, or drag-scrub across any tab to glide the unclipped +35% swollen AGSL magnifying
- *   glass droplet smoothly with haptic ticks and `selectedOverlayContent` clarity.
- * - Gesture ownership stays 100% in `GlassLensContainer` (zero duplicate clickable double-fire).
+ * 5-slot floating bottom nav built with sample GlassTabs (Travel lens + drag-scrub).
+ * Equal-width Dock size slots with icon above label; content pages sync via HorizontalPager.
  */
 @Composable
 fun LiquidGlassDock(
@@ -1251,18 +1255,14 @@ fun LiquidGlassDock(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalLiquidGlassPalette.current
-    val density = LocalDensity.current.density
-    val lensState = rememberGlassLensState()
-    val slotMap = remember { mutableStateMapOf<Tab, GlassLensSlot>() }
-    val slots = remember(slotMap.size, slotMap.values.toList()) {
-        liquidDockItems.mapNotNull { slotMap[it.tab] }
+    val options = liquidDockItems.map { item ->
+        val label = stringResource(item.labelRes)
+        GlassTabOption(
+            value = item.tab,
+            label = label,
+            icon = { Glyph(item.icon, label, LocalContentColor.current, if (Ink.isElder) 20.dp else 18.dp) },
+        )
     }
-    val dockHeight = if (Ink.isElder) 68.dp else 62.dp
-    val iconSize = if (Ink.isElder) 21.dp else 19.dp
-    val restingPillBg = if (palette.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.68f)
-    val restingPillBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.85f)
-    val lensHighlight = if (palette.isDark) Color(0xFF333B4B) else Color.White
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1274,141 +1274,22 @@ fun LiquidGlassDock(
         LiquidGlassChromeSurface(
             modifier = Modifier
                 .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .height(dockHeight),
+                .fillMaxWidth(),
             cornerRadius = 999.dp,
             elevation = 20.dp,
         ) {
-            GlassLensContainer(
-                slots = slots,
-                selectedKey = tab,
-                onSelect = { key ->
-                    val chosen = key as? Tab
-                    if (chosen != null) onSelect(chosen)
-                },
-                highlightColor = lensHighlight,
-                surfaceColor = palette.stage,
+            GlassTabs(
+                options = options,
+                value = tab,
+                onValueChange = onSelect,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                state = lensState,
-                trackContent = {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        liquidDockItems.forEach { item ->
-                            val selected = item.tab == tab
-                            val showRestPill = selected && !lensState.active
-                            val activeTint = palette.brand
-                            val idleTint = palette.foreground.copy(alpha = if (palette.isDark) 0.74f else 0.68f)
-                            val fg = if (showRestPill) activeTint else idleTint
-                            val label = stringResource(item.labelRes)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(dockHeight - 8.dp)
-                                    .onGloballyPositioned { coords ->
-                                        if (!coords.isAttached) return@onGloballyPositioned
-                                        val pos = coords.positionInParent()
-                                        val w = coords.size.width / density
-                                        val h = coords.size.height / density
-                                        if (w > 1f && h > 1f) {
-                                            val nextCx = pos.x / density + w / 2f
-                                            val nextCy = pos.y / density + h / 2f
-                                            val prev = slotMap[item.tab]
-                                            if (prev == null ||
-                                                abs(prev.cxDp - nextCx) > 0.5f ||
-                                                abs(prev.cyDp - nextCy) > 0.5f ||
-                                                abs(prev.wDp - w) > 0.5f ||
-                                                abs(prev.hDp - h) > 0.5f
-                                            ) {
-                                                slotMap[item.tab] = GlassLensSlot(
-                                                    key = item.tab,
-                                                    cxDp = nextCx,
-                                                    cyDp = nextCy,
-                                                    wDp = w,
-                                                    hDp = h,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .then(
-                                        if (showRestPill) {
-                                            Modifier
-                                                .background(restingPillBg)
-                                                .border(0.75.dp, restingPillBorder, RoundedCornerShape(999.dp))
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DockItemLabel(
-                                    icon = item.icon,
-                                    label = label,
-                                    color = fg,
-                                    selected = showRestPill,
-                                    iconSize = iconSize,
-                                )
-                            }
-                        }
-                    }
-                },
-                selectedOverlayContent = {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        liquidDockItems.forEach { item ->
-                            val label = stringResource(item.labelRes)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(dockHeight - 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DockItemLabel(
-                                    icon = item.icon,
-                                    label = label,
-                                    color = palette.brand,
-                                    selected = true,
-                                    iconSize = iconSize,
-                                )
-                            }
-                        }
-                    }
-                },
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                size = GlassTabsSize.Dock,
+                highlightColor = if (palette.isDark) Color(0xFF333B4B) else Color.White,
+                equalWidth = true,
             )
         }
-    }
-}
-
-@Composable
-private fun DockItemLabel(
-    icon: ImageVector,
-    label: String,
-    color: Color,
-    selected: Boolean,
-    iconSize: Dp,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Glyph(icon, label, color, iconSize)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = color,
-            fontSize = if (Ink.isElder) 12.sp else 10.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -53,6 +56,8 @@ enum class GlassTabsSize(
     Sm(28.dp, 12.dp, 6.dp, 12.sp, 14.dp, 18.dp),
     Md(32.dp, 14.dp, 6.dp, 13.sp, 16.dp, 20.dp),
     Lg(40.dp, 16.dp, 8.dp, 14.sp, 16.dp, 24.dp),
+    /** Bottom navigation / dock: taller slots for icon + label. */
+    Dock(56.dp, 4.dp, 2.dp, 10.5.sp, 18.dp, 28.dp),
 }
 
 enum class GlassTabsOrientation {
@@ -64,6 +69,8 @@ enum class GlassTabsOrientation {
  * Verb: **Travel** — 1:1 port of `glass-tabs.tsx`.
  * Segmented control whose selection travels as a magnifying, refracting `GlassLens` (`+12% W`,
  * `+35% H` swell, drag-to-scrub, hold-to-bud, brief arrival glow) unclipped over the rounded track pill.
+ *
+ * [equalWidth] makes horizontal tabs share the track evenly (bottom dock / full-width nav).
  */
 @Composable
 fun <T : Any> GlassTabs(
@@ -74,6 +81,7 @@ fun <T : Any> GlassTabs(
     orientation: GlassTabsOrientation = GlassTabsOrientation.Horizontal,
     size: GlassTabsSize = GlassTabsSize.Md,
     highlightColor: Color? = null,
+    equalWidth: Boolean = false,
 ) {
     val isDark = LocalGlassIsDark.current
     val density = LocalDensity.current.density
@@ -87,6 +95,8 @@ fun <T : Any> GlassTabs(
     val vertical = orientation == GlassTabsOrientation.Vertical
     val containerRadius = if (vertical) size.verticalRadius else 999.dp
     val padDp = 4f
+    val shareWidth = equalWidth && !vertical
+    val stacked = size == GlassTabsSize.Dock
 
     fun recordSlot(key: Any, cx: Float, cy: Float, w: Float, h: Float) {
         val prev = slotMap[key]
@@ -113,11 +123,11 @@ fun <T : Any> GlassTabs(
         vertical = vertical,
         highlightColor = pillBg,
         state = lensState,
-        // Keep outer GlassLensContainer UNCLIPPED so the swollen +35% lens & shadow protrude freely!
         modifier = modifier,
         trackContent = {
             Box(
                 modifier = Modifier
+                    .then(if (shareWidth) Modifier.fillMaxWidth() else Modifier)
                     .clip(RoundedCornerShape(containerRadius))
                     .background(trackBg)
                     .padding(padDp.dp),
@@ -128,7 +138,7 @@ fun <T : Any> GlassTabs(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         options.forEach { opt ->
-                            TabItemRow(
+                            TabItemColumn(
                                 option = opt,
                                 selected = opt.value == value,
                                 lensActive = lensState.active,
@@ -136,16 +146,19 @@ fun <T : Any> GlassTabs(
                                 pillBg = pillBg,
                                 selectedText = selectedText,
                                 unselectedText = unselectedText,
-                                fillWidth = true,
+                                stacked = stacked,
                                 onMeasured = { cx, cy, w, h -> recordSlot(opt.value, cx, cy, w, h) },
                                 density = density,
                             )
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = if (shareWidth) Modifier.fillMaxWidth() else Modifier,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         options.forEach { opt ->
-                            TabItemRow(
+                            TabItemRowSlot(
                                 option = opt,
                                 selected = opt.value == value,
                                 lensActive = lensState.active,
@@ -153,7 +166,8 @@ fun <T : Any> GlassTabs(
                                 pillBg = pillBg,
                                 selectedText = selectedText,
                                 unselectedText = unselectedText,
-                                fillWidth = false,
+                                weightSlot = shareWidth,
+                                stacked = stacked,
                                 onMeasured = { cx, cy, w, h -> recordSlot(opt.value, cx, cy, w, h) },
                                 density = density,
                             )
@@ -163,20 +177,27 @@ fun <T : Any> GlassTabs(
             }
         },
         selectedOverlayContent = {
-            Box(modifier = Modifier.padding(padDp.dp)) {
+            Box(
+                modifier = Modifier
+                    .then(if (shareWidth) Modifier.fillMaxWidth() else Modifier)
+                    .padding(padDp.dp),
+            ) {
                 if (vertical) {
                     Column(
                         modifier = Modifier.width(IntrinsicSize.Max),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         options.forEach { opt ->
-                            TabLabelContent(opt, size, selectedText, fillWidth = true)
+                            TabLabelColumn(opt, size, selectedText, stacked)
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = if (shareWidth) Modifier.fillMaxWidth() else Modifier,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         options.forEach { opt ->
-                            TabLabelContent(opt, size, selectedText, fillWidth = false)
+                            TabLabelRowSlot(opt, size, selectedText, weightSlot = shareWidth, stacked = stacked)
                         }
                     }
                 }
@@ -186,25 +207,23 @@ fun <T : Any> GlassTabs(
 }
 
 @Composable
-private fun <T : Any> TabItemRow(
-    option: GlassTabOption<T>,
+private fun RowScope.TabItemRowSlot(
+    option: GlassTabOption<*>,
     selected: Boolean,
     lensActive: Boolean,
     size: GlassTabsSize,
     pillBg: Color,
     selectedText: Color,
     unselectedText: Color,
-    fillWidth: Boolean,
+    weightSlot: Boolean,
+    stacked: Boolean,
     onMeasured: (Float, Float, Float, Float) -> Unit,
     density: Float,
 ) {
-    // When lens is active, track shows clean unselected ink so magnified refraction stays sharp;
-    // at rest, selected tab displays the resting pill & selected ink.
-    // Gesture handling is owned cleanly by GlassLensContainer (no duplicate clickable double-fire).
     val fg = if (selected && !lensActive) selectedText else unselectedText
     Box(
         modifier = Modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .then(if (weightSlot) Modifier.weight(1f) else Modifier)
             .onGloballyPositioned { coords ->
                 if (!coords.isAttached) return@onGloballyPositioned
                 val p = coords.positionInParent()
@@ -219,59 +238,132 @@ private fun <T : Any> TabItemRow(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(size.gap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (option.icon != null) {
-                    Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
-                        option.icon.invoke()
-                    }
-                }
-                Text(
-                    text = option.label,
-                    fontSize = size.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fg,
-                    maxLines = 1,
-                )
-            }
+            TabLabelInner(option, size, fg, stacked)
         }
     }
 }
 
 @Composable
-private fun <T : Any> TabLabelContent(
-    option: GlassTabOption<T>,
+private fun ColumnScope.TabItemColumn(
+    option: GlassTabOption<*>,
+    selected: Boolean,
+    lensActive: Boolean,
+    size: GlassTabsSize,
+    pillBg: Color,
+    selectedText: Color,
+    unselectedText: Color,
+    stacked: Boolean,
+    onMeasured: (Float, Float, Float, Float) -> Unit,
+    density: Float,
+) {
+    val fg = if (selected && !lensActive) selectedText else unselectedText
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
+                val p = coords.positionInParent()
+                val w = coords.size.width / density
+                val h = coords.size.height / density
+                onMeasured(p.x / density + w / 2f, p.y / density + h / 2f, w, h)
+            }
+            .height(size.itemHeight)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected && !lensActive) pillBg else Color.Transparent)
+            .padding(horizontal = size.itemPadH),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides fg) {
+            TabLabelInner(option, size, fg, stacked)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TabLabelRowSlot(
+    option: GlassTabOption<*>,
     size: GlassTabsSize,
     color: Color,
-    fillWidth: Boolean,
+    weightSlot: Boolean,
+    stacked: Boolean,
 ) {
     Box(
         modifier = Modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .then(if (weightSlot) Modifier.weight(1f) else Modifier)
             .height(size.itemHeight)
             .padding(horizontal = size.itemPadH),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides color) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(size.gap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (option.icon != null) {
-                    Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
-                        option.icon.invoke()
-                    }
+            TabLabelInner(option, size, color, stacked)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.TabLabelColumn(
+    option: GlassTabOption<*>,
+    size: GlassTabsSize,
+    color: Color,
+    stacked: Boolean,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(size.itemHeight)
+            .padding(horizontal = size.itemPadH),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides color) {
+            TabLabelInner(option, size, color, stacked)
+        }
+    }
+}
+
+@Composable
+private fun TabLabelInner(
+    option: GlassTabOption<*>,
+    size: GlassTabsSize,
+    color: Color,
+    stacked: Boolean,
+) {
+    if (stacked) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (option.icon != null) {
+                Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
+                    option.icon.invoke()
                 }
-                Text(
-                    text = option.label,
-                    fontSize = size.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                    color = color,
-                    maxLines = 1,
-                )
             }
+            Text(
+                text = option.label,
+                fontSize = size.fontSize,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(size.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (option.icon != null) {
+                Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
+                    option.icon.invoke()
+                }
+            }
+            Text(
+                text = option.label,
+                fontSize = size.fontSize,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

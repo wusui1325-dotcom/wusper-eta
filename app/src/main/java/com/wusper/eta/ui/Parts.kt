@@ -990,16 +990,14 @@ fun StreamlinedRowButton(
                 rowContent()
             }
         } else {
-            val scale = rememberLiquidPress(pressed && enabled, 0.985f)
             LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
                         alpha = if (enabled) 1f else 0.44f
                     },
                 cornerRadius = 22.dp,
+                interactive = true,
             ) {
                 rowContent()
             }

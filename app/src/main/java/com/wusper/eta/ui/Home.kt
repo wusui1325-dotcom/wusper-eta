@@ -741,18 +741,16 @@ private fun ArrivalLine(
     }
 
     if (Ink.isLiquidGlass) {
+        // GlassCard swell/pull provides q彈 + drag-follow — do not stack a second scale.
         Box(
             modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp)
-                .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
-                },
+                .padding(vertical = 6.dp),
         ) {
             LiquidGlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 26.dp,
+                interactive = true,
             ) {
                 innerContent()
             }

@@ -44,6 +44,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -284,8 +290,14 @@ private fun RootInner(model: AppModel, dark: Boolean) {
                 targetState = stage,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = {
-                    if (Ink.reduceMotion) {
-                        EnterTransition.None togetherWith ExitTransition.None
+                    // Liquid Glass: never scale/slide the root host — GraphicsLayer transforms
+                    // desync GlassLayer positionInRoot vs the static frosted backdrop (detail bg bug).
+                    if (Ink.reduceMotion || Ink.isLiquidGlass) {
+                        if (Ink.isLiquidGlass && !Ink.reduceMotion) {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        }
                     } else {
                         val enteringOverlay = targetState != RootStage.Main && initialState == RootStage.Main
                         val glide = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -503,6 +515,42 @@ private fun TopBar(model: AppModel) {
 
 @Composable
 private fun SectionBody(model: AppModel) {
+    if (Ink.isLiquidGlass) {
+        // Live finger-follow page swipe synced with GlassTabs dock.
+        val tabs = remember { Tab.entries.toList() }
+        val pagerState = rememberPagerState(initialPage = model.tab.ordinal.coerceIn(0, tabs.lastIndex)) { tabs.size }
+        LaunchedEffect(model.tab) {
+            val target = model.tab.ordinal.coerceIn(0, tabs.lastIndex)
+            if (pagerState.isScrollInProgress) return@LaunchedEffect
+            if (pagerState.currentPage != target || pagerState.targetPage != target) {
+                if (Ink.reduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
+            }
+        }
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.currentPage }.collectLatest { page ->
+                val next = tabs.getOrNull(page) ?: return@collectLatest
+                if (model.tab != next) {
+                    // Keep select() side-effects (ETA refresh) when the user swipes.
+                    model.select(next)
+                }
+            }
+        }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 0,
+            userScrollEnabled = true,
+        ) { page ->
+            when (tabs[page]) {
+                Tab.Saved -> SavedPane(model)
+                Tab.Bus -> BusHome(model)
+                Tab.Mtr -> MtrHome(model)
+                Tab.Search -> SearchPane(model)
+                Tab.Nav -> NavPane(model)
+            }
+        }
+        return
+    }
     AnimatedContent(
         targetState = model.tab,
         transitionSpec = {

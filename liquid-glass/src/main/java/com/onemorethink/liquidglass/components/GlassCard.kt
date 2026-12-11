@@ -22,6 +22,8 @@ import com.onemorethink.liquidglass.engine.rememberGlassLayerState
  * light `tint = 0.85` / dark `tint = 0.62` of `#282828` with crisp `0.95dp` white inner rim)
  * that holds content while its rim bends moving backdrops (`live = true`).
  * Pass any curated [preset] from [com.onemorethink.liquidglass.engine.GlassStyles] for 1-line styling.
+ *
+ * Set [swell]/[pull] true for the same q彈 + drag-follow Press physics as [GlassButton].
  */
 @Composable
 fun GlassCard(
@@ -35,6 +37,8 @@ fun GlassCard(
     live: Boolean = false,
     mirrorEnabled: Boolean = true,
     elevation: Dp = 24.dp,
+    swell: Boolean = false,
+    pull: Boolean = false,
     optics: GlassOptics = preset?.optics ?: GlassOptics.Card,
     state: GlassLayerState = rememberGlassLayerState(),
     contentAlignment: Alignment = Alignment.TopStart,
@@ -66,9 +70,9 @@ fun GlassCard(
         tint = resolvedTint,
         blur = blur,
         cornerRadius = cornerRadius,
-        swell = false,
-        pull = false,
-        isButton = false,
+        swell = swell,
+        pull = pull,
+        isButton = swell,
         live = live,
         mirrorEnabled = mirrorEnabled,
         optics = mergedOptics,
