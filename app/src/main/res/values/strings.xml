@@ -198,4 +198,16 @@
     <string name="liquid_glass_confirm">仍要開啟</string>
     <string name="liquid_glass_cancel">取消</string>
     <string name="design_elder_hint">大字、少細節、突出班次同到站時間，適合長者</string>
+    <string name="bg_section">背景圖片</string>
+    <string name="bg_random">每次開啟隨機</string>
+    <string name="bg_random_sub">預設於兩張內建高畫質背景間隨機切換</string>
+    <string name="bg_crystal">晶透水滴</string>
+    <string name="bg_obsidian">星塵黑曜</string>
+    <string name="bg_custom">使用裝置媒體</string>
+    <string name="bg_custom_sub">從相簿選擇自訂照片作為背景</string>
+    <string name="bg_custom_ready">已套用裝置照片（點按可更換）</string>
+    <string name="bg_none">純淨畫布</string>
+    <string name="ob_step_4_tag">步驟 4 / 5 · 背景圖片</string>
+    <string name="ob_bg_title">選擇背景圖片</string>
+    <string name="ob_bg_sub">預設每次開啟隨機呈現兩張內建原畫質背景，也可改用裝置相簿照片</string>
 </resources>

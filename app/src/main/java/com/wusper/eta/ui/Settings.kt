@@ -192,6 +192,14 @@ fun SettingsPane(model: AppModel) {
             Hair()
             Spacer(Modifier.height(6.dp))
 
+            // Background Image Section
+            SectionLabel(Glyphs.photo, stringResource(R.string.bg_section), null)
+            BackgroundImagePicker(context = context)
+
+            Spacer(Modifier.height(8.dp))
+            Hair()
+            Spacer(Modifier.height(6.dp))
+
             SectionLabel(Glyphs.language, stringResource(R.string.language), null)
             if (Ink.isLiquidGlass) {
                 val toast = LocalGlassToast.current

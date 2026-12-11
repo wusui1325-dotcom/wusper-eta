@@ -157,8 +157,6 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                             .fillMaxWidth()
                             .height(header),
                         cornerRadius = 999.dp,
-                        blur = 10f,
-                        tint = 0.62f,
                         elevation = 14.dp,
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -366,8 +364,6 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .height(tools),
                     cornerRadius = 999.dp,
-                    blur = 10f,
-                    tint = 0.64f,
                     elevation = 16.dp,
                 ) {
                     DetailTools(

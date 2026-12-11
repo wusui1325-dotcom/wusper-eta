@@ -99,6 +99,7 @@ import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.DesignStyle
+import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
@@ -118,6 +119,9 @@ object Ink {
     var textScale by mutableStateOf(1f)
     var highContrast by mutableStateOf(false)
     var reduceMotion by mutableStateOf(false)
+    var liquidBgMode by mutableStateOf(LiquidBgMode.Random)
+    var liquidBgCustomVersion by mutableLongStateOf(0L)
+    val sessionRandomBgIndex: Int = kotlin.random.Random.nextInt(2)
     var colorTheme by mutableStateOf(ColorTheme.Mono)
     var designStyle by mutableStateOf(DesignStyle.Standard)
     var materialScheme by mutableStateOf<ColorScheme?>(null)
@@ -463,10 +467,9 @@ fun LiveStatusBar(
             val palette = LocalLiquidGlassPalette.current
             GlassButton(
                 onClick = onRefresh,
-                material = GlassMaterial.Clear,
+                preset = GlassStyles.GlisseBezel,
                 contentColor = palette.foreground,
                 size = GlassButtonSize.Sm,
-                tint = 0.55f,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LivePulseDot(active = !refreshing, size = 6.dp, color = palette.brand)
@@ -644,9 +647,7 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
                     scaleY = scale
                 },
                 cornerRadius = 18.dp,
-                blur = 8f,
-                tint = 0.68f,
-                elevation = 10.dp,
+                elevation = 12.dp,
                 contentAlignment = Alignment.TopStart,
             ) {
                 Column(
@@ -734,7 +735,7 @@ fun InkButton(
         GlassButton(
             onClick = onClick,
             text = text.ifEmpty { null },
-            preset = if (selected) GlassStyles.Sapphire else GlassStyles.AppleDefault,
+            preset = if (selected) GlassStyles.Sapphire else GlassStyles.GlisseBezel,
             contentColor = fg,
             size = if (Ink.isElder) GlassButtonSize.Md else GlassButtonSize.Sm,
             icon = { Glyph(icon, cd, fg, 15.dp) },
@@ -1081,12 +1082,14 @@ fun StreamlinedPill(
 ) {
     if (Ink.isLiquidGlass) {
         val palette = LocalLiquidGlassPalette.current
-        val bg = if (inverted) palette.brandSolid else palette.foreground.copy(alpha = 0.08f)
+        val bg = if (inverted) palette.brandSolid.copy(alpha = 0.86f) else palette.well
+        val rim = if (inverted) Color.White.copy(alpha = 0.36f) else palette.border
         val fg = if (inverted) Color.White else palette.foreground
         Row(
             modifier
                 .clip(PillShape)
                 .background(bg)
+                .border(0.75.dp, rim, PillShape)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1150,6 +1153,10 @@ fun HelpMark(onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.88f)
+    val bg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.wash
+    val stroke = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.border else Ink.line
+    val strokeW = if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth
+    val fg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.foreground else Ink.mute
     Box(
         modifier = Modifier
             .size(18.dp)
@@ -1158,12 +1165,12 @@ fun HelpMark(onClick: () -> Unit) {
                 scaleY = scale
             }
             .clip(CircleShape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, CircleShape)
+            .background(bg)
+            .border(strokeW, stroke, CircleShape)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText("?", style = TextStyle(color = Ink.mute, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+        BasicText("?", style = TextStyle(color = fg, fontSize = 10.sp, fontWeight = FontWeight.Bold))
     }
 }
 

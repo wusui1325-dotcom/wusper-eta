@@ -72,7 +72,7 @@ fun WidgetSizeRow(onDone: () -> Unit) {
                 size = GlassButtonGroupSize.Md,
                 material = GlassMaterial.Clear,
                 contentColor = palette.foreground,
-                tint = 0.62f,
+                tint = if (palette.isDark) 0.24f else 0.16f,
             ) {
                 sizes.forEachIndexed { idx, (size, labelRes) ->
                     val label = stringResource(labelRes)

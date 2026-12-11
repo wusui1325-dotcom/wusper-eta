@@ -73,17 +73,19 @@ import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassIconPosition
 import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.DesignStyle
+import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.UiPrefs
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun OnboardingWizard(model: AppModel) {
-    val step = model.onboardingStep.coerceIn(0, 3)
+    val step = model.onboardingStep.coerceIn(0, 4)
     BackHandler(enabled = step > 0) {
         model.onboardingStep = (step - 1).coerceAtLeast(0)
     }
@@ -128,7 +130,7 @@ fun OnboardingWizard(model: AppModel) {
                     BasicText("Wusper ETA", style = Ink.title)
                 }
                 Spacer(Modifier.weight(1f))
-                StepDots(current = step, total = 4)
+                StepDots(current = step, total = 5)
             }
 
             Spacer(Modifier.height(20.dp))
@@ -156,6 +158,7 @@ fun OnboardingWizard(model: AppModel) {
                     0 -> LanguageStep()
                     1 -> ThemeStep()
                     2 -> DesignStep()
+                    3 -> BackgroundStep()
                     else -> CompletionStep()
                 }
             }
@@ -177,11 +180,11 @@ fun OnboardingWizard(model: AppModel) {
                     }
                 }
                 WizardPrimaryButton(
-                    label = stringResource(if (step < 3) R.string.ob_next else R.string.ob_start),
-                    icon = if (step < 3) Glyphs.arrowRight else Glyphs.sparkle,
+                    label = stringResource(if (step < 4) R.string.ob_next else R.string.ob_start),
+                    icon = if (step < 4) Glyphs.arrowRight else Glyphs.sparkle,
                     modifier = Modifier.weight(if (step > 0) 0.64f else 1f),
                 ) {
-                    if (step < 3) {
+                    if (step < 4) {
                         model.onboardingStep = step + 1
                     } else {
                         model.completeOnboarding()
@@ -468,6 +471,28 @@ private fun DesignStep() {
 }
 
 @Composable
+private fun BackgroundStep() {
+    val context = LocalContext.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StepHeading(
+            icon = Glyphs.photo,
+            stepTag = stringResource(R.string.ob_step_4_tag),
+            title = stringResource(R.string.ob_bg_title),
+            subtitle = stringResource(R.string.ob_bg_sub),
+        )
+        Spacer(Modifier.height(4.dp))
+        BackgroundImagePicker(context = context)
+        Spacer(Modifier.height(4.dp))
+        LiveMiniPreviewCard()
+    }
+}
+
+@Composable
 private fun DesignIconBadge(icon: ImageVector, selected: Boolean) {
     Box(
         Modifier
@@ -584,6 +609,13 @@ private fun CompletionStep() {
         DesignStyle.SimpleElder -> stringResource(R.string.design_elder)
         DesignStyle.Material -> stringResource(R.string.design_material)
         DesignStyle.LiquidGlass -> stringResource(R.string.design_liquid_glass)
+    }
+    val bgLabel = when (Ink.liquidBgMode) {
+        LiquidBgMode.Random -> stringResource(R.string.bg_random)
+        LiquidBgMode.Crystal -> stringResource(R.string.bg_crystal)
+        LiquidBgMode.Obsidian -> stringResource(R.string.bg_obsidian)
+        LiquidBgMode.Custom -> stringResource(R.string.bg_custom)
+        LiquidBgMode.None -> stringResource(R.string.bg_none)
     }
 
     Column(
@@ -711,6 +743,7 @@ private fun CompletionStep() {
                 SummaryRow(Glyphs.language, stringResource(R.string.language), langLabel)
                 SummaryRow(Glyphs.palette, stringResource(R.string.theme_section), themeLabel)
                 SummaryRow(Glyphs.design, stringResource(R.string.design_section), designLabel)
+                SummaryRow(Glyphs.photo, stringResource(R.string.bg_section), bgLabel)
             }
         }
         if (Ink.isLiquidGlass) {
@@ -875,8 +908,7 @@ private fun WizardPrimaryButton(
         GlassButton(
             onClick = onClick,
             text = label,
-            material = GlassMaterial.Tinted,
-            tintedColor = palette.brandSolid,
+            preset = GlassStyles.Sapphire,
             contentColor = Color.White,
             size = GlassButtonSize.Lg,
             icon = { Glyph(icon, null, Color.White, 18.dp) },
@@ -922,10 +954,9 @@ private fun WizardSecondaryButton(
         GlassButton(
             onClick = onClick,
             text = label,
-            material = GlassMaterial.Clear,
+            preset = GlassStyles.GlisseBezel,
             contentColor = palette.foreground,
             size = GlassButtonSize.Lg,
-            tint = 0.55f,
             modifier = modifier.height(54.dp),
         )
         return

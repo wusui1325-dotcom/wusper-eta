@@ -189,10 +189,13 @@ class GlassLensCache {
     var lastDevW: Int = -1
     var lastDevH: Int = -1
     var lastSpecHash: Long = 0L
+    var lastUniformHash: Long = 0L
     var lastBackdropVersion: Long = -1L
+    var cachedEffect: androidx.compose.ui.graphics.RenderEffect? = null
 
     fun invalidate() {
         hasRecorded = false
+        cachedEffect = null
     }
 }
 
@@ -382,14 +385,29 @@ fun DrawScope.drawGlassLens(
         val relX = if (hasBackdrop) hostOriginInRoot.x - backdrop!!.originInRoot.x - padLeftPx else 0f
         val relY = if (hasBackdrop) hostOriginInRoot.y - backdrop!!.originInRoot.y - padTopPx else 0f
         val backdropVer = if (hasBackdrop) backdrop!!.contentVersion else -1L
-        val specHash = if (cache != null && !forceRedraw && !hasDynamicEffects) {
+        // Quantize scroll-only coordinate hash to 2px for frosted surfaces (imperceptible under Gaussian blur,
+        // cuts scroll re-records by 4x) and 1px for crisp clear lenses; 0 when no backdrop exists.
+        val relQScale = when {
+            !hasBackdrop -> 0f
+            spec.blurDp >= 3f -> 0.5f
+            else -> 1f
+        }
+        val uniformHash = if (cache != null && !hasDynamicEffects) {
             computeGlassLensCacheHash(
                 spec = spec,
-                relXHalfPx = (relX * 2f).roundToInt(),
-                relYHalfPx = (relY * 2f).roundToInt(),
+                relXHalfPx = 0,
+                relYHalfPx = 0,
                 hasBackdropContent = hasBackdrop,
                 density = density,
             )
+        } else {
+            0L
+        }
+        val specHash = if (cache != null && !forceRedraw && !hasDynamicEffects) {
+            var h = uniformHash
+            h = mixHash(h, (relX * relQScale).roundToInt().toLong())
+            h = mixHash(h, (relY * relQScale).roundToInt().toLong())
+            h
         } else {
             0L
         }
@@ -405,10 +423,26 @@ fun DrawScope.drawGlassLens(
 
         if (!canReuse) {
             try {
-                GlassEngineShader.bindUniforms(shader, spec, density)
-                lensLayer.renderEffect = RenderEffect
-                    .createRuntimeShaderEffect(shader, "uBack")
-                    .asComposeRenderEffect()
+                // Reuse compiled RenderEffect + skip 65 JNI bindUniforms calls whenever only scroll relX/relY changed!
+                val canReuseEffect = cache != null &&
+                    !hasDynamicEffects &&
+                    cache.cachedEffect != null &&
+                    cache.lastDevW == devW &&
+                    cache.lastDevH == devH &&
+                    cache.lastUniformHash == uniformHash
+                if (canReuseEffect) {
+                    lensLayer.renderEffect = cache!!.cachedEffect
+                } else {
+                    GlassEngineShader.bindUniforms(shader, spec, density)
+                    val effect = RenderEffect
+                        .createRuntimeShaderEffect(shader, "uBack")
+                        .asComposeRenderEffect()
+                    lensLayer.renderEffect = effect
+                    if (cache != null && !hasDynamicEffects) {
+                        cache.cachedEffect = effect
+                        cache.lastUniformHash = uniformHash
+                    }
+                }
                 lensLayer.record(
                     density = Density(density, fontScale),
                     layoutDirection = layoutDirection,

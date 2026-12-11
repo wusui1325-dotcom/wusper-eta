@@ -154,8 +154,6 @@ private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 14.dp),
                     cornerRadius = 999.dp,
-                    blur = 10f,
-                    tint = 0.64f,
                     elevation = 16.dp,
                 ) {
                     GlassTabs(
@@ -557,8 +555,6 @@ private fun OfficialArt(
             if (Ink.isLiquidGlass) {
                 LiquidGlassChromeSurface(
                     cornerRadius = 999.dp,
-                    blur = 10f,
-                    tint = 0.64f,
                     elevation = 14.dp,
                 ) { pillInner() }
             } else {

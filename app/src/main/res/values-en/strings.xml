@@ -196,4 +196,16 @@
     <string name="liquid_glass_confirm">Enable</string>
     <string name="liquid_glass_cancel">Cancel</string>
     <string name="design_elder_hint">Large type, fewer details, key arrival info — for elderly users</string>
+    <string name="bg_section">Background Image</string>
+    <string name="bg_random">Random on Launch</string>
+    <string name="bg_random_sub">Randomly alternates between the two built-in HD wallpapers</string>
+    <string name="bg_crystal">Crystal Drops</string>
+    <string name="bg_obsidian">Obsidian Stardust</string>
+    <string name="bg_custom">Device Media</string>
+    <string name="bg_custom_sub">Pick a custom photo from your gallery</string>
+    <string name="bg_custom_ready">Device photo active (tap to change)</string>
+    <string name="bg_none">Studio Canvas</string>
+    <string name="ob_step_4_tag">Step 4 / 5 · Background</string>
+    <string name="ob_bg_title">Choose Background</string>
+    <string name="ob_bg_sub">Defaults to randomizing the two built-in full-res wallpapers, or pick from device media</string>
 </resources>

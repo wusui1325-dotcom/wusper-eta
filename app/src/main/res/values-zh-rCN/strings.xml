@@ -196,4 +196,16 @@
     <string name="liquid_glass_confirm">仍要开启</string>
     <string name="liquid_glass_cancel">取消</string>
     <string name="design_elder_hint">大字、少细节、突出班次和到站时间，适合长者</string>
+    <string name="bg_section">背景图片</string>
+    <string name="bg_random">每次开启随机</string>
+    <string name="bg_random_sub">默认在两张内置高清背景间随机切换</string>
+    <string name="bg_crystal">晶透水滴</string>
+    <string name="bg_obsidian">星尘黑曜</string>
+    <string name="bg_custom">使用设备媒体</string>
+    <string name="bg_custom_sub">从相册选择自定义照片作为背景</string>
+    <string name="bg_custom_ready">已应用设备照片（点击可更换）</string>
+    <string name="bg_none">纯净画布</string>
+    <string name="ob_step_4_tag">步骤 4 / 5 · 背景图片</string>
+    <string name="ob_bg_title">选择背景图片</string>
+    <string name="ob_bg_sub">默认每次开启随机展示两张内置原画质背景，也可改用设备相册照片</string>
 </resources>

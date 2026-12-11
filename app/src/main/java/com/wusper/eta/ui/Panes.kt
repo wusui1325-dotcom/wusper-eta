@@ -68,11 +68,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
+import com.onemorethink.liquidglass.components.GlassIconPosition
 import com.onemorethink.liquidglass.components.GlassInput
 import com.onemorethink.liquidglass.components.GlassInputSize
 import com.onemorethink.liquidglass.components.GlassTabOption
 import com.onemorethink.liquidglass.components.GlassTabs
 import com.onemorethink.liquidglass.components.GlassTabsSize
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.FavRoute
@@ -1218,6 +1222,26 @@ private fun FilterChip(
     onClick: () -> Unit,
     onHelp: (Help) -> Unit,
 ) {
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        val fg = if (selected) Color.White else palette.foreground
+        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassButton(
+                onClick = onClick,
+                text = label,
+                preset = if (selected) GlassStyles.Sapphire else GlassStyles.GlisseBezel,
+                contentColor = fg,
+                size = GlassButtonSize.Sm,
+                icon = { Glyph(icon, label, fg, 15.dp) },
+                iconPosition = GlassIconPosition.Start,
+            )
+            if (help != null) {
+                Spacer(Modifier.width(4.dp))
+                HelpMark { onHelp(help) }
+            }
+        }
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(999.dp)
     Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1332,6 +1356,34 @@ private fun RouteLine(route: Route, onHelp: (Help) -> Unit) {
 
 @Composable
 private fun CompactStop(stop: Stop, selected: Boolean, onClick: () -> Unit) {
+    val chips = stop.routes.map { it.route }.distinct().take(6).joinToString("  ")
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, tinted = selected) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(Glyphs.stopPole, null, if (selected) Color.White else Ink.mute, 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                        BasicText(
+                            stop.name,
+                            style = Ink.body.copy(color = if (selected) Color.White else Ink.black),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (stop.meters > 0) BasicText(formatMeters(stop.meters), style = Ink.meta.copy(color = if (selected) Color.White.copy(alpha = 0.85f) else Ink.mute))
+                    }
+                    if (chips.isNotBlank()) BasicText(chips, style = Ink.meta.copy(color = if (selected) Color.White.copy(alpha = 0.85f) else Ink.mute), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1347,7 +1399,6 @@ private fun CompactStop(stop: Stop, selected: Boolean, onClick: () -> Unit) {
                 BasicText(stop.name, style = Ink.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (stop.meters > 0) BasicText(formatMeters(stop.meters), style = Ink.meta)
             }
-            val chips = stop.routes.map { it.route }.distinct().take(6).joinToString("  ")
             if (chips.isNotBlank()) BasicText(chips, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -1356,39 +1407,57 @@ private fun CompactStop(stop: Stop, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun CompactMtr(station: MtrStop, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Glyph(Glyphs.mtr, null, Ink.black, 16.dp)
-        Spacer(Modifier.width(8.dp))
-        BasicText(station.name, style = Ink.body, modifier = Modifier.weight(1f))
-        BasicText(station.lines.joinToString(" ") { it.name }, style = Ink.meta, maxLines = 1)
-        if (station.meters > 0) {
+    val rowBody: @Composable () -> Unit = {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(Glyphs.mtr, null, Ink.black, 16.dp)
             Spacer(Modifier.width(8.dp))
-            BasicText(formatMeters(station.meters), style = Ink.meta)
+            BasicText(station.name, style = Ink.body, modifier = Modifier.weight(1f))
+            BasicText(station.lines.joinToString(" ") { it.name }, style = Ink.meta, maxLines = 1)
+            if (station.meters > 0) {
+                Spacer(Modifier.width(8.dp))
+                BasicText(formatMeters(station.meters), style = Ink.meta)
+            }
         }
     }
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { rowBody() }
+        }
+        return
+    }
+    rowBody()
     Hair()
 }
 
 @Composable
 private fun MtrBoard(station: MtrStop, onHelp: (Help) -> Unit) {
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(Glyphs.mtr, null, Ink.black, 18.dp)
-            Spacer(Modifier.width(8.dp))
-            BasicText(station.name, style = Ink.title, modifier = Modifier.weight(1f))
-            if (station.meters > 0) BasicText(formatMeters(station.meters), style = Ink.meta)
-            Spacer(Modifier.width(4.dp))
-            HelpMark { onHelp(Help.MtrGeo) }
+    val body: @Composable () -> Unit = {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(Glyphs.mtr, null, Ink.black, 18.dp)
+                Spacer(Modifier.width(8.dp))
+                BasicText(station.name, style = Ink.title, modifier = Modifier.weight(1f))
+                if (station.meters > 0) BasicText(formatMeters(station.meters), style = Ink.meta)
+                Spacer(Modifier.width(4.dp))
+                HelpMark { onHelp(Help.MtrGeo) }
+            }
+            station.lines.forEach { line -> LineBoard(line, onHelp) }
         }
-        station.lines.forEach { line -> LineBoard(line, onHelp) }
     }
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) { body() }
+        }
+        return
+    }
+    body()
     Hair()
 }
 
@@ -1421,28 +1490,45 @@ private fun SideRow(label: String, trains: List<com.wusper.eta.data.MtrTrain>, o
 private fun SavedRow(saved: SavedStop, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale = rememberPressScale(pressed, 0.98f)
+    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.985f) else rememberPressScale(pressed, 0.98f)
     val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "savedBg")
-    Row(
+    val rowInner: @Composable () -> Unit = {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(source, null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(Glyphs.stopPole, null, Ink.black, 16.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(saved.name, style = Ink.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (saved.label.isNotBlank()) BasicText(saved.label, style = Ink.meta)
+            }
+            Glyph(Glyphs.chevronRight, null, Ink.mute, 15.dp)
+        }
+    }
+    if (Ink.isLiquidGlass) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale },
+        ) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { rowInner() }
+        }
+        return
+    }
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(FieldShape14)
             .background(bg)
-            .border(Ink.lineWidth, Ink.line, FieldShape14)
-            .clickable(source, null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Glyph(Glyphs.stopPole, null, Ink.black, 16.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            BasicText(saved.name, style = Ink.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (saved.label.isNotBlank()) BasicText(saved.label, style = Ink.meta)
-        }
-        Glyph(Glyphs.chevronRight, null, Ink.mute, 15.dp)
-    }
+            .border(Ink.lineWidth, Ink.line, FieldShape14),
+    ) { rowInner() }
 }
 
 @Composable

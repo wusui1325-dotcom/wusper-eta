@@ -93,8 +93,6 @@ private fun RowBar(model: AppModel, help: Help?) {
             LiquidGlassChromeSurface(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 999.dp,
-                blur = 10f,
-                tint = 0.62f,
                 elevation = 12.dp,
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -202,7 +200,7 @@ private fun Schematic(model: AppModel) {
                 size = GlassButtonGroupSize.Md,
                 material = GlassMaterial.Clear,
                 contentColor = palette.foreground,
-                tint = 0.62f,
+                tint = if (palette.isDark) 0.26f else 0.18f,
             ) {
                 GlassButtonGroupItem(
                     onClick = { scale = (scale * 1.25f).coerceAtMost(6f) },

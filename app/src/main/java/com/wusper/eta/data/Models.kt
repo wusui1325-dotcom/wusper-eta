@@ -33,6 +33,19 @@ enum class DesignStyle(val key: String) {
     }
 }
 
+enum class LiquidBgMode(val key: String) {
+    Random("random"),
+    Crystal("crystal"),
+    Obsidian("obsidian"),
+    Custom("custom"),
+    None("none"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String?): LiquidBgMode = entries.firstOrNull { it.key == raw } ?: Random
+    }
+}
+
 enum class Help {
     Nearby, Gmb, Scheduled, None, MtrSide, Service, Minutes, Mock, Schematic, MtrGeo, A11y, WidgetAuto, WidgetPin,
 }

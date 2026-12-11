@@ -34,6 +34,7 @@ object Glyphs {
     val frameless: ImageVector by lazy { stroke("M4.5,8.5 V4.5 H8.5 M15.5,4.5 H19.5 V8.5 M4.5,15.5 V19.5 H8.5 M15.5,19.5 H19.5 V15.5") }
     val elder: ImageVector by lazy { stroke("M5,18.5 L9.5,5.5 H11.5 L16,18.5 M7,14 H14 M17.5,8.5 V14.5 M14.5,11.5 H20.5") }
     val material: ImageVector by lazy { stroke("M12,12 m-8.2,0 a8.2,8.2 0 1,0 16.4,0 a8.2,8.2 0 1,0 -16.4,0 M7.5,16 V8.5 L12,13 L16.5,8.5 V16") }
+    val photo: ImageVector by lazy { stroke("M4.5,5.5 H19.5 V18.5 H4.5 Z M8.5,9.5 m-1.3,0 a1.3,1.3 0 1,0 2.6,0 a1.3,1.3 0 1,0 -2.6,0 M5,16.5 L10,12 L13.5,15 L16,13 L19,16.5") }
     val liquidGlass: ImageVector by lazy { stroke("M12,3.2 C12,3.2 6.2,9.8 6.2,14.2 A5.8,5.8 0 1,0 17.8,14.2 C17.8,9.8 12,3.2 12,3.2 Z M9.6,14.8 A2.5,2.5 0 0,0 12.1,17.2") }
     val replay: ImageVector by lazy { stroke("M12,5 A7,7 0 1,1 5.4,14.3 M5.5,5 V9.5 H10") }
 

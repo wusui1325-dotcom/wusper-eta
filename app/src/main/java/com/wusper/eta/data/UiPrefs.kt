@@ -1,6 +1,8 @@
 package com.wusper.eta.data
 
 import android.content.Context
+import android.net.Uri
+import java.io.File
 import android.content.res.Configuration
 import com.wusper.eta.ui.Ink
 import java.util.Locale
@@ -19,6 +21,8 @@ object UiPrefs {
     private const val COLOR_THEME = "color_theme"
     private const val DESIGN_STYLE = "design_style"
     private const val ONBOARDING_DONE = "onboarding_done"
+    private const val LIQUID_BG_MODE = "liquid_bg_mode"
+    private const val CUSTOM_BG_FILE = "liquid_glass_bg.img"
     const val HANT = "zh-TW"
     const val HANS = "zh-CN"
     const val EN = "en"
@@ -47,6 +51,7 @@ object UiPrefs {
         Ink.reduceMotion = prefs.getBoolean(MOTION, false)
         Ink.colorTheme = ColorTheme.fromKey(prefs.getString(COLOR_THEME, null))
         Ink.designStyle = DesignStyle.fromKey(prefs.getString(DESIGN_STYLE, null))
+        Ink.liquidBgMode = LiquidBgMode.fromKey(prefs.getString(LIQUID_BG_MODE, null))
     }
 
     fun setLanguage(context: Context, tag: String) {
@@ -67,6 +72,44 @@ object UiPrefs {
     fun setDesignStyle(context: Context, style: DesignStyle) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(DESIGN_STYLE, style.key).apply()
         Ink.designStyle = style
+    }
+
+    fun liquidBgMode(context: Context): LiquidBgMode =
+        LiquidBgMode.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LIQUID_BG_MODE, null))
+
+    fun setLiquidBgMode(context: Context, mode: LiquidBgMode) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LIQUID_BG_MODE, mode.key).apply()
+        Ink.liquidBgMode = mode
+    }
+
+    fun customBgFile(context: Context): File = File(context.filesDir, CUSTOM_BG_FILE)
+
+    fun hasCustomBg(context: Context): Boolean {
+        val f = customBgFile(context)
+        return f.isFile && f.length() > 0L
+    }
+
+    /** Copies user-picked media into app-private storage so URI permissions never expire after reboot. */
+    fun saveCustomBgFromUri(context: Context, uri: Uri): Boolean {
+        return try {
+            val tmp = File(context.filesDir, "$CUSTOM_BG_FILE.tmp")
+            val dst = customBgFile(context)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output, bufferSize = 32 * 1024) }
+            } ?: return false
+            if (tmp.length() <= 0L) {
+                tmp.delete()
+                return false
+            }
+            if (dst.exists()) dst.delete()
+            if (!tmp.renameTo(dst)) {
+                tmp.copyTo(dst, overwrite = true)
+                tmp.delete()
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun onboardingDone(context: Context): Boolean =

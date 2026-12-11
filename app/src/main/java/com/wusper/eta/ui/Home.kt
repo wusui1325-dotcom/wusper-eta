@@ -244,7 +244,7 @@ fun MtrHome(model: AppModel) {
                         size = GlassButtonGroupSize.Md,
                         material = GlassMaterial.Clear,
                         contentColor = palette.foreground,
-                        tint = 0.58f,
+                        tint = if (palette.isDark) 0.24f else 0.16f,
                     ) {
                         GlassButtonGroupItem(
                             onClick = { model.openLocalMap() },
@@ -597,12 +597,12 @@ private fun ArrivalLine(
 
     val innerContent: @Composable () -> Unit = {
         val glassPalette = LocalLiquidGlassPalette.current
-        val routePillBg = if (Ink.isLiquidGlass) glassPalette.brandSolid else Ink.accent
+        val routePillBg = if (Ink.isLiquidGlass) glassPalette.brandSolid.copy(alpha = 0.84f) else Ink.accent
         val routePillFg = if (Ink.isLiquidGlass) Color.White else Ink.onAccent
         val routePillRim = if (Ink.isLiquidGlass) {
             Modifier.border(
-                width = 0.5.dp,
-                color = Color.White.copy(alpha = if (glassPalette.isDark) 0.24f else 0.44f),
+                width = 0.85.dp,
+                color = Color.White.copy(alpha = if (glassPalette.isDark) 0.34f else 0.54f),
                 shape = PillShape,
             )
         } else {

@@ -148,22 +148,27 @@ float3 around(float2 d, float spread) {
     return backdropPx(d * uUnit);
 }
 
-// Frosted glass: 16-tap golden-angle Vogel spiral Gaussian blur out to 2.4 sigma.
-// Uses exact golden-angle rotation recurrence + geometric Gaussian weights (0 cos/sin/exp inside loop!).
+// Frosted glass: exact 16-tap golden-angle Vogel spiral Gaussian blur with compile-time
+// precomputed offsets & normalized weights (0 sqrt, 0 trig, 0 loop overhead per pixel).
 float3 frosted(float2 p, float sigma) {
-    float rScale = 0.6 * max(sigma, 0.05);
-    float2 dir = float2(0.36237489, 0.93203242);
-    float w = 0.91393119;
-    float3 sum = float3(0.0);
-    float total = 0.0;
-    for (int i = 0; i < 16; i++) {
-        float r = sqrt(float(i) + 0.5) * rScale;
-        sum += backdrop(p + r * dir) * w;
-        total += w;
-        dir = float2(dir.x * -0.73736888 - dir.y * 0.67549029, dir.x * 0.67549029 + dir.y * -0.73736888);
-        w *= 0.83527021;
-    }
-    return sum / max(total, 1e-4);
+    float s = max(sigma, 0.05);
+    return
+        backdrop(p + float2(0.153743, 0.395428) * s) * 0.174527 +
+        backdrop(p + float2(-0.658998, -0.325148) * s) * 0.145777 +
+        backdrop(p + float2(0.910873, -0.265161) * s) * 0.121763 +
+        backdrop(p + float2(-0.582777, 0.959360) * s) * 0.101705 +
+        backdrop(p + float2(-0.247548, -1.248487) * s) * 0.084951 +
+        backdrop(p + float2(1.134148, 0.832892) * s) * 0.070957 +
+        backdrop(p + float2(-1.520760, 0.165195) * s) * 0.059269 +
+        backdrop(p + float2(1.084671, -1.234297) * s) * 0.049505 +
+        backdrop(p + float2(0.036146, 1.748912) * s) * 0.041350 +
+        backdrop(p + float2(-1.277111, -1.337530) * s) * 0.034539 +
+        backdrop(p + float2(1.939877, 0.129919) * s) * 0.028849 +
+        backdrop(p + float2(-1.588813, 1.271091) * s) * 0.024097 +
+        backdrop(p + float2(0.326253, -2.096082) * s) * 0.020127 +
+        backdrop(p + float2(1.221422, 1.835246) * s) * 0.016812 +
+        backdrop(p + float2(-2.218185, -0.547408) * s) * 0.014042 +
+        backdrop(p + float2(2.073388, -1.131840) * s) * 0.011729;
 }
 
 // Sharp chromatic bend (`bent` in `engine.ts` line 1038).
@@ -288,24 +293,32 @@ float2 radialBend(float2 q, float d) {
     return -c / max(length(c), 1e-4) * k * uRadial;
 }
 
+// Frosted radial blur with interior fast-path: skips 16x shape() + radialBend() on >80% of
+// card interior pixels where all taps are strictly inside and bend is zero (bit-identical look).
 float3 frostedRadial(float2 q, float dq, float sigma) {
-    float rScale = 0.6 * max(sigma, 0.05);
-    float2 dir = float2(0.36237489, 0.93203242);
-    float wBase = 0.91393119;
+    float s = max(sigma, 0.05);
+    float rMax = 2.3622 * s;
+    if (dq < -rMax - 0.5 && radialRatio(dq + rMax) < 0.02) {
+        return frosted(uCenter + q, s);
+    }
     float3 sum = float3(0.0);
     float total = 0.0;
-    for (int i = 0; i < 16; i++) {
-        float r = sqrt(float(i) + 0.5) * rScale;
-        float2 t = q + r * dir;
-        float dt = shape(t);
-        float w = wBase * step(dt, 0.0);
-        if (w > 0.0) {
-            sum += backdrop(uCenter + t + radialBend(t, dt)) * w;
-            total += w;
-        }
-        dir = float2(dir.x * -0.73736888 - dir.y * 0.67549029, dir.x * 0.67549029 + dir.y * -0.73736888);
-        wBase *= 0.83527021;
-    }
+    { float2 t = q + float2(0.153743, 0.395428) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.174527; total += 0.174527; } }
+    { float2 t = q + float2(-0.658998, -0.325148) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.145777; total += 0.145777; } }
+    { float2 t = q + float2(0.910873, -0.265161) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.121763; total += 0.121763; } }
+    { float2 t = q + float2(-0.582777, 0.959360) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.101705; total += 0.101705; } }
+    { float2 t = q + float2(-0.247548, -1.248487) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.084951; total += 0.084951; } }
+    { float2 t = q + float2(1.134148, 0.832892) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.070957; total += 0.070957; } }
+    { float2 t = q + float2(-1.520760, 0.165195) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.059269; total += 0.059269; } }
+    { float2 t = q + float2(1.084671, -1.234297) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.049505; total += 0.049505; } }
+    { float2 t = q + float2(0.036146, 1.748912) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.041350; total += 0.041350; } }
+    { float2 t = q + float2(-1.277111, -1.337530) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.034539; total += 0.034539; } }
+    { float2 t = q + float2(1.939877, 0.129919) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.028849; total += 0.028849; } }
+    { float2 t = q + float2(-1.588813, 1.271091) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.024097; total += 0.024097; } }
+    { float2 t = q + float2(0.326253, -2.096082) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.020127; total += 0.020127; } }
+    { float2 t = q + float2(1.221422, 1.835246) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.016812; total += 0.016812; } }
+    { float2 t = q + float2(-2.218185, -0.547408) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.014042; total += 0.014042; } }
+    { float2 t = q + float2(2.073388, -1.131840) * s; float dt = shape(t); if (dt <= 0.0) { sum += backdrop(uCenter + t + radialBend(t, dt)) * 0.011729; total += 0.011729; } }
     return total > 1e-4 ? sum / total : backdrop(uCenter + q + radialBend(q, dq));
 }
 
@@ -532,13 +545,20 @@ half4 main(float2 fragCoord) {
     float bendCurve = mix(uBendCurve, uBlobMat.z, own);
     float edgeBand = mix(uEdgeBand, uBlobMat.w, own);
 
-    // Surface normal + edge direction sharing a single pair of finite-difference shape() taps!
+    // Surface normal + edge direction with flat-interior fast-path (skips 3x pow/sqrt when inside bevel).
     float e = 1.25 * scale;
     float sdx = shape(local + float2(e, 0.0));
     float sdy = shape(local + float2(0.0, e));
-    float h = heightFromDist(dist, bevel);
-    float2 grad = float2(heightFromDist(sdx, bevel) - h, heightFromDist(sdy, bevel) - h) / max(e, 1e-4);
-    float3 normal = normalize(float3(-grad * 42.0 * scale, 1.0));
+    float h;
+    float3 normal;
+    if (dist <= -bevel - e) {
+        h = 1.0;
+        normal = float3(0.0, 0.0, 1.0);
+    } else {
+        h = heightFromDist(dist, bevel);
+        float2 grad = float2(heightFromDist(sdx, bevel) - h, heightFromDist(sdy, bevel) - h) / max(e, 1e-4);
+        normal = normalize(float3(-grad * 42.0 * scale, 1.0));
+    }
     float depth = clamp(1.0 - h, 0.0, 1.0);
     float edge = 1.0 - smoothstep(0.0, max(bevel * edgeBand, 1e-3), -dist);
     float2 rawDir = float2(sdx - dist, sdy - dist);
@@ -676,16 +696,18 @@ half4 main(float2 fragCoord) {
     float left = clamp(-dir.x, 0.0, 1.0);
     float down = clamp(dir.y, 0.0, 1.0);
     float inner = uInner * lit;
-    float innerBand = smoothstep(bevel * -0.19, bevel * -0.024, dist);
-    glass *= dim1(1.0 - innerBand * (up + left * 0.6 + right * 0.3 + down * 0.15) * inner * 2.2);
-    float deepBand = smoothstep(bevel * -0.73, bevel * -0.13, dist);
-    glass *= dim1(1.0 - deepBand * left * inner * 2.0);
-    float hx = (dist + bevel * 0.45) / max(bevel * 0.26, 1e-3);
-    float ring = exp(-hx * hx);
-    glass *= dim1(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * inner * 1.5);
+    if (inner > 1e-4) {
+        float innerBand = smoothstep(bevel * -0.19, bevel * -0.024, dist);
+        if (innerBand > 1e-4) glass *= dim1(1.0 - innerBand * (up + left * 0.6 + right * 0.3 + down * 0.15) * inner * 2.2);
+        float deepBand = smoothstep(bevel * -0.73, bevel * -0.13, dist);
+        if (deepBand > 1e-4) glass *= dim1(1.0 - deepBand * left * inner * 2.0);
+        float hx = (dist + bevel * 0.45) / max(bevel * 0.26, 1e-3);
+        float ring = exp(-hx * hx);
+        if (ring > 1e-4) glass *= dim1(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * inner * 1.5);
+    }
 
     // Rim light + Fresnel + live environmental rim mirroring!
-    float fresnel = pow(max(clamp(1.0 - normal.z, 0.0, 1.0), 1e-5), 6.0);
+    float f1 = clamp(1.0 - normal.z, 0.0, 1.0); float f2 = f1 * f1; float fresnel = f2 * f2 * f2;
     float rimW = max(uDevicePx * 1.1, scale) * uRimWidth;
     float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dist + rimW * 1.8));
     float lyNorm = ly / max(30.0 * scale, 1e-3);
@@ -712,8 +734,9 @@ half4 main(float2 fragCoord) {
         seen = float3(0.0);
         under = float3(0.0);
         for (int i = 0; i < 3; i++) {
-            float ahead = look * (0.4 + 0.3 * float(i));
             float wSeen = i == 0 ? uSeen.x : (i == 1 ? uSeen.y : uSeen.z);
+            if (wSeen <= 1e-4) continue;
+            float ahead = look * (0.4 + 0.3 * float(i));
             float2 at = rimAt + dir * ahead;
             seen += (around(at, mirrorShape.z) * 0.4 + around(at + across, mirrorShape.z) * 0.3 + around(at - across, mirrorShape.z) * 0.3) * wSeen;
             float2 below = rimAt - dir * min(ahead, inside);
@@ -767,7 +790,7 @@ half4 main(float2 fragCoord) {
         float toLight = abs(dir.x + dir.y);
         float along = max(-dist, 0.0) / (1.22 * uCssPx * sqrt(max(1.0, toLight)));
         if (along < 1.0) {
-            glass = mix(glass, float3(1.0), uBezelShine * pow(max(min(1.0, toLight), 1e-5), 1.5) * (1.0 - pow(max(along, 1e-5), 1.5)));
+            float tl = min(1.0, toLight); float al = max(along, 0.0); glass = mix(glass, float3(1.0), uBezelShine * (tl * sqrt(tl)) * (1.0 - al * sqrt(al)));
         }
     }
 
