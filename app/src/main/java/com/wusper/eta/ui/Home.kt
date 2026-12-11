@@ -588,7 +588,17 @@ private fun ArrivalLine(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Glyph(row.icon, null, routePillFg, 14.dp)
+                        run {
+                            val co = when (val f = row.focus) {
+                                is RouteFocus.Bus -> f.route.co
+                                else -> ""
+                            }
+                            if (co.isNotBlank() && co != "LRT" && co != "MTR") {
+                                OperatorMark(co, routePillFg, if (Ink.isElder) 20.dp else 16.dp)
+                            } else {
+                                Glyph(row.icon, null, routePillFg, if (Ink.isElder) 18.dp else 14.dp)
+                            }
+                        }
                         Spacer(Modifier.width(5.dp))
                         BasicText(
                             row.route,

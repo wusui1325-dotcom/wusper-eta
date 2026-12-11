@@ -350,7 +350,7 @@ private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(opIcon(route.co), null, badgeFg, 14.dp)
+                OperatorMark(route.co, badgeFg, 14.dp)
                 Spacer(Modifier.width(5.dp))
                 BasicText(
                     route.route,
@@ -1136,7 +1136,7 @@ private fun StopBody(stop: Stop, onHelp: (Help) -> Unit) {
 private fun RouteLine(route: Route, onHelp: (Help) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(opIcon(route.co), null, Ink.black, 16.dp)
+            OperatorMark(route.co, Ink.black, 16.dp)
             Spacer(Modifier.width(6.dp))
             BasicText(route.route, style = Ink.route)
             if (route.serviceType != "1") {

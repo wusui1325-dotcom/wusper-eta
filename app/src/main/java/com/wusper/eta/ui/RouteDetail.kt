@@ -182,7 +182,14 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                                         .background(palette.brandSolid),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Glyph(focusIcon, null, Color.White, 14.dp)
+                                    when (focus) {
+                                    is RouteFocus.Bus -> if (focus.route.co != "LRT") {
+                                        OperatorMark(focus.route.co, Color.White, 14.dp)
+                                    } else {
+                                        Glyph(focusIcon, null, Color.White, 14.dp)
+                                    }
+                                    else -> Glyph(focusIcon, null, Color.White, 14.dp)
+                                }
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 BasicText(
@@ -228,7 +235,14 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                                 .background(Ink.accent),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                            when (focus) {
+                                    is RouteFocus.Bus -> if (focus.route.co != "LRT") {
+                                        OperatorMark(focus.route.co, Ink.onAccent, 14.dp)
+                                    } else {
+                                        Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                                    }
+                                    else -> Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                                }
                         }
                         Spacer(Modifier.width(8.dp))
                         BasicText(
