@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -160,11 +162,20 @@ fun GlassLensContainer(
 ) {
     val safeDensity = LocalDensity.current
     val density = safeDensity.density
+    val backdrop = LocalGlassBackdrop.current
     val haptics = rememberGlassHaptics()
     val trackLayer = rememberGraphicsLayer()
     val lensLayer = rememberGraphicsLayer()
-    val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassEngineShader.acquire() }.getOrNull() else null
+    val shaderHolder = remember {
+        object {
+            var value: android.graphics.RuntimeShader? = null
+            var tried: Boolean = false
+        }
+    }
+    val originHolder = remember {
+        object {
+            var offset: Offset = Offset.Zero
+        }
     }
     val clipPathObj = remember { Path() }
     val trackReadyHolder = remember { object { var ready = false } }
@@ -328,6 +339,9 @@ fun GlassLensContainer(
 
     Box(
         modifier = modifier
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) originHolder.offset = coords.positionInRoot()
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -426,16 +440,12 @@ fun GlassLensContainer(
         Box(
             modifier = Modifier.drawWithContent {
                 if (state.active && size.width >= 1f && size.height >= 1f && !trackLayer.isReleased) {
-                    trackLayer.record(
-                        density = safeDensity,
-                        layoutDirection = layoutDirection,
-                        size = IntSize(size.width.roundToInt().coerceIn(1, 4096), size.height.roundToInt().coerceIn(1, 4096)),
-                    ) {
-                        this@drawWithContent.drawContext.density = safeDensity
+                    if (recordContentSafe(trackLayer, size.width.roundToInt(), size.height.roundToInt())) {
+                        trackReadyHolder.ready = true
+                        drawLayer(trackLayer)
+                    } else {
                         this@drawWithContent.drawContent()
                     }
-                    trackReadyHolder.ready = true
-                    drawLayer(trackLayer)
                 } else {
                     this@drawWithContent.drawContent()
                 }
@@ -519,23 +529,44 @@ fun GlassLensContainer(
                 val padXPx = padX * density
                 val padTopPx = padTop * density
 
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !shaderHolder.tried) {
+                    shaderHolder.tried = true
+                    shaderHolder.value = runCatching { GlassEngineShader.acquire() }.getOrNull()
+                }
+                val shader = shaderHolder.value
+                val hasBackdrop = backdrop != null && backdrop.hasContent && !backdrop.layer.isReleased &&
+                    backdrop.layer !== lensLayer && backdrop.layer !== trackLayer
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null && !lensLayer.isReleased && trackReadyHolder.ready && !trackLayer.isReleased) {
                     GlassEngineShader.bindUniforms(shader, spec, density)
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
-                    lensLayer.record(
-                        density = Density(density, fontScale),
-                        layoutDirection = layoutDirection,
-                        size = IntSize(devW, devH),
-                    ) {
+                    val ok = recordLayerSafe(lensLayer, devW, devH) {
                         drawRect(color = surfaceColor)
+                        if (hasBackdrop) {
+                            val relX = originHolder.offset.x - backdrop!!.originInRoot.x - padXPx
+                            val relY = originHolder.offset.y - backdrop!!.originInRoot.y - padTopPx
+                            translate(left = -relX, top = -relY) {
+                                drawLayer(backdrop!!.layer)
+                            }
+                        }
                         translate(left = padXPx, top = padTopPx) {
                             drawLayer(trackLayer)
                         }
                     }
-                    translate(left = -padXPx, top = -padTopPx) {
-                        drawLayer(lensLayer)
+                    if (ok) {
+                        translate(left = -padXPx, top = -padTopPx) {
+                            drawLayer(lensLayer)
+                        }
+                    } else {
+                        val rPx = min(radius * density, min(hx * density, hy * density))
+                        drawRoundRect(
+                            color = highlightColor.copy(alpha = lerp(0.28f, 0.96f, frost)),
+                            topLeft = Offset((state.mx.x - hx) * density, (state.my.x - hy) * density),
+                            size = Size(hx * 2f * density, hy * 2f * density),
+                            cornerRadius = CornerRadius(rPx, rPx),
+                        )
                     }
                 } else {
                     val rPx = min(radius * density, min(hx * density, hy * density))

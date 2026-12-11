@@ -75,6 +75,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
@@ -88,7 +91,6 @@ import com.google.android.gms.maps.model.PolylineOptions
 import com.google.android.gms.maps.model.RoundCap
 import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
-import com.onemorethink.liquidglass.components.GlassIconPosition
 import com.onemorethink.liquidglass.engine.GlassStyles
 import com.onemorethink.liquidglass.popup.GlassPopupFrom
 import com.onemorethink.liquidglass.popup.GlassDropdownMenu
@@ -381,8 +383,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                                 fare = stopFare,
                                 open = open,
                                 showCode = showCodes,
-                                onToggle = {
-                                    val next = !open
+                                onOpenChange = { next ->
                                     expanded[rowKey] = next
                                     if (next) model.ensureTransfers(stop.id)
                                 },
@@ -506,23 +507,48 @@ private fun ToolAction(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
-    val scale = rememberPressScale(pressed, 0.93f)
+    val scale = rememberPressScale(pressed, 0.92f)
     if (Ink.isLiquidGlass) {
+        // Rendered inside the outer LiquidGlassChromeSurface capsule — avoids glass-in-glass
+        // shader stacking and keeps all 5 icon+label slots 100% legible on narrow screens.
         val palette = LocalLiquidGlassPalette.current
+        val bg = when {
+            selected -> palette.brandSolid
+            pressed -> palette.well
+            else -> Color.Transparent
+        }
         val fg = if (selected) Color.White else palette.foreground
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            GlassButton(
-                onClick = onClick,
-                text = label,
-                preset = if (selected) GlassStyles.Sapphire else null,
-                tint = if (selected) 0.62f else (if (palette.isDark) 0.28f else 0.22f),
-                blur = 0f,
-                optics = if (selected) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
-                contentColor = fg,
-                size = GlassButtonSize.Md,
-                icon = { Glyph(icon, label, fg, 16.dp) },
-                iconPosition = GlassIconPosition.Start,
-                modifier = Modifier.fillMaxWidth(),
+        val rim = when {
+            selected -> Color.White.copy(alpha = 0.34f)
+            pressed -> palette.border
+            else -> Color.Transparent
+        }
+        Column(
+            modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(PillShape)
+                .background(bg)
+                .then(if (selected || pressed) Modifier.border(0.75.dp, rim, PillShape) else Modifier)
+                .clickable(source, indication = null, onClick = onClick)
+                .padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Glyph(icon, label, fg, 17.dp)
+            Spacer(Modifier.height(2.dp))
+            BasicText(
+                label,
+                style = Ink.small.copy(
+                    color = fg,
+                    fontSize = 10.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         return
@@ -581,8 +607,9 @@ private fun StopEtaRow(
     fare: String?,
     open: Boolean,
     showCode: Boolean,
-    onToggle: () -> Unit,
+    onOpenChange: (Boolean) -> Unit,
 ) {
+    val onToggle = { onOpenChange(!open) }
     val none = stringResource(R.string.none)
     val more = stringResource(R.string.cd_more_eta)
     val favCd = stringResource(if (saved) R.string.cd_fav_on else R.string.cd_fav_off)
@@ -803,6 +830,8 @@ private fun StopEtaRow(
                         optics = if (saved) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
                         contentColor = if (saved) Color.White else glassPalette.foreground,
                         size = GlassButtonSize.Sm,
+                        pull = false,
+                        cohesionEnabled = false,
                         icon = {
                             Glyph(
                                 if (saved) Glyphs.favOn else Glyphs.saved,
@@ -817,18 +846,27 @@ private fun StopEtaRow(
                         },
                     )
                     Spacer(Modifier.width(6.dp))
-                    // Real sample GlassDropdownMenu (Morph / over=true), not a homemade expand.
+                    // Real sample GlassDropdownMenu (Morph / over=true), synced safely across LazyColumn reuse.
                     GlassDropdownMenu(
                         triggerLabel = more,
                         items = dropdownItems,
                         over = true,
                         from = GlassPopupFrom.Top,
                         customAnchor = { popupState ->
+                            val currentOpen by rememberUpdatedState(open)
+                            val currentOnOpenChange by rememberUpdatedState(onOpenChange)
+                            var synced by remember(popupState) { mutableStateOf(false) }
                             LaunchedEffect(open) {
                                 if (open) popupState.open() else popupState.close()
+                                synced = true
                             }
                             LaunchedEffect(popupState.expanded) {
-                                if (!popupState.expanded && open) onToggle()
+                                if (synced && !popupState.expanded && currentOpen) {
+                                    currentOnOpenChange(false)
+                                }
+                            }
+                            DisposableEffect(popupState) {
+                                onDispose { popupState.close() }
                             }
                             GlassButton(
                                 onClick = onToggle,
@@ -838,6 +876,8 @@ private fun StopEtaRow(
                                 optics = if (open) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
                                 contentColor = if (open) Color.White else glassPalette.foreground,
                                 size = GlassButtonSize.Sm,
+                                pull = false,
+                                cohesionEnabled = false,
                                 icon = {
                                     Glyph(
                                         Glyphs.chevron,
@@ -1002,6 +1042,7 @@ private fun GoogleRouteMap(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = context as? LifecycleOwner
     var map by remember { mutableStateOf<GoogleMap?>(null) }
     var followed by remember(stops) { mutableStateOf(true) }
     val icons = remember { HashMap<Int, com.google.android.gms.maps.model.BitmapDescriptor>() }
@@ -1020,8 +1061,6 @@ private fun GoogleRouteMap(
         val options = GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(initialPos, 16f))
         MapView(context, options).apply {
             onCreate(Bundle())
-            onStart()
-            onResume()
             getMapAsync { google ->
                 google.uiSettings.apply {
                     isZoomControlsEnabled = false
@@ -1037,12 +1076,40 @@ private fun GoogleRouteMap(
             }
         }
     }
-    DisposableEffect(mapView) {
-        onDispose {
+    DisposableEffect(lifecycleOwner, mapView) {
+        var destroyed = false
+        fun teardown() {
+            if (destroyed) return
+            destroyed = true
             icons.clear()
-            mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
+            runCatching { mapView.onPause() }
+            runCatching { mapView.onStop() }
+            runCatching { mapView.onDestroy() }
+        }
+        val owner = lifecycleOwner
+        if (owner == null) {
+            runCatching { mapView.onStart() }
+            runCatching { mapView.onResume() }
+            onDispose { teardown() }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> if (!destroyed) runCatching { mapView.onStart() }
+                    Lifecycle.Event.ON_RESUME -> if (!destroyed) runCatching { mapView.onResume() }
+                    Lifecycle.Event.ON_PAUSE -> if (!destroyed) runCatching { mapView.onPause() }
+                    Lifecycle.Event.ON_STOP -> if (!destroyed) runCatching { mapView.onStop() }
+                    Lifecycle.Event.ON_DESTROY -> teardown()
+                    else -> Unit
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            val state = owner.lifecycle.currentState
+            if (state.isAtLeast(Lifecycle.State.STARTED)) runCatching { mapView.onStart() }
+            if (state.isAtLeast(Lifecycle.State.RESUMED)) runCatching { mapView.onResume() }
+            onDispose {
+                owner.lifecycle.removeObserver(observer)
+                teardown()
+            }
         }
     }
     AndroidView(factory = { mapView }, modifier = modifier)

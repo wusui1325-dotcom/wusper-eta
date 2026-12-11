@@ -487,9 +487,6 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
 @Composable
 private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = rememberPressScale(pressed, 0.98f)
-    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "servBg")
     val rowContent: @Composable () -> Unit = {
         val pillBg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brandSolid else Ink.black
         val pillFg = if (Ink.isLiquidGlass) Color.White else Ink.paper
@@ -536,6 +533,9 @@ private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick:
             interactive = true,
         ) { rowContent() }
     } else {
+        val pressed by source.collectIsPressedAsState()
+        val scale = rememberPressScale(pressed, 0.98f)
+        val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "servBg")
         Box(
             Modifier
                 .fillMaxWidth()

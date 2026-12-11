@@ -37,6 +37,7 @@ import com.onemorethink.liquidglass.engine.LocalGlassReducedMotion
 import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.easeSmooth
 import com.onemorethink.liquidglass.engine.hexToRgb
+import com.onemorethink.liquidglass.engine.recordContentSafe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -439,14 +440,17 @@ fun GlassSweepHost(
     controller.density = density
     controller.reducedMotion = reducedMotion
 
-    val gatherShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassGatherShader.acquire() }.getOrNull() else null
-    }
-    val waveShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassWaveShader.acquireWave() else null
-    }
-    val bandShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassWaveShader.acquireBand() else null
+    // Lazy shader cache: NEVER compile Gather/Wave/Band AGSL (~800 lines of SkSL) on Frame 0!
+    // Shaders are compiled on demand ONLY if a sweep or gather animation is actually triggered.
+    val lazyShaders = remember {
+        object {
+            var gather: android.graphics.RuntimeShader? = null
+            var gatherTried = false
+            var wave: android.graphics.RuntimeShader? = null
+            var waveTried = false
+            var band: android.graphics.RuntimeShader? = null
+            var bandTried = false
+        }
     }
 
     CompositionLocalProvider(LocalGlassSweep provides controller) {
@@ -474,46 +478,64 @@ fun GlassSweepHost(
                         val oldSh = controller.oldBitmapShader
                         val front = controller.waveFront
                         renderEffect = when {
-                            controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Wave && front != null && waveShader != null -> {
-                                val flipX = controller.sweepFrom == SweepFrom.Right
-                                val flipY = controller.sweepFrom == SweepFrom.Top
-                                GlassWaveShader.bindWaveUniforms(
-                                    shader = waveShader,
-                                    oldBitmapShader = oldSh,
-                                    viewWPt = front.width,
-                                    viewHPt = front.height,
-                                    pxW = w,
-                                    pxH = h,
-                                    flipX = flipX,
-                                    flipY = flipY,
-                                    front = front,
-                                    style = controller.waveStyle,
-                                    lumps = controller.waveLumps,
-                                )
-                                RenderEffect.createRuntimeShaderEffect(waveShader, "uNew").asComposeRenderEffect()
+                            controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Wave && front != null -> {
+                                if (!lazyShaders.waveTried) {
+                                    lazyShaders.waveTried = true
+                                    lazyShaders.wave = runCatching { GlassWaveShader.acquireWave() }.getOrNull()
+                                }
+                                lazyShaders.wave?.let { waveShader ->
+                                    val flipX = controller.sweepFrom == SweepFrom.Right
+                                    val flipY = controller.sweepFrom == SweepFrom.Top
+                                    GlassWaveShader.bindWaveUniforms(
+                                        shader = waveShader,
+                                        oldBitmapShader = oldSh,
+                                        viewWPt = front.width,
+                                        viewHPt = front.height,
+                                        pxW = w,
+                                        pxH = h,
+                                        flipX = flipX,
+                                        flipY = flipY,
+                                        front = front,
+                                        style = controller.waveStyle,
+                                        lumps = controller.waveLumps,
+                                    )
+                                    RenderEffect.createRuntimeShaderEffect(waveShader, "uNew").asComposeRenderEffect()
+                                }
                             }
-                            controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Band && bandShader != null -> {
-                                GlassWaveShader.bindBandUniforms(
-                                    shader = bandShader,
-                                    oldBitmapShader = oldSh,
-                                    pxW = w,
-                                    pxH = h,
-                                    originXPx = controller.sweepOriginPx.x,
-                                    originYPx = controller.sweepOriginPx.y,
-                                    progress = controller.sweepProgress,
-                                    fade = controller.sweepFade,
-                                    timeSec = controller.sweepTimeSec,
-                                    hueSeed = controller.sweepHueSeed,
-                                    leanRelease = controller.sweepLeanRelease,
-                                    from = controller.sweepFrom,
-                                    tune = controller.sweepTune,
-                                    palette = controller.sweepTune.cosinePalette,
-                                )
-                                RenderEffect.createRuntimeShaderEffect(bandShader, "uNew").asComposeRenderEffect()
+                            controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Band -> {
+                                if (!lazyShaders.bandTried) {
+                                    lazyShaders.bandTried = true
+                                    lazyShaders.band = runCatching { GlassWaveShader.acquireBand() }.getOrNull()
+                                }
+                                lazyShaders.band?.let { bandShader ->
+                                    GlassWaveShader.bindBandUniforms(
+                                        shader = bandShader,
+                                        oldBitmapShader = oldSh,
+                                        pxW = w,
+                                        pxH = h,
+                                        originXPx = controller.sweepOriginPx.x,
+                                        originYPx = controller.sweepOriginPx.y,
+                                        progress = controller.sweepProgress,
+                                        fade = controller.sweepFade,
+                                        timeSec = controller.sweepTimeSec,
+                                        hueSeed = controller.sweepHueSeed,
+                                        leanRelease = controller.sweepLeanRelease,
+                                        from = controller.sweepFrom,
+                                        tune = controller.sweepTune,
+                                        palette = controller.sweepTune.cosinePalette,
+                                    )
+                                    RenderEffect.createRuntimeShaderEffect(bandShader, "uNew").asComposeRenderEffect()
+                                }
                             }
-                            gf.active && gatherShader != null -> {
-                                GlassGatherShader.bindUniforms(gatherShader, w, h, density, gf)
-                                RenderEffect.createRuntimeShaderEffect(gatherShader, "uPage").asComposeRenderEffect()
+                            gf.active -> {
+                                if (!lazyShaders.gatherTried) {
+                                    lazyShaders.gatherTried = true
+                                    lazyShaders.gather = runCatching { GlassGatherShader.acquire() }.getOrNull()
+                                }
+                                lazyShaders.gather?.let { gatherShader ->
+                                    GlassGatherShader.bindUniforms(gatherShader, w, h, density, gf)
+                                    RenderEffect.createRuntimeShaderEffect(gatherShader, "uPage").asComposeRenderEffect()
+                                }
                             }
                             else -> null
                         }
@@ -521,15 +543,11 @@ fun GlassSweepHost(
                     .drawWithContent {
                         if (controller.captureRequested && size.width >= 1f && size.height >= 1f && !rootLayer.isReleased) {
                             rootLayer.renderEffect = null
-                            rootLayer.record(
-                                density = safeDensity,
-                                layoutDirection = layoutDirection,
-                                size = IntSize(size.width.toInt().coerceIn(1, 4096), size.height.toInt().coerceIn(1, 4096)),
-                            ) {
-                                this@drawWithContent.drawContext.density = safeDensity
+                            if (recordContentSafe(rootLayer, size.width.toInt(), size.height.toInt())) {
+                                drawLayer(rootLayer)
+                            } else {
                                 this@drawWithContent.drawContent()
                             }
-                            drawLayer(rootLayer)
                         } else {
                             this@drawWithContent.drawContent()
                         }

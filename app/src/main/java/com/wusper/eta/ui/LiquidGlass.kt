@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -102,14 +103,11 @@ import com.onemorethink.liquidglass.controls.GlassCheckboxShape
 import com.onemorethink.liquidglass.controls.GlassCheckboxSize
 import com.onemorethink.liquidglass.controls.GlassSwitch
 import com.onemorethink.liquidglass.controls.GlassSwitchSize
-import com.onemorethink.liquidglass.effects.GlassGatherShader
 import com.onemorethink.liquidglass.effects.GlassSweepHost
-import com.onemorethink.liquidglass.effects.GlassWaveShader
 import com.onemorethink.liquidglass.engine.GlassBackdropHost
 import com.onemorethink.liquidglass.engine.GlassBackdropState
 import com.onemorethink.liquidglass.engine.GlassBendMode
 import com.onemorethink.liquidglass.engine.GlassDarkOptics
-import com.onemorethink.liquidglass.engine.GlassEngineShader
 import com.onemorethink.liquidglass.engine.GlassLayerBox
 import com.onemorethink.liquidglass.engine.GlassLensContainer
 import com.onemorethink.liquidglass.engine.GlassLensSlot
@@ -124,6 +122,7 @@ import com.onemorethink.liquidglass.engine.LocalGlassIsDark
 import com.onemorethink.liquidglass.engine.LocalGlassReducedMotion
 import com.onemorethink.liquidglass.engine.LocalGlassSurfaceColor
 import com.onemorethink.liquidglass.engine.LocalGlassTempo
+import com.onemorethink.liquidglass.engine.recordLayerSafe
 import com.onemorethink.liquidglass.engine.rememberGlassLensState
 import com.onemorethink.liquidglass.engine.rememberSystemReducedMotion
 import com.onemorethink.liquidglass.popup.GlassPopupOverlayController
@@ -136,6 +135,7 @@ import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.Tab
 import com.wusper.eta.data.UiPrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -150,6 +150,7 @@ import kotlin.math.roundToInt
  * `com.onemorethink.liquidglass` (`liquidglass.onemorethink.dev`) v3.5.0 optical tokens
  * and automatically matched to the active wallpaper's perceptual brightness.
  */
+@Immutable
 data class LiquidGlassPalette(
     val isDark: Boolean,
     val stage: Color,
@@ -392,6 +393,28 @@ object LiquidBgCache {
         thumbMem.keys.filter { it.startsWith("custom:") }.forEach { thumbMem.remove(it) }
     }
 
+    /** Unified resolution cap shared by Boot pre-decoding and Compose host lookup so keys always match. */
+    fun resolveMaxDim(context: Context, isGlass: Boolean): Int {
+        val metrics = context.resources.displayMetrics
+        val screenMax = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
+        return if (isGlass) minOf(1440, screenMax) else minOf(1200, screenMax)
+    }
+
+    fun cacheKeyFor(
+        context: Context,
+        mode: LiquidBgMode,
+        builtInRes: Int?,
+        customVer: Long,
+        isGlass: Boolean,
+    ): String? {
+        val maxDim = resolveMaxDim(context, isGlass)
+        return when (mode) {
+            LiquidBgMode.None -> null
+            LiquidBgMode.Custom -> "custom:$customVer:$maxDim:$isGlass"
+            else -> builtInRes?.let { "res:$it:$maxDim:$isGlass" }
+        }
+    }
+
     /**
      * Synchronously predicts wallpaper brightness on Frame 0 before async IO finishes so text/status bar
      * colors never flash between light and dark on app boot.
@@ -407,33 +430,74 @@ object LiquidBgCache {
         }
     }
 
-    suspend fun loadDrawable(context: Context, resId: Int, maxDim: Int = 1600, needFrosted: Boolean = true): LoadedLiquidBg? {
+    /**
+     * Synchronous off-main-thread pre-decoder invoked by [Boot] so Frame 0 hits [peekBg] immediately
+     * with zero studio-grid flash and zero redundant GraphicsLayer re-recording.
+     */
+    fun preloadSync(
+        context: Context,
+        isGlass: Boolean,
+        mode: LiquidBgMode,
+        customVer: Long = 0L,
+    ): LoadedLiquidBg? {
+        if (mode == LiquidBgMode.None) return null
+        val maxDim = resolveMaxDim(context, isGlass)
+        return when (mode) {
+            LiquidBgMode.None -> null
+            LiquidBgMode.Custom -> {
+                decodeCustomSync(context, customVer, maxDim = maxDim, needFrosted = isGlass)
+                    ?: decodeDrawableSync(
+                        context,
+                        if (Ink.sessionRandomBgIndex == 0) R.drawable.bg_liquid_glass_crystal else R.drawable.bg_liquid_glass_obsidian,
+                        maxDim = maxDim,
+                        needFrosted = isGlass,
+                    )
+            }
+            else -> resolveBuiltInBgRes(mode)?.let { resId ->
+                decodeDrawableSync(context, resId, maxDim = maxDim, needFrosted = isGlass)
+            }
+        }
+    }
+
+    private fun decodeDrawableSync(context: Context, resId: Int, maxDim: Int, needFrosted: Boolean): LoadedLiquidBg? {
+        val key = "res:$resId:$maxDim:$needFrosted"
+        bgMem[key]?.let { return it }
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+                inScaled = false
+            }
+            BitmapFactory.decodeResource(context.resources, resId, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            var sample = 1
+            if (rawW > 0 && rawH > 0) {
+                while (rawW / sample > maxDim || rawH / sample > maxDim) {
+                    sample *= 2
+                }
+            }
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
+            buildLoadedBg(bmp, needFrosted = needFrosted)
+        }.getOrNull()?.also { bgMem[key] = it }
+    }
+
+    private fun decodeCustomSync(context: Context, version: Long, maxDim: Int, needFrosted: Boolean): LoadedLiquidBg? {
+        val key = "custom:$version:$maxDim:$needFrosted"
+        bgMem[key]?.let { return it }
+        val bmp = decodeCustomBitmap(context, maxDim) ?: return null
+        return runCatching { buildLoadedBg(bmp, needFrosted = needFrosted) }.getOrNull()?.also { bgMem[key] = it }
+    }
+
+    suspend fun loadDrawable(context: Context, resId: Int, maxDim: Int = 1440, needFrosted: Boolean = true): LoadedLiquidBg? {
         val key = "res:$resId:$maxDim:$needFrosted"
         bgMem[key]?.let { return it }
         return withContext(Dispatchers.IO) {
-            bgMem[key]?.let { return@withContext it }
-            runCatching {
-                val bounds = BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                    inScaled = false
-                }
-                BitmapFactory.decodeResource(context.resources, resId, bounds)
-                val rawW = bounds.outWidth
-                val rawH = bounds.outHeight
-                var sample = 1
-                if (rawW > 0 && rawH > 0) {
-                    while (rawW / sample > maxDim || rawH / sample > maxDim) {
-                        sample *= 2
-                    }
-                }
-                val opts = BitmapFactory.Options().apply {
-                    inScaled = false
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
-                buildLoadedBg(bmp, needFrosted = needFrosted)
-            }.getOrNull()?.also { bgMem[key] = it }
+            decodeDrawableSync(context, resId, maxDim, needFrosted)
         }
     }
 
@@ -452,13 +516,11 @@ object LiquidBgCache {
         }
     }
 
-    suspend fun loadCustom(context: Context, version: Long, maxDim: Int = 2560, needFrosted: Boolean = true): LoadedLiquidBg? {
+    suspend fun loadCustom(context: Context, version: Long, maxDim: Int = 1440, needFrosted: Boolean = true): LoadedLiquidBg? {
         val key = "custom:$version:$maxDim:$needFrosted"
         bgMem[key]?.let { return it }
         return withContext(Dispatchers.IO) {
-            bgMem[key]?.let { return@withContext it }
-            val bmp = decodeCustomBitmap(context, maxDim) ?: return@withContext null
-            runCatching { buildLoadedBg(bmp, needFrosted = needFrosted) }.getOrNull()?.also { bgMem[key] = it }
+            decodeCustomSync(context, version, maxDim, needFrosted)
         }
     }
 
@@ -660,18 +722,7 @@ fun LiquidGlassThemeHost(
         if (!wantsWallpaper) {
             null
         } else {
-            // Best-effort peek; exact key includes maxDim and may miss until async load fills the cache.
-            when (bgMode) {
-                LiquidBgMode.None -> null
-                LiquidBgMode.Custom -> LiquidBgCache.peekBg("custom:$customVer:2560")
-                    ?: LiquidBgCache.peekBg("custom:$customVer:1600")
-                    ?: LiquidBgCache.peekBg("custom:$customVer:1280")
-                else -> builtInRes?.let { resId ->
-                    LiquidBgCache.peekBg("res:$resId:1600:true")
-                        ?: LiquidBgCache.peekBg("res:$resId:1280:false")
-                        ?: LiquidBgCache.peekBg("res:$resId:1600:false")
-                }
-            }
+            LiquidBgCache.cacheKeyFor(context, bgMode, builtInRes, customVer, isGlass)?.let { LiquidBgCache.peekBg(it) }
         }
     }
     var loadedBg by remember(wantsWallpaper, bgMode, builtInRes, customVer, isGlass) { mutableStateOf(initialCached) }
@@ -679,26 +730,23 @@ fun LiquidGlassThemeHost(
 
     LaunchedEffect(isGlass) {
         if (!isGlass) return@LaunchedEffect
-        // Spread AGSL compile across frames so the second frame after first paint doesn't hitch.
-        withFrameNanos { }
-        GlassEngineShader.prewarm()
-        withFrameNanos { }
+        // GlassEngineShader is precompiled off-main-thread by Boot; Wave/Gather shaders load lazily
+        // only when a sweep triggers. Warm ControlGlassShader once the initial frame settles.
+        delay(650L)
         ControlGlassShader.prewarm()
-        withFrameNanos { }
-        GlassWaveShader.prewarm()
-        withFrameNanos { }
-        GlassGatherShader.prewarm()
     }
 
     LaunchedEffect(wantsWallpaper, bgMode, builtInRes, customVer, isGlass) {
-        if (!wantsWallpaper) {
-            loadedBg = null
+        if (!wantsWallpaper || bgMode == LiquidBgMode.None) {
+            if (loadedBg != null) {
+                loadedBg = null
+                bgEpoch++
+            }
             return@LaunchedEffect
         }
-        val metrics = context.resources.displayMetrics
-        val screenMax = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
-        // Cap decode size near screen resolution; glass keeps frost, Standard skips frost work.
-        val maxDim = if (isGlass) minOf(1600, screenMax) else minOf(1280, screenMax)
+        // Boot pre-decoded this exact key: Frame 0 already painted the wallpaper with zero flash.
+        if (loadedBg != null) return@LaunchedEffect
+        val maxDim = LiquidBgCache.resolveMaxDim(context, isGlass)
         val needFrosted = isGlass
         val bmp = when (bgMode) {
             LiquidBgMode.None -> null
@@ -858,7 +906,6 @@ private fun FrostedBackdropRecorder(
     frostedState: GlassBackdropState,
 ) {
     val palette = LocalLiquidGlassPalette.current
-    val safeDensity = LocalDensity.current
     val recordCache = remember(frostedState.layer) {
         object {
             var w = -1
@@ -869,6 +916,7 @@ private fun FrostedBackdropRecorder(
     }
 
     SideEffect {
+        if (!frostedState.isFrosted) frostedState.isFrosted = true
         if (frostedState.surfaceColor != palette.stage) frostedState.surfaceColor = palette.stage
         if (frostedState.isDark != palette.isDark) frostedState.isDark = palette.isDark
     }
@@ -908,11 +956,7 @@ private fun FrostedBackdropRecorder(
                     recordCache.key == backdropKey
                 if (canReuse) return@drawBehind
 
-                layer.record(
-                    density = safeDensity,
-                    layoutDirection = layoutDirection,
-                    size = IntSize(wPx, hPx),
-                ) {
+                val recorded = recordLayerSafe(layer, wPx, hPx) {
                     if (frostedBitmap != null) {
                         val bw = frostedBitmap.width.toFloat().coerceAtLeast(1f)
                         val bh = frostedBitmap.height.toFloat().coerceAtLeast(1f)
@@ -945,6 +989,7 @@ private fun FrostedBackdropRecorder(
                         drawStudioBackdrop(palette, drawGrid = false)
                     }
                 }
+                if (!recorded) return@drawBehind
                 frostedState.hasContent = true
                 frostedState.contentVersion++
                 recordCache.hasRecorded = true
@@ -1009,10 +1054,12 @@ fun LiquidGlassRootScene(
     val bgState = LocalLiquidBgHostState.current
     val bgMode = Ink.liquidBgMode
     val isCustomMode = bgMode == LiquidBgMode.Custom
-    val backdropKey = Triple(palette.isDark, bgMode, bgState.epoch)
+    val backdropKey = Pair(Triple(palette.isDark, bgMode, bgState.epoch), System.identityHashCode(bgState.loaded))
     val toastController = rememberGlassToastController()
     val frostedLayer = rememberGraphicsLayer()
-    val frostedState = remember(frostedLayer) { GlassBackdropState(frostedLayer) }
+    val frostedState = remember(frostedLayer) {
+        GlassBackdropState(frostedLayer).apply { isFrosted = true }
+    }
 
     GlassSweepHost(modifier = modifier.fillMaxSize()) {
         GlassPopupOverlayHost(
@@ -1094,8 +1141,8 @@ fun LiquidGlassCard(
     tintedColor: Color = LiquidGlassTokens.accentSolid,
     blur: Float = 0f,
     elevation: Dp = 10.dp,
-    /** Match GlassButton Press physics (q彈 swell + rubber-band drag-follow). */
-    interactive: Boolean = true,
+    /** Enable spring touch-swell physics on directly clickable cards (keep false on static containers). */
+    interactive: Boolean = false,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -1126,7 +1173,7 @@ fun LiquidGlassCard(
             mirrorEnabled = false,
             elevation = elevation,
             swell = interactive && !Ink.reduceMotion,
-            pull = interactive && !Ink.reduceMotion,
+            pull = false,
             optics = resolvedOptics,
             contentAlignment = contentAlignment,
             content = content,
@@ -1364,6 +1411,8 @@ fun LiquidGlassDock(
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 size = GlassTabsSize.Dock,
                 highlightColor = if (palette.isDark) Color(0xFF333B4B) else Color.White,
+                selectedTextColor = if (palette.isDark) Color.White else Color(0xFF0A0D14),
+                unselectedTextColor = if (palette.isDark) Color(0xFFD5DCE8) else Color(0xFF2F3744),
                 equalWidth = true,
             )
         }

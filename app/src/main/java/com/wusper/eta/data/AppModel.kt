@@ -130,7 +130,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }
     }
     private var etaJob: Job? = null
+    private var mtrJob: Job? = null
+    private var favJob: Job? = null
     private var persistJob: Job? = null
+    private var persistDirty = false
     private var searchJob: Job? = null
     private var placeJob: Job? = null
     private var planJob: Job? = null
@@ -226,13 +229,17 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             }
             // Board layout is ready (Loading ETAs). Do not hold splash for network.
             splashReady = true
-            // Prefs in parallel with first ETA refresh when applyLocalBoot did not already set them.
+            val bootNow = SystemClock.elapsedRealtime()
+            // Reuse Boot's background read when applyLocalBoot did not already populate saved/recent routes.
             val prefsJob = launch {
                 if (savedRoutes.isEmpty() && routeFav.isEmpty() && recentRoutes.isEmpty()) {
                     val prefsTriple = withContext(Dispatchers.IO) {
-                        val saved = UiPrefs.savedRoutes(ctx)
-                        val favIds = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
-                        Triple(favIds, saved, UiPrefs.recentRoutes(ctx))
+                        com.wusper.eta.Boot.awaitLocal()
+                        val saved = com.wusper.eta.Boot.savedRoutes ?: UiPrefs.savedRoutes(ctx)
+                        val favIds = com.wusper.eta.Boot.routeFav
+                            ?: if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
+                        val recents = com.wusper.eta.Boot.recentRoutes ?: UiPrefs.recentRoutes(ctx)
+                        Triple(favIds, saved, recents)
                     }
                     routeFav = prefsTriple.first
                     savedRoutes = prefsTriple.second
@@ -247,12 +254,31 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 }
                 withContext(Dispatchers.Main) { pinSupported = supported }
             }
-            // Prioritize the visible tab; load indexes when that surface needs them.
+            // Prioritize the visible tab and stamp last*SyncAt so Activity.onStart -> onForeground()
+            // never cancels and duplicates the cold-start ETA wave.
             when (tab) {
                 Tab.Bus -> {
+                    lastBusSyncAt = bootNow
                     pullLocation()
                     launch { refreshVisibleEtas() }
-                    launch { enrichCoords() }
+                    launch {
+                        delay(250)
+                        enrichCoords()
+                    }
+                    launch {
+                        delay(450)
+                        ensureMtrIndex()
+                        lastMtrSyncAt = SystemClock.elapsedRealtime()
+                        refreshMtr()
+                    }
+                    launch {
+                        delay(450)
+                        ensureLightIndex()
+                        refreshLrt()
+                    }
+                }
+                Tab.Mtr -> {
+                    lastMtrSyncAt = bootNow
                     launch {
                         ensureMtrIndex()
                         refreshMtr()
@@ -261,15 +287,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                         ensureLightIndex()
                         refreshLrt()
                     }
-                }
-                Tab.Mtr -> {
-                    ensureMtrIndex()
-                    ensureLightIndex()
-                    launch { refreshMtr() }
-                    launch { refreshLrt() }
                     pullLocation()
                 }
                 Tab.Saved -> {
+                    lastFavSyncAt = bootNow
                     launch {
                         prefsJob.join()
                         refreshFavEtas()
@@ -293,13 +314,16 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             }
             if (tab != Tab.Search && tab != Tab.Nav) {
                 launch(Dispatchers.IO) {
+                    delay(550)
                     val mem = RouteMemory.read(ctx)
                     withContext(Dispatchers.Main) { remembered = mem }
                 }
             }
             if (tab != Tab.Saved) {
                 launch {
-                    delay(400)
+                    delay(750)
+                    prefsJob.join()
+                    lastFavSyncAt = SystemClock.elapsedRealtime()
                     refreshFavEtas()
                 }
             }
@@ -308,10 +332,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 delay(3_000)
                 com.wusper.eta.widget.EtaWidgets.refreshAll(ctx)
             }
-            // Cold start: onStart already set foreground before start(); refresh once here (not again from Activity post).
+            // Cold start: onStart already set foreground before start(); start periodic loop only.
             if (foreground) {
-                // The visible tab was already refreshed above. Calling refreshActiveSurface here
-                // fetched the same arrivals again, because those refreshes do not set last*SyncAt.
                 startAutoRefreshLoop()
             }
         }
@@ -393,10 +415,12 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }
     }
 
-    private fun markUpdated() {
+    private fun markUpdated(force: Boolean = false) {
         val now = System.currentTimeMillis()
         savedAt = now
-        lastUpdatedAt = now
+        if (force || lastUpdatedAt == 0L || now - lastUpdatedAt >= 800L) {
+            lastUpdatedAt = now
+        }
     }
 
     fun select(next: Tab) {
@@ -785,7 +809,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailRefreshJob?.cancel()
         detailRefreshJob = scope.launch {
             try {
-                val gate = Semaphore(6)
+                if (focus is RouteFocus.Mtr && index == null) ensureMtrIndex()
+                val gate = Semaphore(8)
                 coroutineScope {
                     stopsSnapshot.forEach { stop ->
                         launch(Dispatchers.IO) {
@@ -817,7 +842,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                         }
                     }
                 }
-                if (token == detailToken) markUpdated()
+                if (token == detailToken) markUpdated(force = true)
             } finally {
                 if (manual) refreshing = false
             }
@@ -1118,41 +1143,48 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
 
     private fun refreshFavEtas(manual: Boolean = false) {
         val rows = savedRoutes
-        val idx = index
         if (rows.isEmpty()) {
             if (manual) refreshing = false
             return
         }
-        scope.launch {
+        favJob?.cancel()
+        favJob = scope.launch {
             try {
+                if (rows.any { it.line.isNotBlank() } && index == null) {
+                    ensureMtrIndex()
+                }
+                val idx = index
+                val gate = Semaphore(8)
                 coroutineScope {
                     rows.forEach { row ->
                         launch(Dispatchers.IO) {
-                            val slots = try {
-                                if (row.line.isNotBlank() && row.stopId.isNotBlank() && idx != null) {
-                                    val pair = api.mtr(row.line, row.stopId, idx::name)
-                                    val trains = if (row.side == "down") pair.second else pair.first
-                                    trains.map { EtaSlot(it.minutes, it.scheduled) }
-                                } else if (row.co == "LRT" && row.route.isNotBlank() && row.stopId.isNotBlank()) {
-                                    lrtEta(row.stopId, row.route, row.dest)
-                                } else if (row.route.isNotBlank() && row.stopId.isNotBlank()) {
-                                    api.live(row.asRoute())
-                                } else {
+                            gate.withPermit {
+                                val slots = try {
+                                    if (row.line.isNotBlank() && row.stopId.isNotBlank() && idx != null) {
+                                        val pair = api.mtr(row.line, row.stopId, idx::name)
+                                        val trains = if (row.side == "down") pair.second else pair.first
+                                        trains.map { EtaSlot(it.minutes, it.scheduled) }
+                                    } else if (row.co == "LRT" && row.route.isNotBlank() && row.stopId.isNotBlank()) {
+                                        lrtEta(row.stopId, row.route, row.dest)
+                                    } else if (row.route.isNotBlank() && row.stopId.isNotBlank()) {
+                                        api.live(row.asRoute())
+                                    } else {
+                                        null
+                                    }
+                                } catch (_: Exception) {
                                     null
                                 }
-                            } catch (_: Exception) {
-                                null
-                            }
-                            if (slots != null) {
-                                withContext(Dispatchers.Main) {
-                                    favPlain[row.id] = slots
-                                    favEta[row.id] = slots
-                                    val none = slots.none { it.minutes != null }
-                                    if ((favNone[row.id] == true) != none) {
-                                        favNone[row.id] = none
-                                        favOrder++
+                                if (slots != null) {
+                                    withContext(Dispatchers.Main) {
+                                        favPlain[row.id] = slots
+                                        favEta[row.id] = slots
+                                        val none = slots.none { it.minutes != null }
+                                        if ((favNone[row.id] == true) != none) {
+                                            favNone[row.id] = none
+                                            favOrder++
+                                        }
+                                        markUpdated()
                                     }
-                                    markUpdated()
                                 }
                             }
                         }
@@ -1180,8 +1212,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         } catch (_: Exception) {
             null
         }
-        if (token != detailToken) return
-        detailPathPoints = geo?.points.orEmpty()
+        withContext(Dispatchers.Main) {
+            if (token != detailToken) return@withContext
+            detailPathPoints = geo?.points.orEmpty()
+        }
     }
 
     private suspend fun loadBusDetail(route: Route, token: Int) {
@@ -1201,43 +1235,43 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailFares.clear()
         detailFares.putAll(resolveStopFares(ordered, emptyMap()))
         detailReady = true
-        scope.launch(Dispatchers.IO) {
-            loadDetailGeometry(token, route.co, route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
-        }
-        scope.launch(Dispatchers.IO) {
-            val bySeq = try {
-                api.fares(route)
-            } catch (_: Exception) {
-                emptyMap()
-            }
-            if (token != detailToken || bySeq.isEmpty()) return@launch
-            val resolved = resolveStopFares(ordered, bySeq)
-            withContext(Dispatchers.Main) {
-                if (token != detailToken) return@withContext
-                detailFares.clear()
-                detailFares.putAll(resolved)
-            }
-        }
-        val gate = Semaphore(6)
+        val gate = Semaphore(8)
         coroutineScope {
-        detailStops.forEach { stop ->
             launch(Dispatchers.IO) {
-                gate.withPermit {
-                    if (token != detailToken) return@withPermit
-                    val slots = try {
-                        api.live(route.copy(stopId = stop.id))
-                    } catch (_: Exception) {
-                        null
-                    }
-                    withContext(Dispatchers.Main) { publishDetailEta(token, stop.id, slots) }
+                loadDetailGeometry(token, route.co, route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
+            }
+            launch(Dispatchers.IO) {
+                val bySeq = try {
+                    api.fares(route)
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                if (token != detailToken || bySeq.isEmpty()) return@launch
+                val resolved = resolveStopFares(ordered, bySeq)
+                withContext(Dispatchers.Main) {
+                    if (token != detailToken) return@withContext
+                    detailFares.clear()
+                    detailFares.putAll(resolved)
                 }
             }
-        }
+            detailStops.forEach { stop ->
+                launch(Dispatchers.IO) {
+                    gate.withPermit {
+                        if (token != detailToken) return@withPermit
+                        val slots = try {
+                            api.live(route.copy(stopId = stop.id))
+                        } catch (_: Exception) {
+                            null
+                        }
+                        withContext(Dispatchers.Main) { publishDetailEta(token, stop.id, slots) }
+                    }
+                }
+            }
         }
     }
 
     private suspend fun loadMtrDetail(focus: RouteFocus.Mtr, token: Int) {
-        while (index == null && token == detailToken) delay(40)
+        ensureMtrIndex()
         val idx = index ?: return
         if (token != detailToken) return
         val stations = idx.onLine(focus.code)
@@ -1247,32 +1281,32 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailPathPoints = emptyList()
         detailFares.clear()
         detailReady = true
-        scope.launch(Dispatchers.IO) {
-            loadDetailGeometry(token, "MTR", focus.code, focus.side, "1", "", focus.side, detailStops)
-        }
-        val gate = Semaphore(6)
+        val gate = Semaphore(8)
         coroutineScope {
-        detailStops.forEach { stop ->
             launch(Dispatchers.IO) {
-                gate.withPermit {
-                    if (token != detailToken) return@withPermit
-                    val pair = try {
-                        api.mtr(focus.code, stop.id, idx::name)
-                    } catch (_: Exception) {
-                        null
+                loadDetailGeometry(token, "MTR", focus.code, focus.side, "1", "", focus.side, detailStops)
+            }
+            detailStops.forEach { stop ->
+                launch(Dispatchers.IO) {
+                    gate.withPermit {
+                        if (token != detailToken) return@withPermit
+                        val pair = try {
+                            api.mtr(focus.code, stop.id, idx::name)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val trains = if (pair == null) {
+                            null
+                        } else if (focus.side == "down") {
+                            pair.second
+                        } else {
+                            pair.first
+                        }
+                        val slots = trains?.map { EtaSlot(it.minutes, it.scheduled) }
+                        withContext(Dispatchers.Main) { publishDetailEta(token, stop.id, slots) }
                     }
-                    val trains = if (pair == null) {
-                        null
-                    } else if (focus.side == "down") {
-                        pair.second
-                    } else {
-                        pair.first
-                    }
-                    val slots = trains?.map { EtaSlot(it.minutes, it.scheduled) }
-                    withContext(Dispatchers.Main) { publishDetailEta(token, stop.id, slots) }
                 }
             }
-        }
         }
     }
 
@@ -1661,10 +1695,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
 
     private suspend fun priced(plan: TripPlan): TripPlan {
         val ctx = app ?: return plan
-        var spins = 0
-        while ((index == null || light == null) && spins < 40) {
-            delay(25)
-            spins++
+        coroutineScope {
+            if (index == null) launch { ensureMtrIndex() }
+            if (light == null) launch { ensureLightIndex() }
         }
         val book = atlas ?: withContext(Dispatchers.IO) { RailAtlas.load(ctx) }.also { loaded ->
             if (atlas == null) atlas = loaded
@@ -1689,11 +1722,14 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         autoRefreshJob?.cancel()
         nearbyJob?.cancel()
         etaJob?.cancel()
+        mtrJob?.cancel()
+        favJob?.cancel()
         detailJob?.cancel()
         detailRefreshJob?.cancel()
         searchJob?.cancel()
         placeJob?.cancel()
         planJob?.cancel()
+        persistJob?.cancel()
         stopLocationUpdates()
         writer.shutdownNow()
     }
@@ -1709,6 +1745,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     fun flush() {
+        persistDirty = false
         persistJob?.cancel()
         val ctx = app ?: return
         val snap = capture()
@@ -1865,6 +1902,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     private suspend fun loadLrtDetail(route: Route, token: Int) {
+        ensureLightIndex()
         val idx = light ?: return
         val along = idx.stopsOn(route.route, route.dir)
         val stops = if (along.isNotEmpty()) {
@@ -1878,11 +1916,11 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailFares.clear()
         detailReady = true
         detailPathPoints = emptyList()
-        scope.launch(Dispatchers.IO) {
-            loadDetailGeometry(token, "LRT", route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
-        }
-        val gate = Semaphore(6)
+        val gate = Semaphore(8)
         coroutineScope {
+            launch(Dispatchers.IO) {
+                loadDetailGeometry(token, "LRT", route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
+            }
             detailStops.forEach { stop ->
                 launch(Dispatchers.IO) {
                     gate.withPermit {
@@ -1946,10 +1984,12 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     private fun refreshVisibleEtas() {
-        val pairs = stops.flatMap { stop -> stop.routes.map { stop.key to it } }
+        // Prioritize nearest / expanded stops first so the visible viewport populates earliest.
+        val orderedStops = stops.sortedWith(compareBy<Stop>({ it.key != openKey }, { it.meters }))
+        val pairs = orderedStops.flatMap { stop -> stop.routes.map { stop.key to it } }
         etaJob?.cancel()
         etaJob = scope.launch {
-            val gate = Semaphore(6)
+            val gate = Semaphore(8)
             pairs.forEach { (stopKey, route) ->
                 launch(Dispatchers.IO) {
                     gate.withPermit {
@@ -2003,52 +2043,63 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         val idx = index ?: return
         if (mtr.isEmpty()) applyMtr(idx)
         val current = mtr
-        current.forEach { station ->
-            station.lines.forEach { line ->
-                scope.launch(Dispatchers.IO) {
-                    val pair = try {
-                        api.mtr(line.code, station.sta, idx::name)
-                    } catch (_: Exception) {
-                        null
-                    } ?: return@launch
-                    withContext(Dispatchers.Main) {
-                        val sideId = "${station.sta}|${line.code}"
-                        val board = TrainBoard(pair.first, pair.second)
-                        mtrPlain[sideId] = board
-                        mtrLive[sideId] = board
-                        if (sideId !in mtrSide && (pair.first.isNotEmpty() || pair.second.isNotEmpty())) {
-                            val preferred = preferredMtrSide(pair.first, pair.second)
-                            var side = usefulMtrSide(line.code, station.sta, preferred)
-                            val arriving = if (side == "down") pair.second else pair.first
-                            val dest = arriving.firstOrNull()?.dest.orEmpty()
-                            if (atDestinationTerminus(station.name, dest)) {
-                                val flipped = if (side == "down") "up" else "down"
-                                val other = if (flipped == "down") pair.second else pair.first
-                                val otherDest = other.firstOrNull()?.dest.orEmpty()
-                                if (otherDest.isBlank() || !atDestinationTerminus(station.name, otherDest)) side = flipped
+        if (current.isEmpty()) return
+        mtrJob?.cancel()
+        val job = scope.launch {
+            val gate = Semaphore(6)
+            coroutineScope {
+                current.forEach { station ->
+                    station.lines.forEach { line ->
+                        launch(Dispatchers.IO) {
+                            gate.withPermit {
+                                val pair = try {
+                                    api.mtr(line.code, station.sta, idx::name)
+                                } catch (_: Exception) {
+                                    null
+                                } ?: return@withPermit
+                                withContext(Dispatchers.Main) {
+                                    val sideId = "${station.sta}|${line.code}"
+                                    val board = TrainBoard(pair.first, pair.second)
+                                    mtrPlain[sideId] = board
+                                    mtrLive[sideId] = board
+                                    if (sideId !in mtrSide && (pair.first.isNotEmpty() || pair.second.isNotEmpty())) {
+                                        val preferred = preferredMtrSide(pair.first, pair.second)
+                                        var side = usefulMtrSide(line.code, station.sta, preferred)
+                                        val arriving = if (side == "down") pair.second else pair.first
+                                        val dest = arriving.firstOrNull()?.dest.orEmpty()
+                                        if (atDestinationTerminus(station.name, dest)) {
+                                            val flipped = if (side == "down") "up" else "down"
+                                            val other = if (flipped == "down") pair.second else pair.first
+                                            val otherDest = other.firstOrNull()?.dest.orEmpty()
+                                            if (otherDest.isBlank() || !atDestinationTerminus(station.name, otherDest)) side = flipped
+                                        }
+                                        mtrSide[sideId] = side
+                                        sidePlain[sideId] = side
+                                        mtrOrder++
+                                    }
+                                    val side = mtrSide[sideId] ?: sidePlain[sideId]
+                                    val shown = if (side == "down") pair.second else pair.first
+                                    val waiting = pair.first.isEmpty() && pair.second.isEmpty()
+                                    val none = !waiting && shown.none { it.minutes != null }
+                                    if ((mtrNone[sideId] == true) != none) {
+                                        mtrNone[sideId] = none
+                                        mtrOrder++
+                                    }
+                                    markUpdated()
+                                    if (!loggedEta) {
+                                        loggedEta = true
+                                        Log.i(TAG, "eta ${SystemClock.elapsedRealtime() - bootAt}ms")
+                                    }
+                                    persist()
+                                }
                             }
-                            mtrSide[sideId] = side
-                            sidePlain[sideId] = side
-                            mtrOrder++
                         }
-                        val side = mtrSide[sideId] ?: sidePlain[sideId]
-                        val shown = if (side == "down") pair.second else pair.first
-                        val waiting = pair.first.isEmpty() && pair.second.isEmpty()
-                        val none = !waiting && shown.none { it.minutes != null }
-                        if ((mtrNone[sideId] == true) != none) {
-                            mtrNone[sideId] = none
-                            mtrOrder++
-                        }
-                        markUpdated()
-                        if (!loggedEta) {
-                            loggedEta = true
-                            Log.i(TAG, "eta ${SystemClock.elapsedRealtime() - bootAt}ms")
-                        }
-                        persist()
                     }
                 }
             }
         }
+        mtrJob = job
+        job.join()
     }
 
     private fun applyMtr(idx: MtrIndex) {
@@ -2167,13 +2218,18 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
 
     private fun persist() {
         val ctx = app ?: return
-        persistJob?.cancel()
+        persistDirty = true
+        if (persistJob?.isActive == true) return
         persistJob = scope.launch {
-            delay(1200)
-            val snap = capture()
-            try {
-                writer.execute { SnapshotStore.write(ctx, snap) }
-            } catch (_: Exception) {
+            while (persistDirty) {
+                persistDirty = false
+                delay(1200)
+                if (persistDirty) continue
+                val snap = capture()
+                try {
+                    writer.execute { SnapshotStore.write(ctx, snap) }
+                } catch (_: Exception) {
+                }
             }
         }
     }

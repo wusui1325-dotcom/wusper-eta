@@ -49,6 +49,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -272,6 +273,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
     }
 
     LaunchedEffect(Unit) {
+        delay(4_000L)
         PlayUpdate.check(context)
     }
 
@@ -280,7 +282,8 @@ private fun RootInner(model: AppModel, dark: Boolean) {
     }
     LaunchedEffect(model.started, model.onboardingDone) {
         if (!model.started || !model.onboardingDone) return@LaunchedEffect
-        if (model.permitted(context)) model.locateGranted() else permission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        // AppModel.start() already pulled location when permitted; only launch system prompt if missing.
+        if (!model.permitted(context)) permission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
     }
     val stage = when {
         model.detail != null -> RootStage.Detail
@@ -405,8 +408,7 @@ private fun MainShell(model: AppModel) {
                     if (Ink.reduceMotion) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.985f))
-                            .togetherWith(fadeOut(tween(150)))
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                     }
                 },
                 label = "mainBodyGlass",
@@ -857,8 +859,10 @@ private fun CapsuleBar(
                         .width(pillWidth)
                         .height(pillHeight)
                         .pointerInput(step, lastIndex, pagerState) {
+                            var dragPos = 0f
                             detectHorizontalDragGestures(
                                 onDragStart = {
+                                    dragPos = shift.value
                                     dragging = true
                                     onDragActiveChange?.invoke(true)
                                 },
@@ -866,8 +870,9 @@ private fun CapsuleBar(
                                 onDragEnd = { settleToNearest() },
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
-                                    val next = (shift.value + dragAmount / step)
+                                    dragPos = (dragPos + dragAmount / step)
                                         .coerceIn(0f, lastIndex.toFloat())
+                                    val next = dragPos
                                     // Serialize scrollToPage so concurrent drag events cannot race the pager.
                                     scope.launch {
                                         dragScrollMutex.withLock {
@@ -902,6 +907,7 @@ private fun UpdateBanner() {
                 cornerRadius = 22.dp,
                 preset = GlassStyles.Sapphire,
                 elevation = 10.dp,
+                interactive = true,
             ) {
                 Row(
                     Modifier

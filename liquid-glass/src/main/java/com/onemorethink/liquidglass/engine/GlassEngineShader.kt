@@ -2,7 +2,9 @@ package com.onemorethink.liquidglass.engine
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.os.Looper
 import androidx.annotation.RequiresApi
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -809,12 +811,27 @@ half4 main(float2 fragCoord) {
 """
 
     private val pooledShader = ThreadLocal<RuntimeShader>()
+    private val precompiledForMain = AtomicReference<RuntimeShader?>(null)
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun create(): RuntimeShader = RuntimeShader(AGSL)
 
     /**
-     * Returns a UI-thread pooled [RuntimeShader] instance compiled once per thread for the entire
+     * Pre-compiles one [RuntimeShader] instance on a background thread (pure CPU SkSL parsing/IR
+     * with no GL/Vulkan dependency) and hands it off to the Main Thread's first [acquire] call so
+     * Frame 0 pays 0ms of main-thread SkSL compilation latency.
+     */
+    fun precompileForMainThread() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (precompiledForMain.get() != null) return
+        runCatching {
+            val compiled = RuntimeShader(AGSL)
+            precompiledForMain.compareAndSet(null, compiled)
+        }
+    }
+
+    /**
+     * Returns a thread-pooled [RuntimeShader] instance compiled once per thread for the entire
      * app lifetime. Safe because `RenderEffect.createRuntimeShaderEffect(shader, "uBack")`
      * synchronously clones the uniform buffer into an immutable native SkShader on the calling thread.
      */
@@ -822,7 +839,11 @@ half4 main(float2 fragCoord) {
     fun acquire(): RuntimeShader {
         var s = pooledShader.get()
         if (s == null) {
-            s = RuntimeShader(AGSL)
+            s = if (Looper.myLooper() == Looper.getMainLooper()) {
+                precompiledForMain.getAndSet(null) ?: RuntimeShader(AGSL)
+            } else {
+                RuntimeShader(AGSL)
+            }
             pooledShader.set(s)
         }
         return s

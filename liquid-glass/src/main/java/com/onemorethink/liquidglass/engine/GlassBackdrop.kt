@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -56,9 +57,69 @@ class GlassBackdropState(
     var sizePx: Size = Size.Zero
     var hasContent: Boolean = false
     var contentVersion: Long = 0L
+    /** True when [layer] holds a pre-blurred frosted bitmap so scroll coordinate hashes can use 2px steps. */
+    var isFrosted: Boolean = false
     var surfaceColor by mutableStateOf(Color(0xFFECECEE))
     var isDark by mutableStateOf(false)
     var frameTick by mutableLongStateOf(0L)
+}
+
+/**
+ * Safely records drawing commands into [layer] using a plain value-type `Density(density, fontScale)`.
+ * Never passes `this: DrawScope` as `density`, preventing Compose `CanvasDrawScope.getDensity()`
+ * self-referential `StackOverflowError` recursion and catching released-layer / GPU size edge cases.
+ */
+fun DrawScope.recordLayerSafe(
+    layer: GraphicsLayer,
+    widthPx: Int,
+    heightPx: Int,
+    block: DrawScope.() -> Unit,
+): Boolean {
+    if (layer.isReleased || widthPx < 1 || heightPx < 1) return false
+    val plainDensity = Density(density, fontScale)
+    return try {
+        layer.record(
+            density = plainDensity,
+            layoutDirection = layoutDirection,
+            size = IntSize(widthPx.coerceIn(1, 4096), heightPx.coerceIn(1, 4096)),
+            block = block,
+        )
+        true
+    } catch (_: Throwable) {
+        false
+    }
+}
+
+/**
+ * Safely records `this@ContentDrawScope.drawContent()` into [layer] using a plain `Density`,
+ * restoring `drawContext.density` cleanly after recording so no Compose draw scope is corrupted.
+ */
+fun ContentDrawScope.recordContentSafe(
+    layer: GraphicsLayer,
+    widthPx: Int,
+    heightPx: Int,
+): Boolean {
+    if (layer.isReleased || widthPx < 1 || heightPx < 1) return false
+    val plainDensity = Density(density, fontScale)
+    val prevDensity = drawContext.density
+    return try {
+        layer.record(
+            density = plainDensity,
+            layoutDirection = layoutDirection,
+            size = IntSize(widthPx.coerceIn(1, 4096), heightPx.coerceIn(1, 4096)),
+        ) {
+            this@recordContentSafe.drawContext.density = plainDensity
+            try {
+                this@recordContentSafe.drawContent()
+            } finally {
+                this@recordContentSafe.drawContext.density = prevDensity
+            }
+        }
+        true
+    } catch (_: Throwable) {
+        drawContext.density = prevDensity
+        false
+    }
 }
 
 /** Snapshot of one registered button in the Cohesion registry (coordinates in DP relative to root). */
@@ -279,24 +340,23 @@ fun GlassBackdropHost(
                             recordCache.recordedSurface == surfBits &&
                             recordCache.recordedKey == backdropKey
                         if (!canReuseStatic) {
-                            graphicsLayer.record(
-                                density = safeDensity,
-                                layoutDirection = layoutDirection,
-                                size = IntSize(wPx.coerceIn(1, 4096), hPx.coerceIn(1, 4096)),
-                            ) {
-                                this@drawWithContent.drawContext.density = safeDensity
-                                this@drawWithContent.drawContent()
+                            val ok = recordContentSafe(graphicsLayer, wPx, hPx)
+                            if (ok) {
+                                state.hasContent = true
+                                state.contentVersion++
+                                recordCache.hasRecorded = true
+                                recordCache.recordedW = wPx
+                                recordCache.recordedH = hPx
+                                recordCache.recordedDark = isDark
+                                recordCache.recordedSurface = surfBits
+                                recordCache.recordedKey = backdropKey
                             }
-                            state.hasContent = true
-                            state.contentVersion++
-                            recordCache.hasRecorded = true
-                            recordCache.recordedW = wPx
-                            recordCache.recordedH = hPx
-                            recordCache.recordedDark = isDark
-                            recordCache.recordedSurface = surfBits
-                            recordCache.recordedKey = backdropKey
                         }
-                        drawLayer(graphicsLayer)
+                        if (state.hasContent) {
+                            drawLayer(graphicsLayer)
+                        } else {
+                            this@drawWithContent.drawContent()
+                        }
                     } else {
                         this@drawWithContent.drawContent()
                     }
@@ -400,11 +460,11 @@ fun DrawScope.drawGlassLens(
         val relX = if (hasBackdrop) hostOriginInRoot.x - backdrop!!.originInRoot.x - padLeftPx else 0f
         val relY = if (hasBackdrop) hostOriginInRoot.y - backdrop!!.originInRoot.y - padTopPx else 0f
         val backdropVer = if (hasBackdrop) backdrop!!.contentVersion else -1L
-        // Quantize scroll-only coordinate hash to 2px for frosted surfaces (imperceptible under Gaussian blur,
-        // cuts scroll re-records by 4x) and 1px for crisp clear lenses; 0 when no backdrop exists.
+        // Quantize scroll-only coordinate hash to 2px for frosted surfaces (imperceptible under pre-blurred
+        // frosted wallpaper or Gaussian blur, cuts scroll re-records by 2x-4x) and 1px for crisp clear lenses.
         val relQScale = when {
             !hasBackdrop -> 0f
-            spec.blurDp >= 3f -> 0.5f
+            backdrop!!.isFrosted || spec.blurDp >= 3f -> 0.5f
             else -> 1f
         }
         val uniformHash = if (cache != null && !hasDynamicEffects) {
@@ -458,17 +518,18 @@ fun DrawScope.drawGlassLens(
                         cache.lastUniformHash = uniformHash
                     }
                 }
-                lensLayer.record(
-                    density = Density(density, fontScale),
-                    layoutDirection = layoutDirection,
-                    size = IntSize(devW, devH),
-                ) {
+                val ok = recordLayerSafe(lensLayer, devW, devH) {
                     drawRect(color = spec.surface.toColor(1f))
                     if (hasBackdrop) {
                         translate(left = -relX, top = -relY) {
                             drawLayer(backdrop!!.layer)
                         }
                     }
+                }
+                if (!ok) {
+                    cache?.invalidate()
+                    drawGlassLensFallback(spec, padLeftPx, padTopPx)
+                    return
                 }
             } catch (_: Throwable) {
                 cache?.invalidate()

@@ -250,6 +250,15 @@ class GlassLayerState {
         }
         wake()
     }
+
+    /** Cancels an active press when a parent scrollable container (LazyColumn/Pager) takes over the gesture. */
+    fun onCancel() {
+        if (!isPressed && !pullActive && tapSwellTimer <= 0f) return
+        isPressed = false
+        pullActive = false
+        tapSwellTimer = 0f
+        wake()
+    }
 }
 
 @Composable
@@ -278,6 +287,7 @@ fun GlassLayerBox(
     swell: Boolean = true,
     pull: Boolean = true,
     isButton: Boolean = swell,
+    cohesionEnabled: Boolean = isButton,
     live: Boolean = false,
     restHeightDp: Float? = null,
     optics: GlassOptics = GlassOptics.Default,
@@ -294,7 +304,7 @@ fun GlassLayerBox(
     val viewportHDp = config.screenHeightDp.toFloat().coerceAtLeast(560f)
 
     val backdrop = LocalGlassBackdrop.current
-    val cohesion = LocalGlassCohesion.current
+    val cohesion = if (cohesionEnabled) LocalGlassCohesion.current else null
     val surfaceColor = backdrop?.surfaceColor ?: LocalGlassSurfaceColor.current
     val isDark = backdrop?.isDark ?: LocalGlassIsDark.current
 
@@ -305,7 +315,9 @@ fun GlassLayerBox(
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassEngineShader.acquire() }.getOrNull() else null
     }
-    val cohesionId = remember(cohesion) { cohesion?.allocateId() ?: 0 }
+    val cohesionId = remember(cohesion, cohesionEnabled) {
+        if (cohesionEnabled) cohesion?.allocateId() ?: 0 else 0
+    }
 
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
     val originHolder = remember {
@@ -622,7 +634,8 @@ fun GlassLayerBox(
                 scaleY = state.hostScaleY
             }
             .pointerInput(swell, pull, isButton, enabled, disabled, reducedMotion, haptics) {
-                if (!enabled || disabled) return@pointerInput
+                if (!enabled || disabled || (!swell && !isButton)) return@pointerInput
+                val touchSlopPx = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val cx = size.width / 2f
@@ -637,11 +650,17 @@ fun GlassLayerBox(
                         pull = pull && !reducedMotion,
                         isButton = isButton,
                     )
+                    var cancelled = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null || !change.pressed) {
-                            state.onUp(swell = swell)
+                            if (!cancelled) state.onUp(swell = swell)
+                            break
+                        }
+                        if (!pull && hypot(change.position.x - down.position.x, change.position.y - down.position.y) > touchSlopPx) {
+                            cancelled = true
+                            state.onCancel()
                             break
                         }
                         state.onMove(
@@ -713,7 +732,7 @@ fun GlassLayerBox(
                 val softly = (if (swell) 34f else 34f * 0.6f) * max(0.05f, optics.shadowSoftness) * 1.5f
                 val below = ((if (swell) 22f else 22f * 0.5f) * max(0f, optics.shadowOffset) * 1.6f + softly) / GlassConstants.DESIGN_HEIGHT
                 val beside = if (castShadow && optics.shadowSoftness > 1f) ceil((sh * softly) / GlassConstants.DESIGN_HEIGHT) + 8f else 0f
-                val meltPad = if (swell) ceil(GlassCohesion.softness(h) / 4f) + 3f else 0f
+                val meltPad = if (cohesionEnabled) ceil(GlassCohesion.softness(h) / 4f) + 3f else 0f
 
                 // Extra padding so uBack contains surrounding pixels for live rim mirroring!
                 val clear = material == GlassMaterial.Clear
@@ -803,8 +822,8 @@ fun GlassLayerBox(
                     null
                 }
 
-                // Register with Cohesion if this is a button
-                val neighbors = if (isButton && cohesion != null && cohesionId != 0) {
+                // Register with Cohesion ONLY when cohesionEnabled (buttons, never scrolling cards!)
+                val neighbors = if (cohesionEnabled && cohesion != null && cohesionId != 0) {
                     val clampedR = max(0f, min(scaledRadius, min(hxFinal - 0.5f, hyFinal - 0.5f)))
                     val bandDp = (effBand ?: 0f) * unit
                     val fR = min(max(clampedR, bandDp), max(0f, min(hxFinal, hyFinal) - 0.5f))

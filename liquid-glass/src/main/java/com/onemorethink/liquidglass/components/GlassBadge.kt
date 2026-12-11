@@ -214,11 +214,23 @@ fun GlassBadge(
                         effectCache.lastKey = effectKey
                     }
 
-                    lensLayer.record(density = Density(density, fontScale), layoutDirection = layoutDirection, size = IntSize(devW.coerceIn(2, 4096), devH.coerceIn(2, 4096))) {
-                        paintInterior()
-                    }
-                    translate(left = -padXPx, top = -padTopPx) {
-                        drawLayer(lensLayer)
+                    if (com.onemorethink.liquidglass.engine.recordLayerSafe(lensLayer, devW, devH) { paintInterior() }) {
+                        translate(left = -padXPx, top = -padTopPx) {
+                            drawLayer(lensLayer)
+                        }
+                    } else {
+                        drawRoundRect(
+                            color = color.copy(alpha = clamp(tint)),
+                            size = size,
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                        )
+                        drawText(
+                            textLayoutResult = textLayout,
+                            topLeft = Offset(
+                                (size.width - textLayout.size.width) / 2f,
+                                (size.height - textLayout.size.height) / 2f,
+                            ),
+                        )
                     }
                 } else {
                     drawRoundRect(

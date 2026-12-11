@@ -139,6 +139,8 @@ fun OnboardingWizard(model: AppModel) {
                 transitionSpec = {
                     if (Ink.reduceMotion) {
                         EnterTransition.None togetherWith ExitTransition.None
+                    } else if (Ink.isLiquidGlass) {
+                        fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(140))
                     } else {
                         val forward = targetState >= initialState
                         val glide = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)

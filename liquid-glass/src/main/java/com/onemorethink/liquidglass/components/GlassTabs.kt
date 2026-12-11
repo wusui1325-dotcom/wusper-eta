@@ -81,6 +81,8 @@ fun <T : Any> GlassTabs(
     orientation: GlassTabsOrientation = GlassTabsOrientation.Horizontal,
     size: GlassTabsSize = GlassTabsSize.Md,
     highlightColor: Color? = null,
+    selectedTextColor: Color? = null,
+    unselectedTextColor: Color? = null,
     equalWidth: Boolean = false,
 ) {
     val isDark = LocalGlassIsDark.current
@@ -90,8 +92,8 @@ fun <T : Any> GlassTabs(
 
     val trackBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
     val pillBg = highlightColor ?: if (isDark) Color(0xFF404040) else Color.White
-    val selectedText = if (isDark) Color.White else Color(0xFF171717)
-    val unselectedText = if (isDark) Color(0xFFA3A3A3) else Color(0xFF737373)
+    val selectedText = selectedTextColor ?: if (isDark) Color.White else Color(0xFF171717)
+    val unselectedText = unselectedTextColor ?: if (isDark) Color(0xFFA3A3A3) else Color(0xFF737373)
     val vertical = orientation == GlassTabsOrientation.Vertical
     val containerRadius = if (vertical) size.verticalRadius else 999.dp
     val padDp = 4f

@@ -1,12 +1,11 @@
 package com.wusper.eta.data
 
 import android.content.Context
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,7 +63,8 @@ object SnapshotStore {
     private fun paint(snapshot: Snapshot): Snapshot = snapshot.cleared()
 
     private fun writeBinary(file: File, snapshot: Snapshot) {
-        DataOutputStream(BufferedOutputStream(FileOutputStream(file), 4096)).use { out ->
+        val buf = ByteArrayOutputStream(4096)
+        DataOutputStream(buf).use { out ->
             out.writeInt(BIN_MAGIC)
             out.writeByte(BIN_VERSION)
             out.writeLong(snapshot.at)
@@ -172,10 +172,12 @@ object SnapshotStore {
                 }
             }
         }
+        FileOutputStream(file).use { it.write(buf.toByteArray()) }
     }
 
     private fun readBinary(file: File): Snapshot? = try {
-        DataInputStream(BufferedInputStream(FileInputStream(file), 4096)).use { inp ->
+        val bytes = file.readBytes()
+        DataInputStream(ByteArrayInputStream(bytes)).use { inp ->
             if (inp.readInt() != BIN_MAGIC) return null
             if (inp.readUnsignedByte() != BIN_VERSION) return null
             val at = inp.readLong()

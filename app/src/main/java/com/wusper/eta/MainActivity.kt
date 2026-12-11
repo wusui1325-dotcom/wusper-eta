@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.ViewTreeObserver
@@ -15,15 +13,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.SnapshotStore
+import com.wusper.eta.data.Tab
 import com.wusper.eta.data.UiPrefs
 import com.wusper.eta.data.centralBoard
 import com.wusper.eta.ui.Ink
 import com.wusper.eta.ui.LiquidBgCache
+import com.wusper.eta.ui.LiquidGlassPalettes
 import com.wusper.eta.ui.Root
+import com.wusper.eta.ui.resolveBuiltInBgRes
 
 class MainActivity : ComponentActivity() {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var contentAttached = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(UiPrefs.wrap(newBase))
@@ -31,82 +31,77 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
+        // Zero-frame splash: never stall on a pre-draw hold or fade animation.
+        splash.setKeepOnScreenCondition { false }
+        splash.setOnExitAnimationListener { splashView -> splashView.remove() }
         super.onCreate(savedInstanceState)
+
         val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         Ink.night = nightMode
         UiPrefs.loadIntoInk(this)
-        window.decorView.setBackgroundColor(Ink.paper.toArgb())
-        val onboardingDone = UiPrefs.onboardingDone(this)
-        val early = Boot.snapshotNow()
-        val board = early ?: centralBoard()
-        val existing = held
-        val model = existing ?: AppModel(board, onboardingDone = onboardingDone).also {
-            it.bootAt = android.os.Process.getStartElapsedRealtime()
-            it.pendingBootSnapshot = (early == null)
-            held = it
+
+        // Match first-frame window stage & system bar icons to active wallpaper polarity (zero flash).
+        val cachedBg = if (Ink.isLiquidGlass) {
+            val builtInRes = resolveBuiltInBgRes(Ink.liquidBgMode)
+            LiquidBgCache.cacheKeyFor(this, Ink.liquidBgMode, builtInRes, Ink.liquidBgCustomVersion, isGlass = true)
+                ?.let { LiquidBgCache.peekBg(it) }
+        } else {
+            null
         }
-        model.boardWaitMs = 0L
-        // Keep the blank system splash only until the real content frame is ready to draw.
-        // Do not wait for network ETAs — first content frame shows Loading for arrivals.
-        splash.setKeepOnScreenCondition { !model.splashReady }
-        // Content is already drawn behind the splash: remove immediately, no fade that keeps covering it.
-        splash.setOnExitAnimationListener { splashView -> splashView.remove() }
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        // Match first-frame status/nav icons to liquid-glass wallpaper polarity when that style is active.
         val barDark = if (Ink.isLiquidGlass) {
-            LiquidBgCache.predictDark(Ink.liquidBgMode, nightMode, null)
+            LiquidBgCache.predictDark(Ink.liquidBgMode, nightMode, cachedBg)
         } else {
             nightMode
         }
+        if (Ink.isLiquidGlass) {
+            Ink.liquidDark = barDark
+        }
+        val stageColor = if (Ink.isLiquidGlass) LiquidGlassPalettes.forTheme(barDark).stage else Ink.paper
+        window.decorView.setBackgroundColor(stageColor.toArgb())
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         val lightBars = !barDark
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars
         }
 
-        if (existing != null && existing.started) {
-            attachContent(model, applyLocal = false)
-        } else if (Boot.localReady()) {
-            // Boot already read board + saved routes: first composition is the real layout
-            // (with Loading ETAs), drawn behind the launch animation.
-            attachContent(model, applyLocal = true)
-        } else {
-            // Avoid flashing the Central placeholder as if it were the user's board.
-            Thread({
-                Boot.awaitLocal()
-                mainHandler.post {
-                    if (!isDestroyed) attachContent(model, applyLocal = Boot.localReady())
-                }
-            }, "wusper-boot-ui").start()
-            mainHandler.postDelayed({
-                if (!contentAttached && !isDestroyed) {
-                    Log.i(TAG, "boot wait timeout ${SystemClock.elapsedRealtime() - model.bootAt}ms")
-                    attachContent(model, applyLocal = Boot.localReady())
-                }
-            }, SPLASH_WAIT_MS)
-        }
-    }
+        val onboardingDone = UiPrefs.onboardingDone(this)
+        val waitStart = SystemClock.elapsedRealtime()
+        val early = Boot.snapshotNow()
+            ?: if (SnapshotStore.hasCache(this)) (Boot.awaitBoard(12L) ?: SnapshotStore.read(this)) else null
+        val waitMs = SystemClock.elapsedRealtime() - waitStart
+        val board = early ?: centralBoard()
 
-    private fun attachContent(model: AppModel, applyLocal: Boolean) {
-        if (contentAttached) return
-        contentAttached = true
-        mainHandler.removeCallbacksAndMessages(null)
-        // Prefer whatever local board/routes Boot has; ETAs are cleared inside applyLocalBoot.
-        val snap = Boot.snapshotNow()
-        if (applyLocal || snap != null) {
-            model.applyLocalBoot(
-                snap,
-                Boot.routeFav.orEmpty(),
-                Boot.savedRoutes.orEmpty(),
-                Boot.recentRoutes.orEmpty(),
-            )
+        val existing = held
+        val model = existing ?: AppModel(board, onboardingDone = onboardingDone).also {
+            it.bootAt = android.os.Process.getStartElapsedRealtime()
+            it.pendingBootSnapshot = false
+            held = it
         }
+        model.boardWaitMs = waitMs
+
+        if (existing == null || !existing.started) {
+            // Hydrate saved/recent routes on Frame 0 if Boot already read them or if the Saved/Search tab is active.
+            if (Boot.localReady()) {
+                model.applyLocalBoot(
+                    null,
+                    Boot.routeFav.orEmpty(),
+                    Boot.savedRoutes.orEmpty(),
+                    Boot.recentRoutes.orEmpty(),
+                )
+            } else if (board.tab == Tab.Saved || board.tab == Tab.Search) {
+                val saved = UiPrefs.savedRoutes(this)
+                val favIds = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(this)
+                model.applyLocalBoot(null, favIds, saved, UiPrefs.recentRoutes(this))
+            }
+        }
+
         model.openWidget(intent)
-        // Allow the blank splash to leave on the next draw of this real content frame.
         model.splashReady = true
-        setContent { Root(model) }
-        // Kick network ETA refresh as early as practical — does not block first content frame.
+        // Kick GPS + live ETA network wave BEFORE setContent so requests fly in parallel with Frame-0 layout.
         model.start(applicationContext)
+        setContent { Root(model) }
+
         val observer = window.decorView.viewTreeObserver
         observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -147,7 +142,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
         if (isFinishing) {
             held?.onBackground()
             held?.flush()
@@ -159,8 +153,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "WusperETA"
-        /** Upper bound while waiting for the local board structure — not for network ETAs. */
-        private const val SPLASH_WAIT_MS = 800L
         private var held: AppModel? = null
     }
 }

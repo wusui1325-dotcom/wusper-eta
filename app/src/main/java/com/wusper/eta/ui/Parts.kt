@@ -407,6 +407,7 @@ fun ShimmerBox(width: Dp, height: Dp, radius: Dp = 8.dp, modifier: Modifier = Mo
         ),
         label = "shimmerShift",
     )
+    val shimmerColors = remember(base, highlight) { listOf(base, highlight, base) }
     Box(
         modifier
             .width(width)
@@ -416,7 +417,7 @@ fun ShimmerBox(width: Dp, height: Dp, radius: Dp = 8.dp, modifier: Modifier = Mo
                 val x = shift.value * 180f
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(base, highlight, base),
+                        colors = shimmerColors,
                         startX = x,
                         endX = x + 160f,
                     ),
@@ -435,8 +436,7 @@ fun LiveStatusBar(
     leading: (@Composable () -> Unit)? = null,
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lastUpdatedAt) {
-        nowMs = System.currentTimeMillis()
+    LaunchedEffect(Unit) {
         while (true) {
             delay(5_000L)
             nowMs = System.currentTimeMillis()
@@ -460,9 +460,6 @@ fun LiveStatusBar(
     } else {
         null
     }
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = rememberPressScale(pressed, 0.94f)
     Row(
         modifier
             .fillMaxWidth()
@@ -505,10 +502,15 @@ fun LiveStatusBar(
                 optics = LiquidGlassOpticalPresets.ControlPill,
                 contentColor = palette.foreground,
                 size = GlassButtonSize.Sm,
+                pull = false,
+                cohesionEnabled = false,
             ) {
                 pillInner()
             }
         } else {
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            val scale = rememberPressScale(pressed, 0.94f)
             val pillMod = Modifier
                 .clip(PillShape)
                 .background(Ink.wash)
@@ -1568,6 +1570,18 @@ fun Modifier.gaiFlowingHalo(
             label = "gai_angle",
         )
     }
+    val cache = remember {
+        object {
+            var w = -1f
+            var h = -1f
+            var dark = false
+            var intensity = -1f
+            var shader: SweepGradient? = null
+            val matrix = Matrix()
+            val outerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            val innerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        }
+    }
     return this.drawBehind {
         val w = size.width
         val h = size.height
@@ -1575,40 +1589,42 @@ fun Modifier.gaiFlowingHalo(
         val cx = w / 2f
         val cy = h / 2f
         val r = minOf(cornerRadius.toPx(), h / 2f)
-        val outerBlur = (if (dark) 28.dp else 24.dp).toPx()
-        val innerBlur = 10.dp.toPx()
-        val outerAlpha = ((if (dark) 0.56f else 0.42f) * intensity).coerceIn(0f, 1f)
-        val innerAlpha = ((if (dark) 0.42f else 0.30f) * intensity).coerceIn(0f, 1f)
-
-        val shader = SweepGradient(cx, cy, GaiSpectrumColors, GaiSpectrumPositions)
-        val matrix = Matrix()
-        matrix.setRotate(angle?.value ?: 0f, cx, cy)
-        shader.setLocalMatrix(matrix)
+        if (cache.shader == null || cache.w != w || cache.h != h || cache.dark != dark || cache.intensity != intensity) {
+            cache.w = w
+            cache.h = h
+            cache.dark = dark
+            cache.intensity = intensity
+            val outerBlur = (if (dark) 28.dp else 24.dp).toPx()
+            val innerBlur = 10.dp.toPx()
+            val outerAlpha = ((if (dark) 0.56f else 0.42f) * intensity).coerceIn(0f, 1f)
+            val innerAlpha = ((if (dark) 0.42f else 0.30f) * intensity).coerceIn(0f, 1f)
+            val s = SweepGradient(cx, cy, GaiSpectrumColors, GaiSpectrumPositions)
+            cache.shader = s
+            cache.outerPaint.shader = s
+            cache.outerPaint.alpha = (outerAlpha * 255).toInt()
+            cache.outerPaint.maskFilter = BlurMaskFilter(outerBlur, BlurMaskFilter.Blur.NORMAL)
+            cache.innerPaint.shader = s
+            cache.innerPaint.alpha = (innerAlpha * 255).toInt()
+            cache.innerPaint.maskFilter = BlurMaskFilter(innerBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+        val shader = cache.shader ?: return@drawBehind
+        cache.matrix.setRotate(angle?.value ?: 0f, cx, cy)
+        shader.setLocalMatrix(cache.matrix)
 
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            val outerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                this.shader = shader
-                this.alpha = (outerAlpha * 255).toInt()
-                this.maskFilter = BlurMaskFilter(outerBlur, BlurMaskFilter.Blur.NORMAL)
-            }
             val padX = 4.dp.toPx()
             val padTop = 4.dp.toPx()
             val padBottom = 8.dp.toPx()
             native.drawRoundRect(
                 -padX, -padTop, w + padX, h + padBottom,
-                r + padX, r + padX, outerPaint,
+                r + padX, r + padX, cache.outerPaint,
             )
 
-            val innerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                this.shader = shader
-                this.alpha = (innerAlpha * 255).toInt()
-                this.maskFilter = BlurMaskFilter(innerBlur, BlurMaskFilter.Blur.NORMAL)
-            }
             val inset = 2.dp.toPx()
             native.drawRoundRect(
                 -inset, -inset, w + inset, h + inset,
-                r + inset, r + inset, innerPaint,
+                r + inset, r + inset, cache.innerPaint,
             )
         }
     }

@@ -6,14 +6,20 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.SystemClock
+import com.onemorethink.liquidglass.engine.GlassEngineShader
+import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.FavRoute
+import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.MtrIndex
 import com.wusper.eta.data.Snapshot
 import com.wusper.eta.data.SnapshotStore
+import com.wusper.eta.data.TransitApi
 import com.wusper.eta.data.UiPrefs
 import com.wusper.eta.data.centralBoard
 import com.wusper.eta.ui.Glyphs
+import com.wusper.eta.ui.LiquidBgCache
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class Boot : ContentProvider() {
     override fun onCreate(): Boolean {
@@ -21,34 +27,67 @@ class Boot : ContentProvider() {
         startedAt = SystemClock.elapsedRealtime()
         worker = Thread({
             val began = SystemClock.elapsedRealtime()
+            // 1. Read cached board.bin FIRST without touching SharedPreferences (zero lock contention
+            //    with MainActivity.attachBaseContext reading locale prefs). Releases Frame-0 layout in <0.5ms.
             try {
-                UiPrefs.preload(ctx)
                 fromCache = SnapshotStore.hasCache(ctx)
                 snapshot = SnapshotStore.read(ctx)
             } catch (_: Exception) {
                 snapshot = centralBoard()
+            } finally {
+                parseMs = SystemClock.elapsedRealtime() - began
+                boardReady.countDown()
             }
-            // Route favorites are structure for the Saved tab — not arrival times.
+
+            // 2. Saved/recent routes + style/wallpaper prefs (while MainActivity inflates window).
+            var style = DesignStyle.Standard
+            var bgMode = LiquidBgMode.Random
             try {
                 val saved = UiPrefs.savedRoutes(ctx)
                 savedRoutes = saved
                 routeFav = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
                 recentRoutes = UiPrefs.recentRoutes(ctx)
+                style = UiPrefs.designStyle(ctx)
+                bgMode = UiPrefs.liquidBgMode(ctx)
             } catch (_: Exception) {
                 savedRoutes = emptyList()
                 routeFav = emptySet()
                 recentRoutes = emptyList()
             } finally {
-                parseMs = SystemClock.elapsedRealtime() - began
                 ready.countDown()
             }
+
+            // 3. Parallel off-main-thread warmups: AGSL shader compile + wallpaper decode + OkHttp pool.
+            if (style == DesignStyle.LiquidGlass) {
+                Thread({
+                    try {
+                        GlassEngineShader.precompileForMainThread()
+                    } catch (_: Throwable) {
+                    }
+                }, "wusper-boot-shader").apply {
+                    priority = Thread.MAX_PRIORITY - 1
+                    start()
+                }
+            }
+            if ((style == DesignStyle.LiquidGlass || style == DesignStyle.Standard) && bgMode != LiquidBgMode.None) {
+                try {
+                    LiquidBgCache.preloadSync(ctx, isGlass = style == DesignStyle.LiquidGlass, mode = bgMode)
+                } catch (_: Throwable) {
+                }
+            }
             try {
+                TransitApi.warmClient()
+            } catch (_: Throwable) {
+            }
+
+            // 4. Low-priority vector icon prewarm after critical Frame-0 resources are hot.
+            try {
+                Thread.currentThread().priority = Thread.MIN_PRIORITY + 1
                 Glyphs.prewarm()
             } catch (_: Exception) {
             }
         }, "wusper-boot").apply {
-            // Normal priority avoids lock contention with MainActivity reading the same prefs on the main thread.
-            priority = Thread.NORM_PRIORITY
+            priority = Thread.MAX_PRIORITY
             start()
         }
         return true
@@ -79,6 +118,7 @@ class Boot : ContentProvider() {
         var parseMs: Long = 0
         var startedAt: Long = 0
         var fromCache: Boolean = false
+        private val boardReady = CountDownLatch(1)
         private val ready = CountDownLatch(1)
         private var worker: Thread? = null
 
@@ -87,6 +127,16 @@ class Boot : ContentProvider() {
 
         /** Returns immediately without blocking the main thread if still loading. */
         fun snapshotNow(): Snapshot? = snapshot
+
+        /** Waits up to [timeoutMs] for board.bin to finish loading so Frame 0 gets the real user board. */
+        fun awaitBoard(timeoutMs: Long): Snapshot? {
+            snapshot?.let { return it }
+            try {
+                boardReady.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+            }
+            return snapshot
+        }
 
         /** True once the cached board and saved/recent routes have been read (or failed). */
         fun localReady(): Boolean =
@@ -105,7 +155,7 @@ class Boot : ContentProvider() {
             val early = snapshot
             if (early != null) return early
             try {
-                ready.await()
+                boardReady.await()
             } catch (_: InterruptedException) {
             }
             return snapshot ?: centralBoard()

@@ -507,8 +507,8 @@ half4 main(float2 fragCoord) {
 
     fun prewarm() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            acquireWave()
-            acquireBand()
+            runCatching { acquireWave() }
+            runCatching { acquireBand() }
         }
     }
 

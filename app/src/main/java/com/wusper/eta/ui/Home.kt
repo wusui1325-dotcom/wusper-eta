@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +83,7 @@ import com.wusper.eta.data.formatMeters
 
 private enum class Live { None, Bus, Fav }
 
+@Immutable
 private data class Arrival(
     val key: String,
     val route: String,
@@ -99,8 +101,11 @@ private data class Arrival(
     val favId: String? = null,
 )
 
+@Immutable
 private sealed class Flip {
+    @Immutable
     data class Bus(val route: Route) : Flip()
+    @Immutable
     data class Mtr(val sta: String, val line: String) : Flip()
 }
 
@@ -574,15 +579,7 @@ private fun ArrivalLine(
 ) {
     val bound = if (row.dest.isBlank()) "" else stringResource(R.string.bound_to, row.dest)
     val open = remember { MutableInteractionSource() }
-    val pressed by open.collectIsPressedAsState()
-    val scale = rememberPressScale(pressed, 0.982f)
-    val cardBg by animateColorAsState(
-        targetValue = if (pressed) Ink.surface else Ink.wash,
-        animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
-        label = "cardBg",
-    )
     val vPad = if (Ink.isElder) 15.dp else if (Ink.isLiquidGlass) 15.dp else 12.dp
-    val cardScale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.982f) else scale
 
     val co = when (val f = row.focus) {
         is RouteFocus.Bus -> f.route.co
@@ -743,7 +740,7 @@ private fun ArrivalLine(
     }
 
     if (Ink.isLiquidGlass) {
-        // GlassCard swell/pull provides q彈 + drag-follow — do not stack a second scale.
+        // GlassCard swell handles tactile spring feedback — avoid running unused non-glass animations.
         Box(
             modifier
                 .fillMaxWidth()
@@ -759,6 +756,14 @@ private fun ArrivalLine(
         }
         return
     }
+
+    val pressed by open.collectIsPressedAsState()
+    val cardScale = rememberPressScale(pressed, 0.982f)
+    val cardBg by animateColorAsState(
+        targetValue = if (pressed) Ink.surface else Ink.wash,
+        animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
+        label = "cardBg",
+    )
 
     Box(
         modifier
@@ -798,6 +803,8 @@ private fun BoundButton(onClick: () -> Unit) {
             optics = LiquidGlassOpticalPresets.ControlPill,
             contentColor = palette.foreground,
             size = GlassButtonSize.Sm,
+            pull = false,
+            cohesionEnabled = false,
             icon = {
                 Glyph(
                     Glyphs.bothWays,

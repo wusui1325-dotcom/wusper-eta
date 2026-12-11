@@ -348,8 +348,15 @@ fun DrawScope.drawControlGlass(
             layer.renderEffect = RenderEffect
                 .createRuntimeShaderEffect(shader, "uBack")
                 .asComposeRenderEffect()
-            layer.record(density = Density(density, fontScale), layoutDirection = layoutDirection, size = IntSize(devW.coerceIn(2, 4096), devH.coerceIn(2, 4096))) {
+            val ok = com.onemorethink.liquidglass.engine.recordLayerSafe(layer, devW, devH) {
                 drawBg()
+            }
+            if (!ok) {
+                cache?.invalidate()
+                translate(left = offsetXDp * density, top = offsetYDp * density) {
+                    drawBg()
+                }
+                return
             }
             if (cache != null) {
                 cache.hasRecorded = true

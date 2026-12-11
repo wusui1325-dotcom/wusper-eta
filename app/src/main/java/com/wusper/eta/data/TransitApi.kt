@@ -1,9 +1,12 @@
 package com.wusper.eta.data
 
 import java.net.URLEncoder
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -214,23 +217,25 @@ class TransitApi {
 
     suspend fun lrt(stationId: String): List<LrtCall>? = withContext(Dispatchers.IO) {
         try {
-            val root = JSONObject(get("https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id=${enc(stationId)}&with_special=1"))
-            if (root.optInt("status", 0) != 1) return@withContext null
-            if (root.optInt("end_service_status", 0) == 1) return@withContext emptyList()
-            val platforms = root.optJSONArray("platform_list") ?: return@withContext emptyList()
-            buildList {
-                for (p in 0 until platforms.length()) {
-                    val platform = platforms.optJSONObject(p) ?: continue
-                    val routes = platform.optJSONArray("route_list") ?: continue
-                    for (i in 0 until routes.length()) {
-                        val row = routes.optJSONObject(i) ?: continue
-                        if (row.optInt("stop", 0) == 1) continue
-                        if (row.optInt("end_service_status", 0) == 1) continue
-                        val code = row.optString("route_no")
-                        if (code.isBlank()) continue
-                        val dest = row.optString("dest_ch").ifBlank { row.optString("dest_en") }
-                        val minutes = lrtMinutes(row.optString("time_ch")) ?: lrtMinutes(row.optString("time_en"))
-                        add(LrtCall(code, dest, minutes))
+            lrtCache.getOrFetch(stationId) {
+                val root = JSONObject(get("https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id=${enc(stationId)}&with_special=1"))
+                if (root.optInt("status", 0) != 1) error("LRT status != 1")
+                if (root.optInt("end_service_status", 0) == 1) return@getOrFetch emptyList()
+                val platforms = root.optJSONArray("platform_list") ?: return@getOrFetch emptyList()
+                buildList {
+                    for (p in 0 until platforms.length()) {
+                        val platform = platforms.optJSONObject(p) ?: continue
+                        val routes = platform.optJSONArray("route_list") ?: continue
+                        for (i in 0 until routes.length()) {
+                            val row = routes.optJSONObject(i) ?: continue
+                            if (row.optInt("stop", 0) == 1) continue
+                            if (row.optInt("end_service_status", 0) == 1) continue
+                            val code = row.optString("route_no")
+                            if (code.isBlank()) continue
+                            val dest = row.optString("dest_ch").ifBlank { row.optString("dest_en") }
+                            val minutes = lrtMinutes(row.optString("time_ch")) ?: lrtMinutes(row.optString("time_en"))
+                            add(LrtCall(code, dest, minutes))
+                        }
                     }
                 }
             }
@@ -281,8 +286,11 @@ class TransitApi {
 
     private fun gmb(route: Route): List<EtaSlot> {
         if (route.routeId.isBlank()) return listOf(EtaSlot(null, false))
-        val url = "https://data.etagmb.gov.hk/eta/stop/${enc(route.stopId)}"
-        val data = JSONObject(get(url, gmb = true)).optJSONArray("data") ?: JSONArray()
+        val body = gmbStopCache.getOrFetch(route.stopId) {
+            val url = "https://data.etagmb.gov.hk/eta/stop/${enc(route.stopId)}"
+            get(url, gmb = true)
+        }
+        val data = JSONObject(body).optJSONArray("data") ?: JSONArray()
         val seq = route.dir.toIntOrNull()
         for (i in 0 until data.length()) {
             val row = data.optJSONObject(i) ?: continue
@@ -660,10 +668,7 @@ class TransitApi {
     }
 
     private fun post(url: String, json: String, connectMs: Int = 4000, readMs: Int = 8000): String {
-        val client = httpClient.newBuilder()
-            .connectTimeout(connectMs.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS)
-            .build()
+        val client = clientFor(connectMs, readMs)
         val body = json.toRequestBody(JSON_MEDIA)
         val request = Request.Builder()
             .url(url)
@@ -680,10 +685,7 @@ class TransitApi {
     }
 
     private fun get(url: String, gmb: Boolean = false, connectMs: Int = 2500, readMs: Int = 3500): String {
-        val client = httpClient.newBuilder()
-            .connectTimeout(connectMs.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS)
-            .build()
+        val client = clientFor(connectMs, readMs)
         val builder = Request.Builder()
             .url(url)
             .get()
@@ -710,18 +712,92 @@ class TransitApi {
         val routes: MutableList<Route> = mutableListOf(),
     )
 
+    private class CoalescedCache<T>(
+        private val ttlMs: Long,
+        private val maxEntries: Int = 32,
+    ) {
+        private class Entry<T>(val value: T, val atMs: Long)
+
+        private val entries = ConcurrentHashMap<String, Entry<T>>()
+        private val inFlight = ConcurrentHashMap<String, CompletableFuture<T>>()
+
+        fun getOrFetch(key: String, fetch: () -> T): T {
+            val now = System.nanoTime() / 1_000_000L
+            entries[key]?.let { cached ->
+                if (now - cached.atMs <= ttlMs) return cached.value
+            }
+            val mine = CompletableFuture<T>()
+            val existing = inFlight.putIfAbsent(key, mine)
+            if (existing != null) {
+                return try {
+                    existing.get()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw (e.cause ?: e)
+                }
+            }
+            return try {
+                val value = fetch()
+                val doneAt = System.nanoTime() / 1_000_000L
+                if (entries.size >= maxEntries) {
+                    entries.entries.removeIf { doneAt - it.value.atMs > ttlMs }
+                    if (entries.size >= maxEntries) entries.clear()
+                }
+                entries[key] = Entry(value, doneAt)
+                mine.complete(value)
+                value
+            } catch (t: Throwable) {
+                mine.completeExceptionally(t)
+                throw t
+            } finally {
+                inFlight.remove(key, mine)
+            }
+        }
+    }
+
     companion object {
         private const val WUSPER = "https://wusper.com/api/eta"
         private const val ROUTE_GEO_URL = "https://eta.wusper.com/api/v1/maps/real/draw/routes/"
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; WusperETA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
-        // Shared client keeps HTTP/2 + connection pool across calls (replaces per-call HttpURLConnection.disconnect).
+        // Shared client keeps HTTP/2 + generous keep-alive pool across concurrent ETA waves.
         private val httpClient: OkHttpClient = OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(16, 2, TimeUnit.MINUTES))
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
+        private val fastClient: OkHttpClient = httpClient.newBuilder()
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(3500, TimeUnit.MILLISECONDS)
+            .build()
+        private val searchClient: OkHttpClient = httpClient.newBuilder()
+            .connectTimeout(10_000, TimeUnit.MILLISECONDS)
+            .readTimeout(20_000, TimeUnit.MILLISECONDS)
+            .build()
+        private val geoClient: OkHttpClient = httpClient.newBuilder()
+            .connectTimeout(8_000, TimeUnit.MILLISECONDS)
+            .readTimeout(45_000, TimeUnit.MILLISECONDS)
+            .build()
+
+        private val lrtCache = CoalescedCache<List<LrtCall>>(ttlMs = 4_000L, maxEntries = 32)
+        private val gmbStopCache = CoalescedCache<String>(ttlMs = 4_000L, maxEntries = 48)
+
+        private fun clientFor(connectMs: Int, readMs: Int): OkHttpClient = when {
+            connectMs == 2500 && readMs == 3500 -> fastClient
+            connectMs == 4000 && readMs == 8000 -> httpClient
+            connectMs == 10_000 && readMs == 20_000 -> searchClient
+            connectMs == 8000 && readMs == 45_000 -> geoClient
+            else -> httpClient.newBuilder()
+                .connectTimeout(connectMs.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS)
+                .build()
+        }
+
+        /** Pre-initializes OkHttp Dispatcher/SSL/ConnectionPool off the main thread during cold boot. */
+        fun warmClient() {
+            fastClient.connectionPool
+        }
     }
 }
 

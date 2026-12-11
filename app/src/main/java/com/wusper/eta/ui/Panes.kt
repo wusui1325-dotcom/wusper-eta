@@ -526,9 +526,6 @@ private fun SearchNote(text: String, retry: (() -> Unit)? = null) {
 private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
     val bound = if (route.dest.isBlank()) "" else stringResource(R.string.bound_to, route.dest)
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.985f) else rememberPressScale(pressed, 0.98f)
-    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "srBg")
     val hasBusLogo = route.co.isNotBlank() && route.co != "LRT" && route.co != "MTR"
     val rowContent: @Composable () -> Unit = {
         val glassPalette = LocalLiquidGlassPalette.current
@@ -608,6 +605,9 @@ private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
         }
         return
     }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "srBg")
     Box(
         Modifier
             .fillMaxWidth()
@@ -624,9 +624,6 @@ private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
 @Composable
 private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.985f) else rememberPressScale(pressed, 0.98f)
-    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "nrBg")
     val rowContent: @Composable () -> Unit = {
         Row(
             Modifier
@@ -668,6 +665,9 @@ private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick:
         }
         return
     }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "nrBg")
     Box(
         Modifier
             .fillMaxWidth()
@@ -774,9 +774,6 @@ fun SavedPane(model: AppModel) {
 @Composable
 private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.985f) else rememberPressScale(pressed, 0.98f)
-    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "recentBg")
     val icon = opIcon(if (item.line.isNotBlank()) "MTR" else item.co)
     val hasBusLogo = item.line.isBlank() && item.co.isNotBlank() && item.co != "LRT" && item.co != "MTR"
     val rowContent: @Composable () -> Unit = {
@@ -862,6 +859,9 @@ private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> 
         }
         return
     }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "recentBg")
     Box(
         Modifier
             .fillMaxWidth()
@@ -1574,7 +1574,7 @@ private fun CompactStop(stop: Stop, selected: Boolean, onClick: () -> Unit) {
     val chips = stop.routes.map { it.route }.distinct().take(6).joinToString("  ")
     if (Ink.isLiquidGlass) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, tinted = selected) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, tinted = selected, interactive = true) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -1643,7 +1643,7 @@ private fun CompactMtr(station: MtrStop, onClick: () -> Unit) {
     }
     if (Ink.isLiquidGlass) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { rowBody() }
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, interactive = true) { rowBody() }
         }
         return
     }
@@ -1704,9 +1704,6 @@ private fun SideRow(label: String, trains: List<com.wusper.eta.data.MtrTrain>, o
 @Composable
 private fun SavedRow(saved: SavedStop, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.985f) else rememberPressScale(pressed, 0.98f)
-    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "savedBg")
     val rowInner: @Composable () -> Unit = {
         Row(
             Modifier
@@ -1734,6 +1731,9 @@ private fun SavedRow(saved: SavedStop, onClick: () -> Unit) {
         }
         return
     }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.98f)
+    val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "savedBg")
     Box(
         Modifier
             .fillMaxWidth()

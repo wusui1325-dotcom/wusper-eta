@@ -206,6 +206,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             cornerRadius = 22.dp,
+                            interactive = true,
                         ) { rowContent() }
                     } else {
                         Box(

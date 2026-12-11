@@ -748,7 +748,7 @@ fun GlassSlideToConfirm(
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
-                    lensLayer.record(density = Density(density, fontScale), layoutDirection = layoutDirection, size = IntSize(devW.coerceIn(2, 4096), devH.coerceIn(2, 4096))) {
+                    val ok = com.onemorethink.liquidglass.engine.recordLayerSafe(lensLayer, devW, devH) {
                         drawRect(color = surfaceColor)
                         if (mirror && backdrop != null && backdrop.hasContent && !backdrop.layer.isReleased && backdrop.layer !== lensLayer) {
                             val relX = originHolder.offset.x - backdrop.originInRoot.x - padXPx
@@ -759,8 +759,12 @@ fun GlassSlideToConfirm(
                         }
                         drawTrackScene(padXPx, padTopPx)
                     }
-                    translate(left = -padXPx, top = -padTopPx) {
-                        drawLayer(lensLayer)
+                    if (ok) {
+                        translate(left = -padXPx, top = -padTopPx) {
+                            drawLayer(lensLayer)
+                        }
+                    } else {
+                        drawTrackScene(0f, 0f)
                     }
                 } else {
                     // Ultra-fast idle resting frosted white glass disc (0 GPU shader cost during shimmer!)
