@@ -76,6 +76,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     val mtrLive = mutableStateMapOf<String, TrainBoard>()
     var detail by mutableStateOf<RouteFocus?>(null)
     var detailStops by mutableStateOf<List<DetailStop>>(emptyList())
+    /** Real map path from eta-route-geometry Worker (Google). Empty = stop-to-stop fallback. */
+    var detailPathPoints by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
     val detailNext = mutableStateMapOf<String, EtaSlot?>()
     val detailTimes = mutableStateMapOf<String, List<EtaSlot>>()
     val detailTransfers = mutableStateMapOf<String, List<String>>()
@@ -609,6 +611,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         val token = detailToken
         detail = focus
         detailStops = emptyList()
+        detailPathPoints = emptyList()
         detailNext.clear()
         detailTimes.clear()
         detailTransfers.clear()
@@ -943,6 +946,26 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }
     }
 
+    private suspend fun loadDetailGeometry(
+        token: Int,
+        co: String,
+        route: String,
+        dir: String,
+        serviceType: String,
+        routeId: String,
+        side: String,
+        stops: List<DetailStop>,
+    ) {
+        val along = stops.map { AlongStop(co, it.id, it.name, it.lat, it.lng, it.seq) }
+        val geo = try {
+            api.routeGeometry(co, route, dir, serviceType, routeId, side, along)
+        } catch (_: Exception) {
+            null
+        }
+        if (token != detailToken) return
+        detailPathPoints = geo?.points.orEmpty()
+    }
+
     private suspend fun loadBusDetail(route: Route, token: Int) {
         if (route.co == "LRT") {
             loadLrtDetail(route, token)
@@ -956,9 +979,13 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         if (token != detailToken) return
         val ordered = stops.inStopOrder { it.seq }
         detailStops = ordered.map { DetailStop(it.id, it.name, it.lat, it.lng, it.seq) }
+        detailPathPoints = emptyList()
         detailFares.clear()
         detailFares.putAll(resolveStopFares(ordered, emptyMap()))
         detailReady = true
+        scope.launch(Dispatchers.IO) {
+            loadDetailGeometry(token, route.co, route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
+        }
         scope.launch(Dispatchers.IO) {
             val bySeq = try {
                 api.fares(route)
@@ -999,8 +1026,12 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailStops = stations.mapIndexed { i, station ->
             DetailStop(station.sta, station.name, station.lat, station.lng, i + 1)
         }.inStopOrder { it.seq }
+        detailPathPoints = emptyList()
         detailFares.clear()
         detailReady = true
+        scope.launch(Dispatchers.IO) {
+            loadDetailGeometry(token, "MTR", focus.code, focus.side, "1", "", focus.side, detailStops)
+        }
         val gate = Semaphore(6)
         coroutineScope {
         detailStops.forEach { stop ->

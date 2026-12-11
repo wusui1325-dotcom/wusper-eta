@@ -458,6 +458,69 @@ class TransitApi {
         return out.sortedWith(compareBy({ routeRank(it.route) }, { it.route }))
     }
 
+
+    data class RouteGeometry(
+        val polyline: String,
+        val points: List<Pair<Double, Double>>,
+        val source: String,
+        val mode: String,
+    )
+
+    /** Real route path for detail-page map, from eta-route-geometry Worker (Google cached 30d). */
+    suspend fun routeGeometry(
+        co: String,
+        route: String,
+        dir: String,
+        serviceType: String,
+        routeId: String,
+        side: String,
+        stops: List<AlongStop>,
+    ): RouteGeometry? = withContext(Dispatchers.IO) {
+        if (stops.count { it.lat != 0.0 && it.lng != 0.0 } < 2) return@withContext null
+        val payload = JSONObject()
+            .put("co", co)
+            .put("route", route)
+            .put("dir", dir)
+            .put("service_type", serviceType)
+            .put("route_id", routeId)
+            .put("side", side)
+            .put(
+                "stops",
+                JSONArray().also { arr ->
+                    stops.forEach { s ->
+                        if (s.lat == 0.0 && s.lng == 0.0) return@forEach
+                        arr.put(
+                            JSONObject()
+                                .put("lat", s.lat)
+                                .put("lng", s.lng)
+                                .put("seq", s.seq),
+                        )
+                    }
+                },
+            )
+        val raw = try {
+            post(ROUTE_GEO_URL, payload.toString(), connectMs = 8000, readMs = 45000)
+        } catch (_: Exception) {
+            return@withContext null
+        }
+        val o = try { JSONObject(raw) } catch (_: Exception) { return@withContext null }
+        if (!o.optBoolean("ok", false)) return@withContext null
+        val poly = o.optString("polyline")
+        if (poly.isBlank()) return@withContext null
+        val pts = buildList {
+            val arr = o.optJSONArray("points")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONArray(i) ?: continue
+                    if (row.length() >= 2) add(row.optDouble(0) to row.optDouble(1))
+                }
+            }
+            if (isEmpty()) addAll(decodePolyline(poly))
+        }
+        if (pts.size < 2) return@withContext null
+        RouteGeometry(poly, pts, o.optString("source"), o.optString("mode"))
+    }
+
     suspend fun computeRoute(origin: Place, dest: Place, mode: String): TripPlan? = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("origin", endpoint(origin))
@@ -593,11 +656,11 @@ class TransitApi {
         }
     }
 
-    private fun post(url: String, json: String): String {
+    private fun post(url: String, json: String, connectMs: Int = 4000, readMs: Int = 8000): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 4000
-            readTimeout = 8000
+            connectTimeout = connectMs
+            readTimeout = readMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
@@ -656,6 +719,7 @@ class TransitApi {
 
     companion object {
         private const val WUSPER = "https://wusper.com/api/eta"
+        private const val ROUTE_GEO_URL = "https://eta.wusper.com/api/v1/maps/real/draw/routes/"
     }
 }
 

@@ -251,6 +251,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 hereLat = model.lat,
                 hereLng = model.lng,
                 focusStopId = focus.focusStopId,
+                pathPoints = model.detailPathPoints,
                 onStop = { key ->
                     val index = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
                     if (index >= 0) jump(index)
@@ -776,10 +777,11 @@ private fun RouteStopMap(
     hereLat: Double,
     hereLng: Double,
     focusStopId: String,
+    pathPoints: List<Pair<Double, Double>>,
     onStop: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    GoogleRouteMap(stops, hereLat, hereLng, focusStopId, onStop, modifier)
+    GoogleRouteMap(stops, hereLat, hereLng, focusStopId, pathPoints, onStop, modifier)
 }
 
 @Composable
@@ -788,6 +790,7 @@ private fun GoogleRouteMap(
     hereLat: Double,
     hereLng: Double,
     focusStopId: String,
+    pathPoints: List<Pair<Double, Double>>,
     onStop: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -836,9 +839,9 @@ private fun GoogleRouteMap(
         }
     }
     AndroidView(factory = { mapView }, modifier = modifier)
-    LaunchedEffect(map, stops) {
+    LaunchedEffect(map, stops, pathPoints) {
         val google = map ?: return@LaunchedEffect
-        placeStops(google, stops, icons) { onStopNow.value(it) }
+        placeStops(google, stops, icons, pathPoints) { onStopNow.value(it) }
     }
     LaunchedEffect(map, stops, hereLat, hereLng, focusStopId, followed) {
         val google = map ?: return@LaunchedEffect
@@ -866,6 +869,7 @@ private fun placeStops(
     google: GoogleMap,
     stops: List<DetailStop>,
     icons: MutableMap<Int, com.google.android.gms.maps.model.BitmapDescriptor>,
+    pathPoints: List<Pair<Double, Double>>,
     onStop: (String) -> Unit,
 ) {
     google.clear()
@@ -874,7 +878,8 @@ private fun placeStops(
         true
     }
     val valid = stops.filter { it.lat != 0.0 && it.lng != 0.0 }
-    if (valid.size >= 2) {
+    val path = pathPoints.filter { it.first != 0.0 || it.second != 0.0 }
+    if (path.size >= 2 || valid.size >= 2) {
         val poly = PolylineOptions()
             .color(android.graphics.Color.argb(210, 11, 11, 12))
             .width(10f)
@@ -882,7 +887,13 @@ private fun placeStops(
             .endCap(RoundCap())
             .jointType(JointType.ROUND)
             .zIndex(1f)
-        valid.forEach { poly.add(LatLng(it.lat, it.lng)) }
+        if (path.size >= 2) {
+            // Real geometry from eta.wusper.com Worker (Google Routes, cached 30d).
+            path.forEach { poly.add(LatLng(it.first, it.second)) }
+        } else {
+            // Graceful fallback only when Worker/Google geometry is missing.
+            valid.forEach { poly.add(LatLng(it.lat, it.lng)) }
+        }
         google.addPolyline(poly)
     }
     valid.forEach { stop ->
