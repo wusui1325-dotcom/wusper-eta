@@ -75,20 +75,50 @@ float sdRoundBox(float2 p, float2 b, float r) {
 
 half4 main(float2 fragCoord) {
     float2 px = fragCoord;
-    float2 p = px / max(uUnit, 1e-4);
     float4 base = sampleBack(px);
+    if (uLensOn <= 0.001) {
+        return half4(base);
+    }
 
+    float2 p = px / max(uUnit, 1e-4);
     float2 local = (p - uCenter) / max(uStretch, float2(1e-3));
     float dist = sdRoundBox(local, uHalf, uRadius);
 
+    // AA mask computed BEFORE heavy refraction/shading so outer pixels skip all interior math!
+    float aa = max(uDevicePx, 1e-4);
+    float mask = (1.0 - smoothstep(-aa, aa, dist)) * uLensOn;
+
+    // Drop shadow (tight + ambient, faded 14px inside canvas edges)
+    float ny = local.y / max(uHalf.y, 1e-3);
+    float4 outside = base;
+    if (uShOp > 1e-4 && dist > -4.0) {
+        float dNear = sdRoundBox(local - float2(0.0, uShOff), uHalf, uRadius);
+        float dFar = sdRoundBox(local - float2(0.0, uShOff * 1.6), uHalf, uRadius);
+        float shNear = (1.0 - smoothstep(-6.0, max(uShSoft, 1e-3), dNear)) * uShOp;
+        float shFar = (1.0 - smoothstep(-10.0, max(uShSoft * 1.5, 1e-3), dFar)) * uShOp;
+        float shV = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
+        float shOut = smoothstep(-4.0, 14.0, dist);
+        float edgeFade = smoothstep(0.0, 14.0, min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y)));
+        float shTotal = clamp((shNear + shFar) * shV * shOut, 0.0, 0.85) * edgeFade * uLensOn;
+        if (shTotal > 1e-4) {
+            float keep = pow(max(clamp(1.0 - shTotal, 0.0, 1.0), 1e-5), 0.4545454545);
+            outside = float4(base.rgb * keep, base.a + (1.0 - base.a) * (1.0 - keep));
+        }
+    }
+    if (mask <= 0.0) {
+        float a0 = clamp(outside.a, 0.0, 1.0);
+        return half4(clamp(outside.rgb, 0.0, a0), a0);
+    }
+
     // Bevel height field (centre flatness 1.4 -> inverse 0.71428571)
-    float t0 = pow(max(clamp(-dist / max(uBevel, 1e-3), 0.0, 1.0), 1e-5), 0.7142857143);
+    float invBevel = 1.0 / max(uBevel, 1e-3);
+    float t0 = pow(max(clamp(-dist * invBevel, 0.0, 1.0), 1e-5), 0.7142857143);
     float h = sqrt(max(1.0 - (1.0 - t0) * (1.0 - t0), 0.0));
 
     float dx = sdRoundBox(local + float2(1.25, 0.0), uHalf, uRadius);
     float dy = sdRoundBox(local + float2(0.0, 1.25), uHalf, uRadius);
-    float tx = pow(max(clamp(-dx / max(uBevel, 1e-3), 0.0, 1.0), 1e-5), 0.7142857143);
-    float ty = pow(max(clamp(-dy / max(uBevel, 1e-3), 0.0, 1.0), 1e-5), 0.7142857143);
+    float tx = pow(max(clamp(-dx * invBevel, 0.0, 1.0), 1e-5), 0.7142857143);
+    float ty = pow(max(clamp(-dy * invBevel, 0.0, 1.0), 1e-5), 0.7142857143);
     float hx = sqrt(max(1.0 - (1.0 - tx) * (1.0 - tx), 0.0));
     float hy = sqrt(max(1.0 - (1.0 - ty) * (1.0 - ty), 0.0));
     float3 normal = normalize(float3(-((float2(hx - h, hy - h) / 1.25) * 42.0), 1.0));
@@ -98,29 +128,40 @@ half4 main(float2 fragCoord) {
     float2 sdfSlope = float2(dx - dist, dy - dist);
     float2 sdfDir = dot(sdfSlope, sdfSlope) > 1e-10 ? normalize(sdfSlope) : float2(0.0, -1.0);
 
-    // Chromatic refraction
-    float2 refr = -(sdfDir * uRefract * pow(max(edge, 1e-5), 1.6));
-    float2 origin = uCenter + uShift;
-    float2 magnified = local / (uMag * h + 1.0);
-    float disp = uDisp * 0.35;
-
-    float4 texelR = sampleBack((origin + magnified + refr * (1.0 + disp)) * uUnit);
-    float4 texelG = sampleBack((origin + magnified + refr) * uUnit);
-    float4 texelB = sampleBack((origin + magnified + refr * (1.0 - disp)) * uUnit);
-    float3 glass = float3(
-        texelR.r + (1.0 - texelR.a) * uSurface.r,
-        texelG.g + (1.0 - texelG.a) * uSurface.g,
-        texelB.b + (1.0 - texelB.a) * uSurface.b
-    );
-
-    // Top reflection
+    // Chromatic refraction (skipped when 100% frosted)
     float nx = local.x / max(uHalf.x, 1e-3);
-    float ny = local.y / max(uHalf.y, 1e-3);
-    float topFactor = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uTopRefl * 0.6 + 0.02;
-    glass *= pow(max(clamp(float3(1.0) - float3(1.0, 1.0, 0.72) * topFactor, 0.0, 1.0), float3(1e-5)), float3(0.4545454545));
+    float3 glass;
+    if (uFrost >= 0.995) {
+        glass = mix(uFrostCenter, uFrostEdge, pow(max(depth, 1e-5), 1.6));
+    } else {
+        float2 refr = -(sdfDir * uRefract * pow(max(edge, 1e-5), 1.6));
+        float2 origin = uCenter + uShift;
+        float2 magnified = local / (uMag * h + 1.0);
+        float disp = uDisp * 0.35;
 
-    // Frosted resting state (radial depth gradient)
-    glass = mix(glass, mix(uFrostCenter, uFrostEdge, pow(max(depth, 1e-5), 1.6)), uFrost);
+        if (disp < 1e-4) {
+            float4 texel = sampleBack((origin + magnified + refr) * uUnit);
+            glass = texel.rgb + (1.0 - texel.a) * uSurface;
+        } else {
+            float4 texelR = sampleBack((origin + magnified + refr * (1.0 + disp)) * uUnit);
+            float4 texelG = sampleBack((origin + magnified + refr) * uUnit);
+            float4 texelB = sampleBack((origin + magnified + refr * (1.0 - disp)) * uUnit);
+            glass = float3(
+                texelR.r + (1.0 - texelR.a) * uSurface.r,
+                texelG.g + (1.0 - texelG.a) * uSurface.g,
+                texelB.b + (1.0 - texelB.a) * uSurface.b
+            );
+        }
+
+        // Top reflection
+        float topFactor = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uTopRefl * 0.6 + 0.02;
+        glass *= pow(max(clamp(float3(1.0) - float3(1.0, 1.0, 0.72) * topFactor, 0.0, 1.0), float3(1e-5)), float3(0.4545454545));
+
+        // Frosted resting state (radial depth gradient)
+        if (uFrost > 1e-4) {
+            glass = mix(glass, mix(uFrostCenter, uFrostEdge, pow(max(depth, 1e-5), 1.6)), uFrost);
+        }
+    }
 
     // Inner shading (3 darkening bands)
     float up = clamp(-sdfDir.y, 0.0, 1.0);
@@ -160,30 +201,32 @@ half4 main(float2 fragCoord) {
         glass = mix(glass, float3(1.0), clamp(lAmt, 0.0, 1.0));
     }
 
-    // AA mask
-    float aa = max(uDevicePx, 1e-4);
-    float mask = (1.0 - smoothstep(-aa, aa, dist)) * uLensOn;
-
-    // Drop shadow (tight + ambient, faded 14px inside canvas edges)
-    float dNear = sdRoundBox(local - float2(0.0, uShOff), uHalf, uRadius);
-    float dFar = sdRoundBox(local - float2(0.0, uShOff * 1.6), uHalf, uRadius);
-    float shNear = (1.0 - smoothstep(-6.0, max(uShSoft, 1e-3), dNear)) * uShOp;
-    float shFar = (1.0 - smoothstep(-10.0, max(uShSoft * 1.5, 1e-3), dFar)) * uShOp;
-    float shV = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
-    float shOut = smoothstep(-4.0, 14.0, dist);
-    float edgeFade = smoothstep(0.0, 14.0, min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y)));
-    float shTotal = clamp((shNear + shFar) * shV * shOut, 0.0, 0.85) * edgeFade * uLensOn;
-    float keep = pow(max(clamp(1.0 - shTotal, 0.0, 1.0), 1e-5), 0.4545454545);
-
-    float4 outside = float4(base.rgb * keep, base.a + (1.0 - base.a) * (1.0 - keep));
     float4 col = mix(outside, float4(clamp(glass, 0.0, 1.0), 1.0), mask);
     float aOut = clamp(col.a, 0.0, 1.0);
     return half4(clamp(col.rgb, 0.0, aOut), aOut);
 }
 """
 
+    private val pooledShader = ThreadLocal<RuntimeShader>()
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun create(): RuntimeShader = RuntimeShader(AGSL)
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun acquire(): RuntimeShader {
+        var s = pooledShader.get()
+        if (s == null) {
+            s = RuntimeShader(AGSL)
+            pooledShader.set(s)
+        }
+        return s
+    }
+
+    fun prewarm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { acquire() }
+        }
+    }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun bindUniforms(
@@ -236,25 +279,26 @@ half4 main(float2 fragCoord) {
 }
 
 /**
+ * Lightweight draw-phase cache for [drawControlGlass] so idle controls (Checkbox, Switch,
+ * RangeSlider) skip `RenderEffect.createRuntimeShaderEffect(...)` and `layer.record(...)`
+ * completely during scrolling or unrelated recompositions!
+ */
+class ControlGlassCache {
+    var hasRecorded: Boolean = false
+    var lastDevW: Int = 0
+    var lastDevH: Int = 0
+    var lastCacheKey: Long = Long.MIN_VALUE
+
+    fun invalidate() {
+        hasRecorded = false
+        lastCacheKey = Long.MIN_VALUE
+    }
+}
+
+/**
  * Renders a control's scene (`drawBg`) through [ControlGlassShader] on API 33+,
  * or a crisp fallback pill/cap on API 26–32.
  */
-/** Zero-visual-loss RenderNode frame cache for [drawControlGlass]. */
-class ControlGlassCache {
-    var devW: Int = -1
-    var devH: Int = -1
-    var unitPx: Float = -1f
-    var lens: ControlLensState? = null
-    var tokens: ControlThemeTokens? = null
-    var surfaceRgb: Rgb? = null
-    var lightXDu: Float = 0f
-    var lightYDu: Float = 0f
-    var lightRDu: Float = 1f
-    var lightAmt: Float = 0f
-    var contentKey: Any? = null
-    var valid: Boolean = false
-}
-
 fun DrawScope.drawControlGlass(
     canvasWidthDp: Float,
     canvasHeightDp: Float,
@@ -271,29 +315,23 @@ fun DrawScope.drawControlGlass(
     lightRDu: Float = 1f,
     lightAmt: Float = 0f,
     cache: ControlGlassCache? = null,
-    contentKey: Any? = null,
+    cacheKey: Long = 0L,
+    forceRedraw: Boolean = true,
     drawBg: DrawScope.() -> Unit,
 ) {
     val devW = max(2, (canvasWidthDp * density).roundToInt())
     val devH = max(2, (canvasHeightDp * density).roundToInt())
     val unitPx = unitDp * density
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-        val hit = cache != null &&
-            cache.valid &&
-            cache.devW == devW &&
-            cache.devH == devH &&
-            cache.unitPx == unitPx &&
-            cache.lightXDu == lightXDu &&
-            cache.lightYDu == lightYDu &&
-            cache.lightRDu == lightRDu &&
-            cache.lightAmt == lightAmt &&
-            cache.contentKey == contentKey &&
-            cache.lens == lens &&
-            cache.tokens == tokens &&
-            cache.surfaceRgb == surfaceRgb
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null && !layer.isReleased) {
+        val canReuse = cache != null &&
+            !forceRedraw &&
+            cache.hasRecorded &&
+            cache.lastDevW == devW &&
+            cache.lastDevH == devH &&
+            cache.lastCacheKey == cacheKey
 
-        if (!hit) {
+        if (!canReuse) {
             ControlGlassShader.bindUniforms(
                 shader = shader,
                 devW = devW.toFloat(),
@@ -310,26 +348,14 @@ fun DrawScope.drawControlGlass(
             layer.renderEffect = RenderEffect
                 .createRuntimeShaderEffect(shader, "uBack")
                 .asComposeRenderEffect()
-            layer.record(
-                density = Density(density, fontScale),
-                layoutDirection = layoutDirection,
-                size = IntSize(devW, devH),
-            ) {
+            layer.record(density = Density(density, fontScale), layoutDirection = layoutDirection, size = IntSize(devW.coerceIn(2, 4096), devH.coerceIn(2, 4096))) {
                 drawBg()
             }
             if (cache != null) {
-                cache.devW = devW
-                cache.devH = devH
-                cache.unitPx = unitPx
-                cache.lens = lens
-                cache.tokens = tokens
-                cache.surfaceRgb = surfaceRgb
-                cache.lightXDu = lightXDu
-                cache.lightYDu = lightYDu
-                cache.lightRDu = lightRDu
-                cache.lightAmt = lightAmt
-                cache.contentKey = contentKey
-                cache.valid = true
+                cache.hasRecorded = true
+                cache.lastDevW = devW
+                cache.lastDevH = devH
+                cache.lastCacheKey = cacheKey
             }
         }
         translate(left = offsetXDp * density, top = offsetYDp * density) {

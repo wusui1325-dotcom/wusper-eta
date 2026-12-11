@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -32,17 +31,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.engine.GlassHapticKind
 import com.onemorethink.liquidglass.engine.GlassLight
 import com.onemorethink.liquidglass.engine.GlassSprings
 import com.onemorethink.liquidglass.engine.LocalGlassIsDark
 import com.onemorethink.liquidglass.engine.LocalGlassSurfaceColor
 import com.onemorethink.liquidglass.engine.Spring
 import com.onemorethink.liquidglass.engine.clamp
+import com.onemorethink.liquidglass.engine.rememberGlassHaptics
 import com.onemorethink.liquidglass.engine.stepSpring
 import com.onemorethink.liquidglass.engine.toRgb
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 enum class GlassSwitchSize(val heightDp: Float) {
     Sm(22f),
@@ -80,63 +83,78 @@ fun GlassSwitch(
     val knobH = 51f
     val pad = (trackH - knobH) / 2f // 4.5
     val travel = trackW - knobW - 2f * pad // 47
-    val marginX = 60f
-    val marginTop = 50f
-    val marginBottom = 130f
+    val marginX = 56f
+    val marginTop = 48f
+    val marginBottom = 96f
     val unitDp = size.heightDp / trackH
 
-    val posSpring = remember { Spring(if (checked) 1f else 0f, 0f) }
-    val pressSpring = remember { Spring(0f, 0f) }
-    val lightSpring = remember { Spring(0f, 0f) }
-    var pressed by remember { mutableStateOf(false) }
-    var dragPos by remember { mutableStateOf<Float?>(null) }
-    var frameTick by remember { mutableLongStateOf(0L) }
-
-    val layer = rememberGraphicsLayer()
-    val cache = remember { ControlGlassCache() }
-    val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ControlGlassShader.create() else null
-    }
-
-    val targetPos = dragPos ?: if (checked) 1f else 0f
-    val needsTick = pressed || dragPos != null ||
-        abs(posSpring.x - targetPos) > 5e-4f || abs(posSpring.v) > 0.005f ||
-        abs(pressSpring.x) > 5e-4f || abs(pressSpring.v) > 0.005f ||
-        abs(lightSpring.x) > 5e-4f
-
-    LaunchedEffect(needsTick, targetPos, pressed, dragPos, knobBounce) {
-        if (!needsTick) return@LaunchedEffect
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                lastNanos = now
-
-                val isDragging = dragPos != null
-                val mPos = if (isDragging) {
-                    stepSpring(posSpring, dragPos ?: targetPos, 40f, 1f, dt)
-                } else {
-                    stepSpring(posSpring, if (checked) 1f else 0f, 15f, clamp(1f - knobBounce, 0.05f, 1f), dt)
-                }
-                val travelling = !isDragging && abs(posSpring.x - (if (checked) 1f else 0f)) > 0.08f
-                val mPress = stepSpring(pressSpring, if (pressed || travelling) 1f else 0f, GlassSprings.Press, dt)
-                val lOmega = (2f * PI.toFloat()) / if (pressed) GlassLight.RISE else GlassLight.FADE
-                val lZeta = if (pressed) clamp(1f - GlassLight.RISE_BOUNCE, 0.05f, 1f) else 1f
-                val mLight = stepSpring(lightSpring, if (pressed && GlassLight.on) 1f else 0f, lOmega, lZeta, dt)
-
-                frameTick++
-                if (!mPos && !mPress && !mLight && !pressed && dragPos == null) return@withFrameNanos
-            }
-            if (!pressed && dragPos == null &&
-                abs(posSpring.x - (if (checked) 1f else 0f)) <= 5e-4f && abs(posSpring.v) <= 0.005f &&
-                abs(pressSpring.x) <= 5e-4f && abs(pressSpring.v) <= 0.005f && abs(lightSpring.x) <= 5e-4f
-            ) break
+    val sim = remember {
+        object {
+            val posSpring = Spring(if (checked) 1f else 0f, 0f)
+            val pressSpring = Spring(0f, 0f)
+            val lightSpring = Spring(0f, 0f)
+            var pressed = false
+            var dragPos: Float? = null
+            var animating = false
         }
     }
+    val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
+    var frameTick by remember { mutableLongStateOf(0L) }
 
     val currentChecked by rememberUpdatedState(checked)
     val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
     val currentUnitDp by rememberUpdatedState(unitDp)
+    val currentKnobBounce by rememberUpdatedState(knobBounce)
+
+    val haptics = rememberGlassHaptics()
+    val layer = rememberGraphicsLayer()
+    val glassCache = remember { ControlGlassCache() }
+    val shader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { ControlGlassShader.acquire() }.getOrNull() else null
+    }
+
+    LaunchedEffect(checked) {
+        val target = if (checked) 1f else 0f
+        if (abs(sim.posSpring.x - target) > 5e-4f) {
+            wakeChannel.trySend(Unit)
+        }
+    }
+
+    // Single never-restarting physics loop — silky dragging & flicking + 0% idle CPU!
+    LaunchedEffect(Unit) {
+        while (true) {
+            wakeChannel.receive()
+            sim.animating = true
+            var lastNanos = 0L
+            while (true) {
+                var keepRunning = false
+                withFrameNanos { now ->
+                    val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    lastNanos = now
+
+                    val chGoal = if (currentChecked) 1f else 0f
+                    val dPos = sim.dragPos
+                    val isDragging = dPos != null
+                    val mPos = if (isDragging) {
+                        stepSpring(sim.posSpring, dPos!!, 40f, 1f, dt)
+                    } else {
+                        stepSpring(sim.posSpring, chGoal, 15f, clamp(1f - currentKnobBounce, 0.05f, 1f), dt)
+                    }
+                    val travelling = !isDragging && abs(sim.posSpring.x - chGoal) > 0.08f
+                    val mPress = stepSpring(sim.pressSpring, if (sim.pressed || travelling) 1f else 0f, GlassSprings.Press, dt)
+                    val lOmega = (2f * PI.toFloat()) / if (sim.pressed) GlassLight.RISE else GlassLight.FADE
+                    val lZeta = if (sim.pressed) clamp(1f - GlassLight.RISE_BOUNCE, 0.05f, 1f) else 1f
+                    val mLight = stepSpring(sim.lightSpring, if (sim.pressed && GlassLight.on) 1f else 0f, lOmega, lZeta, dt)
+
+                    frameTick++
+                    keepRunning = mPos || mPress || mLight || sim.pressed || isDragging
+                }
+                if (!keepRunning) break
+            }
+            sim.animating = false
+            frameTick++
+        }
+    }
 
     Row(
         modifier = modifier.alpha(if (disabled) 0.4f else 1f),
@@ -146,13 +164,15 @@ fun GlassSwitch(
         Box(
             modifier = Modifier
                 .size(width = (trackW * unitDp).dp, height = size.heightDp.dp)
-                .pointerInput(disabled) {
+                .pointerInput(disabled, haptics) {
                     if (disabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        pressed = true
+                        down.consume()
+                        sim.pressed = true
+                        wakeChannel.trySend(Unit)
                         val downX = down.position.x / density
-                        val startPos = posSpring.x
+                        val startPos = sim.posSpring.x
                         var moved = false
                         val samples = ArrayDeque<Pair<Long, Float>>()
                         samples.addLast(System.currentTimeMillis() to downX)
@@ -161,12 +181,13 @@ fun GlassSwitch(
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull { it.id == down.id }
                             if (ch == null || !ch.pressed) {
-                                pressed = false
+                                sim.pressed = false
                                 val nowMs = System.currentTimeMillis()
-                                val finalDrag = dragPos
-                                dragPos = null
+                                val finalDrag = sim.dragPos
+                                sim.dragPos = null
                                 val wasChecked = currentChecked
                                 if (!moved) {
+                                    haptics.fire(GlassHapticKind.Toggle)
                                     currentOnCheckedChange(!wasChecked)
                                 } else {
                                     val oldest = samples.firstOrNull { nowMs - it.first <= 160L } ?: samples.firstOrNull()
@@ -178,8 +199,12 @@ fun GlassSwitch(
                                         0f
                                     }
                                     val next = if (abs(speed) >= 0.11f) speed > 0f else (finalDrag ?: 0f) > 0.5f
-                                    if (next != wasChecked) currentOnCheckedChange(next)
+                                    if (next != wasChecked) {
+                                        haptics.fire(GlassHapticKind.Toggle)
+                                        currentOnCheckedChange(next)
+                                    }
                                 }
+                                wakeChannel.trySend(Unit)
                                 break
                             }
                             val curX = ch.position.x / density
@@ -187,10 +212,11 @@ fun GlassSwitch(
                             if (!moved && abs(dx) > 3f) moved = true
                             if (moved) {
                                 ch.consume()
-                                dragPos = clamp(startPos + dx / max(travel * currentUnitDp, 1f))
+                                sim.dragPos = clamp(startPos + dx / max(travel * currentUnitDp, 1f))
                                 val nowMs = System.currentTimeMillis()
                                 samples.addLast(nowMs to curX)
                                 while (samples.size > 8 && nowMs - samples.first().first > 120L) samples.removeFirst()
+                                wakeChannel.trySend(Unit)
                             }
                         }
                     }
@@ -203,10 +229,10 @@ fun GlassSwitch(
                         refraction = refraction,
                         cornerRadius = 999f,
                     )
-                    val cx = marginX + pad + knobW / 2f + posSpring.x * travel
+                    val cx = marginX + pad + knobW / 2f + sim.posSpring.x * travel
                     val cy = marginTop + trackH / 2f
                     val lens = pressedControlLens(
-                        press = pressSpring.x,
+                        press = sim.pressSpring.x,
                         restW = knobW,
                         restH = knobH,
                         lensW = knobW * lensScale,
@@ -222,7 +248,13 @@ fun GlassSwitch(
                     val canvasHDp = (trackH + marginTop + marginBottom) * unitDp
                     val fillColor = accentColor ?: tokens.accent
                     val lightSpanDu = clamp(GlassLight.SIZE * 2f * max(lens.hx, lens.hy) * unitDp, GlassLight.SIZE_MIN, GlassLight.SIZE_MAX) / unitDp
-                    val lightAmt = clamp(lightSpring.x) * (if (isDark) GlassLight.STRENGTH_DARK else GlassLight.STRENGTH)
+                    val lightAmt = clamp(sim.lightSpring.x) * (if (isDark) GlassLight.STRENGTH_DARK else GlassLight.STRENGTH)
+
+                    val key = (if (isDark) 1L else 0L) * 31L +
+                        surfaceColor.value.toLong() * 37L +
+                        fillColor.value.toLong() * 41L +
+                        (sim.posSpring.x * 10000f).roundToInt().toLong() * 43L +
+                        size.heightDp.toBits().toLong() * 47L
 
                     drawControlGlass(
                         canvasWidthDp = canvasWDp,
@@ -237,8 +269,9 @@ fun GlassSwitch(
                         shader = shader,
                         lightRDu = lightSpanDu,
                         lightAmt = lightAmt,
-                        cache = cache,
-                        contentKey = Triple(posSpring.x, fillColor, isDark),
+                        cache = glassCache,
+                        cacheKey = key,
+                        forceRedraw = sim.animating || sim.pressed || sim.dragPos != null,
                     ) {
                         val uPx = unitDp * density
                         val tx = marginX * uPx
@@ -253,7 +286,7 @@ fun GlassSwitch(
                             size = Size(tw, th),
                             cornerRadius = rad,
                         )
-                        val op = clamp(posSpring.x)
+                        val op = clamp(sim.posSpring.x)
                         if (op > 0.005f) {
                             drawRoundRect(
                                 color = fillColor.copy(alpha = op),

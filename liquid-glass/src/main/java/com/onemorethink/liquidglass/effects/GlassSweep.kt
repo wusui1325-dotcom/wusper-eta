@@ -26,13 +26,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import com.onemorethink.liquidglass.engine.Rgb
+import com.onemorethink.liquidglass.engine.LocalGlassReducedMotion
 import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.easeSmooth
 import com.onemorethink.liquidglass.engine.hexToRgb
@@ -129,6 +130,7 @@ class GlassSweepController(
 ) {
     internal var rootSizePx: IntSize = IntSize.Zero
     internal var density: Float = 3f
+    internal var reducedMotion: Boolean = false
 
     // Active Gather / Lean state
     internal var gatherFrame by mutableStateOf(GatherFrame(active = false))
@@ -229,6 +231,13 @@ class GlassSweepController(
     ) {
         activeJob?.cancel()
         gatherJob?.cancel()
+        if (reducedMotion) {
+            activeJob = scope.launch {
+                work?.invoke()
+                onChange()
+            }
+            return
+        }
         activeJob = scope.launch {
             val w = rootSizePx.width.toFloat().coerceAtLeast(320f)
             val h = rootSizePx.height.toFloat().coerceAtLeast(560f)
@@ -410,7 +419,11 @@ val LocalGlassSweep = compositionLocalOf<GlassSweepController?> { null }
  * Root wrapper that renders the app content through `GlassGatherShader` (lean & toast ripple)
  * and `GlassWaveShader` / `GlassBandShader` (page sweep & theme toggle transitions) on Android 13+.
  *
- * Performance: completely bypasses offscreen `rootLayer` recording when no transition/gather is active!
+ * Architecture & stability:
+ * - Idle: zero offscreen overhead (direct draw).
+ * - Live gather / wave / band: applies `RenderEffect` directly via native `Modifier.graphicsLayer`
+ *   (no nested `GraphicsLayer.record { drawContent() }` re-entrancy with child `GlassBackdropHost`s!).
+ * - Outgoing snapshot (`captureRequested`): records `rootLayer` for a single clean frame only.
  */
 @Composable
 fun GlassSweepHost(
@@ -420,18 +433,20 @@ fun GlassSweepHost(
     val scope = rememberCoroutineScope()
     val safeDensity = LocalDensity.current
     val density = safeDensity.density
+    val reducedMotion = LocalGlassReducedMotion.current
     val rootLayer = rememberGraphicsLayer()
     val controller = remember(scope, rootLayer) { GlassSweepController(scope, rootLayer) }
     controller.density = density
+    controller.reducedMotion = reducedMotion
 
     val gatherShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassGatherShader.create() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassGatherShader.acquire() }.getOrNull() else null
     }
     val waveShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassWaveShader.createWaveShader() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassWaveShader.acquireWave() else null
     }
     val bandShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassWaveShader.createBandShader() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassWaveShader.acquireBand() else null
     }
 
     CompositionLocalProvider(LocalGlassSweep provides controller) {
@@ -443,79 +458,81 @@ fun GlassSweepHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawWithContent {
+                    .graphicsLayer {
                         val gf = controller.gatherFrame
-                        val needsOffscreen = controller.captureRequested || controller.sweepActive || gf.active
-                        if (!needsOffscreen) {
-                            // Zero-cost direct rendering during normal scrolling & interaction!
-                            this@drawWithContent.drawContent()
-                            return@drawWithContent
+                        val activeEffect = controller.sweepActive || gf.active
+                        if (!activeEffect || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            renderEffect = null
+                            return@graphicsLayer
                         }
-
                         val w = size.width
                         val h = size.height
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            val oldSh = controller.oldBitmapShader
-                            val front = controller.waveFront
-                            when {
-                                controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Wave && front != null && waveShader != null -> {
-                                    val flipX = controller.sweepFrom == SweepFrom.Right
-                                    val flipY = controller.sweepFrom == SweepFrom.Top
-                                    GlassWaveShader.bindWaveUniforms(
-                                        shader = waveShader,
-                                        oldBitmapShader = oldSh,
-                                        viewWPt = front.width,
-                                        viewHPt = front.height,
-                                        pxW = w,
-                                        pxH = h,
-                                        flipX = flipX,
-                                        flipY = flipY,
-                                        front = front,
-                                        style = controller.waveStyle,
-                                        lumps = controller.waveLumps,
-                                    )
-                                    rootLayer.renderEffect = RenderEffect
-                                        .createRuntimeShaderEffect(waveShader, "uNew")
-                                        .asComposeRenderEffect()
-                                }
-                                controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Band && bandShader != null -> {
-                                    GlassWaveShader.bindBandUniforms(
-                                        shader = bandShader,
-                                        oldBitmapShader = oldSh,
-                                        pxW = w,
-                                        pxH = h,
-                                        originXPx = controller.sweepOriginPx.x,
-                                        originYPx = controller.sweepOriginPx.y,
-                                        progress = controller.sweepProgress,
-                                        fade = controller.sweepFade,
-                                        timeSec = controller.sweepTimeSec,
-                                        hueSeed = controller.sweepHueSeed,
-                                        leanRelease = controller.sweepLeanRelease,
-                                        from = controller.sweepFrom,
-                                        tune = controller.sweepTune,
-                                        palette = controller.sweepTune.cosinePalette,
-                                    )
-                                    rootLayer.renderEffect = RenderEffect
-                                        .createRuntimeShaderEffect(bandShader, "uNew")
-                                        .asComposeRenderEffect()
-                                }
-                                gf.active && gatherShader != null -> {
-                                    GlassGatherShader.bindUniforms(gatherShader, w, h, density, gf)
-                                    rootLayer.renderEffect = RenderEffect
-                                        .createRuntimeShaderEffect(gatherShader, "uPage")
-                                        .asComposeRenderEffect()
-                                }
-                                else -> {
-                                    rootLayer.renderEffect = null
-                                }
-                            }
+                        if (w < 2f || h < 2f) {
+                            renderEffect = null
+                            return@graphicsLayer
                         }
-
-                        rootLayer.record {
-                            this@drawWithContent.drawContext.density = safeDensity
+                        val oldSh = controller.oldBitmapShader
+                        val front = controller.waveFront
+                        renderEffect = when {
+                            controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Wave && front != null && waveShader != null -> {
+                                val flipX = controller.sweepFrom == SweepFrom.Right
+                                val flipY = controller.sweepFrom == SweepFrom.Top
+                                GlassWaveShader.bindWaveUniforms(
+                                    shader = waveShader,
+                                    oldBitmapShader = oldSh,
+                                    viewWPt = front.width,
+                                    viewHPt = front.height,
+                                    pxW = w,
+                                    pxH = h,
+                                    flipX = flipX,
+                                    flipY = flipY,
+                                    front = front,
+                                    style = controller.waveStyle,
+                                    lumps = controller.waveLumps,
+                                )
+                                RenderEffect.createRuntimeShaderEffect(waveShader, "uNew").asComposeRenderEffect()
+                            }
+                            controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Band && bandShader != null -> {
+                                GlassWaveShader.bindBandUniforms(
+                                    shader = bandShader,
+                                    oldBitmapShader = oldSh,
+                                    pxW = w,
+                                    pxH = h,
+                                    originXPx = controller.sweepOriginPx.x,
+                                    originYPx = controller.sweepOriginPx.y,
+                                    progress = controller.sweepProgress,
+                                    fade = controller.sweepFade,
+                                    timeSec = controller.sweepTimeSec,
+                                    hueSeed = controller.sweepHueSeed,
+                                    leanRelease = controller.sweepLeanRelease,
+                                    from = controller.sweepFrom,
+                                    tune = controller.sweepTune,
+                                    palette = controller.sweepTune.cosinePalette,
+                                )
+                                RenderEffect.createRuntimeShaderEffect(bandShader, "uNew").asComposeRenderEffect()
+                            }
+                            gf.active && gatherShader != null -> {
+                                GlassGatherShader.bindUniforms(gatherShader, w, h, density, gf)
+                                RenderEffect.createRuntimeShaderEffect(gatherShader, "uPage").asComposeRenderEffect()
+                            }
+                            else -> null
+                        }
+                    }
+                    .drawWithContent {
+                        if (controller.captureRequested && size.width >= 1f && size.height >= 1f && !rootLayer.isReleased) {
+                            rootLayer.renderEffect = null
+                            rootLayer.record(
+                                density = safeDensity,
+                                layoutDirection = layoutDirection,
+                                size = IntSize(size.width.toInt().coerceIn(1, 4096), size.height.toInt().coerceIn(1, 4096)),
+                            ) {
+                                this@drawWithContent.drawContext.density = safeDensity
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(rootLayer)
+                        } else {
                             this@drawWithContent.drawContent()
                         }
-                        drawLayer(rootLayer)
                     },
                 content = content,
             )

@@ -13,6 +13,7 @@ import com.onemorethink.liquidglass.engine.GlassLayerBox
 import com.onemorethink.liquidglass.engine.GlassLayerState
 import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassOptics
+import com.onemorethink.liquidglass.engine.GlassStylePreset
 import com.onemorethink.liquidglass.engine.rememberGlassLayerState
 
 /**
@@ -20,17 +21,19 @@ import com.onemorethink.liquidglass.engine.rememberGlassLayerState
  * Frosted glass card (`rounded-[28dp]`, radial rim bend, `blur = 3dp`, `saturation = 1.5`,
  * light `tint = 0.85` / dark `tint = 0.62` of `#282828` with crisp `0.95dp` white inner rim)
  * that holds content while its rim bends moving backdrops (`live = true`).
+ * Pass any curated [preset] from [com.onemorethink.liquidglass.engine.GlassStyles] for 1-line styling.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    material: GlassMaterial = GlassMaterial.Clear,
-    tintedColor: Color = Color(0xFF282828),
-    tint: Float? = null,
+    preset: GlassStylePreset? = null,
+    material: GlassMaterial = preset?.material ?: GlassMaterial.Clear,
+    tintedColor: Color = preset?.tintedColor ?: Color(0xFF282828),
+    tint: Float? = preset?.tint,
     blur: Float = 3f,
     cornerRadius: Dp = 28.dp,
     live: Boolean = false,
-    optics: GlassOptics = GlassOptics.Card,
+    optics: GlassOptics = preset?.optics ?: GlassOptics.Card,
     state: GlassLayerState = rememberGlassLayerState(),
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,

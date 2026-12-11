@@ -27,7 +27,7 @@ import com.onemorethink.liquidglass.engine.GlassLayerBox
 import com.onemorethink.liquidglass.engine.GlassLayerState
 import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassOptics
-import com.onemorethink.liquidglass.engine.GlassSwapContent
+import com.onemorethink.liquidglass.engine.GlassStylePreset
 import com.onemorethink.liquidglass.engine.GlassSwapText
 import com.onemorethink.liquidglass.engine.GlassTempo
 import com.onemorethink.liquidglass.engine.LocalGlassTempo
@@ -55,26 +55,28 @@ enum class GlassIconPosition {
  * Verb: **Press** — 1:1 port of `glass-button.tsx`.
  * Clear or tinted liquid glass button that swells under touch (`PRESS_SCALE = 1.08`), pulls with
  * rubber-band stretch (`PULL`), melts into nearby buttons (`COHESION`), and swaps labels letter-by-letter.
+ * Pass any curated [preset] from [com.onemorethink.liquidglass.engine.GlassStyles] for 1-line styling.
  */
 @Composable
 fun GlassButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     text: String? = null,
-    material: GlassMaterial = GlassMaterial.Clear,
-    tintedColor: Color = Color(0xFF0EA5E9),
-    contentColor: Color? = null,
+    preset: GlassStylePreset? = null,
+    material: GlassMaterial = preset?.material ?: GlassMaterial.Clear,
+    tintedColor: Color = preset?.tintedColor ?: Color(0xFF0EA5E9),
+    contentColor: Color? = preset?.contentColor,
     size: GlassButtonSize = GlassButtonSize.Md,
     icon: (@Composable () -> Unit)? = null,
     iconPosition: GlassIconPosition = GlassIconPosition.End,
-    tint: Float = 0.6f,
+    tint: Float = preset?.tint ?: 0.6f,
     blur: Float = 0f,
     cornerRadius: Dp? = null,
     pull: Boolean = true,
     swell: Boolean = true,
     live: Boolean = false,
     enabled: Boolean = true,
-    optics: GlassOptics = GlassOptics.Default,
+    optics: GlassOptics = preset?.optics ?: GlassOptics.Default,
     tempo: GlassTempo = LocalGlassTempo.current,
     state: GlassLayerState = rememberGlassLayerState(),
     content: (@Composable () -> Unit)? = null,

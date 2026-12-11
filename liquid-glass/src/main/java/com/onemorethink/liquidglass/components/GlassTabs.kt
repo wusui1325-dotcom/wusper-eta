@@ -1,15 +1,16 @@
 package com.onemorethink.liquidglass.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import com.onemorethink.liquidglass.engine.GlassLensContainer
 import com.onemorethink.liquidglass.engine.GlassLensSlot
 import com.onemorethink.liquidglass.engine.LocalGlassIsDark
 import com.onemorethink.liquidglass.engine.rememberGlassLensState
+import kotlin.math.abs
 
 data class GlassTabOption<T>(
     val value: T,
@@ -86,6 +88,20 @@ fun <T : Any> GlassTabs(
     val containerRadius = if (vertical) size.verticalRadius else 999.dp
     val padDp = 4f
 
+    fun recordSlot(key: Any, cx: Float, cy: Float, w: Float, h: Float) {
+        val prev = slotMap[key]
+        val nextCx = cx + padDp
+        val nextCy = cy + padDp
+        if (prev == null ||
+            abs(prev.cxDp - nextCx) > 0.5f ||
+            abs(prev.cyDp - nextCy) > 0.5f ||
+            abs(prev.wDp - w) > 0.5f ||
+            abs(prev.hDp - h) > 0.5f
+        ) {
+            slotMap[key] = GlassLensSlot(key, nextCx, nextCy, w, h, radiusDp = null)
+        }
+    }
+
     val slots = options.mapNotNull { slotMap[it.value] }
 
     GlassLensContainer(
@@ -107,7 +123,10 @@ fun <T : Any> GlassTabs(
                     .padding(padDp.dp),
             ) {
                 if (vertical) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.width(IntrinsicSize.Max),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         options.forEach { opt ->
                             TabItemRow(
                                 option = opt,
@@ -117,10 +136,8 @@ fun <T : Any> GlassTabs(
                                 pillBg = pillBg,
                                 selectedText = selectedText,
                                 unselectedText = unselectedText,
-                                onMeasured = { cx, cy, w, h ->
-                                    slotMap[opt.value] = GlassLensSlot(opt.value, cx + padDp, cy + padDp, w, h, radiusDp = null)
-                                },
-                                onClick = { onValueChange(opt.value) },
+                                fillWidth = true,
+                                onMeasured = { cx, cy, w, h -> recordSlot(opt.value, cx, cy, w, h) },
                                 density = density,
                             )
                         }
@@ -136,10 +153,8 @@ fun <T : Any> GlassTabs(
                                 pillBg = pillBg,
                                 selectedText = selectedText,
                                 unselectedText = unselectedText,
-                                onMeasured = { cx, cy, w, h ->
-                                    slotMap[opt.value] = GlassLensSlot(opt.value, cx + padDp, cy + padDp, w, h, radiusDp = null)
-                                },
-                                onClick = { onValueChange(opt.value) },
+                                fillWidth = false,
+                                onMeasured = { cx, cy, w, h -> recordSlot(opt.value, cx, cy, w, h) },
                                 density = density,
                             )
                         }
@@ -150,15 +165,18 @@ fun <T : Any> GlassTabs(
         selectedOverlayContent = {
             Box(modifier = Modifier.padding(padDp.dp)) {
                 if (vertical) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.width(IntrinsicSize.Max),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         options.forEach { opt ->
-                            TabLabelContent(opt, size, selectedText)
+                            TabLabelContent(opt, size, selectedText, fillWidth = true)
                         }
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         options.forEach { opt ->
-                            TabLabelContent(opt, size, selectedText)
+                            TabLabelContent(opt, size, selectedText, fillWidth = false)
                         }
                     }
                 }
@@ -176,16 +194,19 @@ private fun <T : Any> TabItemRow(
     pillBg: Color,
     selectedText: Color,
     unselectedText: Color,
+    fillWidth: Boolean,
     onMeasured: (Float, Float, Float, Float) -> Unit,
-    onClick: () -> Unit,
     density: Float,
 ) {
     // When lens is active, track shows clean unselected ink so magnified refraction stays sharp;
     // at rest, selected tab displays the resting pill & selected ink.
+    // Gesture handling is owned cleanly by GlassLensContainer (no duplicate clickable double-fire).
     val fg = if (selected && !lensActive) selectedText else unselectedText
     Box(
         modifier = Modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
                 val p = coords.positionInParent()
                 val w = coords.size.width / density
                 val h = coords.size.height / density
@@ -194,11 +215,6 @@ private fun <T : Any> TabItemRow(
             .height(size.itemHeight)
             .clip(RoundedCornerShape(999.dp))
             .background(if (selected && !lensActive) pillBg else Color.Transparent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
             .padding(horizontal = size.itemPadH),
         contentAlignment = Alignment.Center,
     ) {
@@ -229,9 +245,11 @@ private fun <T : Any> TabLabelContent(
     option: GlassTabOption<T>,
     size: GlassTabsSize,
     color: Color,
+    fillWidth: Boolean,
 ) {
     Box(
         modifier = Modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(size.itemHeight)
             .padding(horizontal = size.itemPadH),
         contentAlignment = Alignment.Center,

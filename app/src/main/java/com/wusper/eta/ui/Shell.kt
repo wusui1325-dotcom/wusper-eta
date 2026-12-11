@@ -86,6 +86,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.PlayUpdate
@@ -671,6 +674,38 @@ private fun UpdateBanner() {
     if (!PlayUpdate.showBanner) return
     val context = LocalContext.current
     val activity = context as? Activity
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                preset = GlassStyles.Sapphire,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { activity?.let { PlayUpdate.openUpdate(it) } }
+                        .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 12.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicText(
+                        stringResource(R.string.update_available),
+                        style = Ink.body.copy(color = Color.White, fontWeight = FontWeight.Medium),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    GlassButton(
+                        onClick = { PlayUpdate.dismiss() },
+                        preset = GlassStyles.AppleDefault,
+                        contentColor = Color.White,
+                        size = GlassButtonSize.Sm,
+                        icon = { Glyph(Glyphs.close, stringResource(R.string.update_dismiss), Color.White, 14.dp) },
+                    )
+                }
+            }
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()

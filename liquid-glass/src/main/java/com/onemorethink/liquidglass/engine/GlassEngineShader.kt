@@ -4,7 +4,6 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlin.math.cos
-import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -149,19 +148,20 @@ float3 around(float2 d, float spread) {
     return backdropPx(d * uUnit);
 }
 
-// Frosted glass: 16-tap golden-angle Vogel spiral Gaussian blur out to 2.4 sigma (2x faster on mobile GPUs).
+// Frosted glass: 16-tap golden-angle Vogel spiral Gaussian blur out to 2.4 sigma.
+// Uses exact golden-angle rotation recurrence + geometric Gaussian weights (0 cos/sin/exp inside loop!).
 float3 frosted(float2 p, float sigma) {
-    float sig = max(sigma, 0.05);
-    float inv2s2 = -0.5 / (sig * sig);
+    float rScale = 0.6 * max(sigma, 0.05);
+    float2 dir = float2(0.36237489, 0.93203242);
+    float w = 0.91393119;
     float3 sum = float3(0.0);
     float total = 0.0;
     for (int i = 0; i < 16; i++) {
-        float f = float(i) + 0.5;
-        float r = sqrt(f / 16.0) * 2.4 * sig;
-        float a = f * 2.39996323;
-        float w = exp(r * r * inv2s2);
-        sum += backdrop(p + r * float2(cos(a), sin(a))) * w;
+        float r = sqrt(float(i) + 0.5) * rScale;
+        sum += backdrop(p + r * dir) * w;
         total += w;
+        dir = float2(dir.x * -0.73736888 - dir.y * 0.67549029, dir.x * 0.67549029 + dir.y * -0.73736888);
+        w *= 0.83527021;
     }
     return sum / max(total, 1e-4);
 }
@@ -268,10 +268,14 @@ float field(float2 p) {
 float dim1(float k) { return pow(max(clamp(k, 0.0, 1.0), 1e-5), 0.45454545); }
 float3 dim3(float3 k) { return pow(max(clamp(k, 0.0, 1.0), float3(1e-5)), float3(0.45454545)); }
 
-float heightAt(float2 p, float bevel) {
-    float t = pow(max(clamp(-shape(p) / max(bevel, 1e-3), 0.0, 1.0), 1e-5), 0.71428571);
+float heightFromDist(float d, float bevel) {
+    float t = pow(max(clamp(-d / max(bevel, 1e-3), 0.0, 1.0), 1e-5), 0.71428571);
     float u = 1.0 - t;
     return sqrt(max(1.0 - u * u, 0.0));
+}
+
+float heightAt(float2 p, float bevel) {
+    return heightFromDist(shape(p), bevel);
 }
 
 float radialRatio(float d) {
@@ -285,19 +289,22 @@ float2 radialBend(float2 q, float d) {
 }
 
 float3 frostedRadial(float2 q, float dq, float sigma) {
-    float sig = max(sigma, 0.05);
-    float inv2s2 = -0.5 / (sig * sig);
+    float rScale = 0.6 * max(sigma, 0.05);
+    float2 dir = float2(0.36237489, 0.93203242);
+    float wBase = 0.91393119;
     float3 sum = float3(0.0);
     float total = 0.0;
     for (int i = 0; i < 16; i++) {
-        float f = float(i) + 0.5;
-        float r = sqrt(f / 16.0) * 2.4 * sig;
-        float a = f * 2.39996323;
-        float2 t = q + r * float2(cos(a), sin(a));
+        float r = sqrt(float(i) + 0.5) * rScale;
+        float2 t = q + r * dir;
         float dt = shape(t);
-        float w = exp(r * r * inv2s2) * step(dt, 0.0);
-        sum += backdrop(uCenter + t + radialBend(t, dt)) * w;
-        total += w;
+        float w = wBase * step(dt, 0.0);
+        if (w > 0.0) {
+            sum += backdrop(uCenter + t + radialBend(t, dt)) * w;
+            total += w;
+        }
+        dir = float2(dir.x * -0.73736888 - dir.y * 0.67549029, dir.x * 0.67549029 + dir.y * -0.73736888);
+        wBase *= 0.83527021;
     }
     return total > 1e-4 ? sum / total : backdrop(uCenter + q + radialBend(q, dq));
 }
@@ -437,37 +444,46 @@ half4 main(float2 fragCoord) {
         ownLight = 1.0 - apartAll / nearTotal;
     }
 
-    // Drop shadow: tight + ambient, faded cleanly before canvas edge.
-    float vFade = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
-    float outside = mix(smoothstep(-4.0 * scale, 14.0 * scale, dist), 1.0, uShadowFlush);
-    float nearSh = 1.0 - smoothstep(-6.0 * scale, max(shadowSoft, 1e-3), caster(local - float2(0.0, shadowOffset)));
-    float farSh = 1.0 - smoothstep(-10.0 * scale, max(shadowSoft * 1.5, 1e-3), caster(local - float2(0.0, shadowOffset * 1.6)));
-    float borderPx = min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y));
-    float sh = clamp((nearSh + farSh) * shadowAmount * vFade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, borderPx);
+    float aa = max(uDevicePx, 1e-4);
+    // Ultra-fast early-out for transparent outer padding when no shadow/halo/neighbor is active.
+    if (uNearCount <= 0.5 && shadowAmount <= 1e-4 && uGlow.w <= 0.0 && dist > aa) {
+        return half4(0.0);
+    }
 
+    // Drop shadow: tight + ambient, faded cleanly before canvas edge.
+    float borderPx = min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y));
     float stacked = 0.0;
-    if (uNearCount > 0.5) {
-        float gapX0 = abs(uNear0.x - uBodyX) - uHalf.x - uNear0.z;
-        float gapY0 = abs(uNear0.y) - uHalf.y - uNear0.w;
-        stacked = max(stacked, smoothstep(0.0, 1.0, (gapY0 - gapX0) / max(min(uHalf.y, uNear0.w), 1e-3)));
-        if (uNearCount > 1.5) {
-            float gapX1 = abs(uNear1.x - uBodyX) - uHalf.x - uNear1.z;
-            float gapY1 = abs(uNear1.y) - uHalf.y - uNear1.w;
-            stacked = max(stacked, smoothstep(0.0, 1.0, (gapY1 - gapX1) / max(min(uHalf.y, uNear1.w), 1e-3)));
-        }
-        if (stacked > 0.0) {
-            bool alone = uBlobShape.y > 0.0 && uBlobLine.z > 0.5;
-            float2 nearAt = local - float2(0.0, uShadowOffset);
-            float2 farAt = local - float2(0.0, uShadowOffset * 1.6);
-            float ownNear = 1.0 - smoothstep(-6.0, max(uShadowSoft, 1e-3), alone ? bodyShape(nearAt) : selfShape(nearAt));
-            float ownFar = 1.0 - smoothstep(-10.0, max(uShadowSoft * 1.5, 1e-3), alone ? bodyShape(farAt) : selfShape(farAt));
-            float ownFade = smoothstep(-0.1, 0.9, local.y / max(uHalf.y, 1e-3)) * 0.92 + 0.08;
-            float ownOutside = mix(smoothstep(-4.0, 14.0, mine), 1.0, uShadowFlush);
-            float ownSh = clamp((ownNear + ownFar) * uShadow * ownFade * ownOutside, 0.0, 0.85) * smoothstep(0.0, 14.0, borderPx);
-            sh = mix(sh, ownSh, stacked);
+    float sh = 0.0;
+    if (shadowAmount > 1e-4 || (uNearCount > 0.5 && uShadow > 1e-4)) {
+        float vFade = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
+        float outside = mix(smoothstep(-4.0 * scale, 14.0 * scale, dist), 1.0, uShadowFlush);
+        float nearSh = 1.0 - smoothstep(-6.0 * scale, max(shadowSoft, 1e-3), caster(local - float2(0.0, shadowOffset)));
+        float farSh = 1.0 - smoothstep(-10.0 * scale, max(shadowSoft * 1.5, 1e-3), caster(local - float2(0.0, shadowOffset * 1.6)));
+        sh = clamp((nearSh + farSh) * shadowAmount * vFade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, borderPx);
+
+        if (uNearCount > 0.5) {
+            float gapX0 = abs(uNear0.x - uBodyX) - uHalf.x - uNear0.z;
+            float gapY0 = abs(uNear0.y) - uHalf.y - uNear0.w;
+            stacked = max(stacked, smoothstep(0.0, 1.0, (gapY0 - gapX0) / max(min(uHalf.y, uNear0.w), 1e-3)));
+            if (uNearCount > 1.5) {
+                float gapX1 = abs(uNear1.x - uBodyX) - uHalf.x - uNear1.z;
+                float gapY1 = abs(uNear1.y) - uHalf.y - uNear1.w;
+                stacked = max(stacked, smoothstep(0.0, 1.0, (gapY1 - gapX1) / max(min(uHalf.y, uNear1.w), 1e-3)));
+            }
+            if (stacked > 0.0) {
+                bool alone = uBlobShape.y > 0.0 && uBlobLine.z > 0.5;
+                float2 nearAt = local - float2(0.0, uShadowOffset);
+                float2 farAt = local - float2(0.0, uShadowOffset * 1.6);
+                float ownNear = 1.0 - smoothstep(-6.0, max(uShadowSoft, 1e-3), alone ? bodyShape(nearAt) : selfShape(nearAt));
+                float ownFar = 1.0 - smoothstep(-10.0, max(uShadowSoft * 1.5, 1e-3), alone ? bodyShape(farAt) : selfShape(farAt));
+                float ownFade = smoothstep(-0.1, 0.9, local.y / max(uHalf.y, 1e-3)) * 0.92 + 0.08;
+                float ownOutside = mix(smoothstep(-4.0, 14.0, mine), 1.0, uShadowFlush);
+                float ownSh = clamp((ownNear + ownFar) * uShadow * ownFade * ownOutside, 0.0, 0.85) * smoothstep(0.0, 14.0, borderPx);
+                sh = mix(sh, ownSh, stacked);
+            }
         }
     }
-    float4 outsideCol = float4(0.0, 0.0, 0.0, 1.0 - dim1(1.0 - sh));
+    float4 outsideCol = sh > 1e-4 ? float4(0.0, 0.0, 0.0, 1.0 - dim1(1.0 - sh)) : float4(0.0);
 
     // Press glow + optional halo spilling outside the edge.
     float glowAt = 0.0;
@@ -486,7 +502,6 @@ half4 main(float2 fragCoord) {
         }
     }
 
-    float aa = max(uDevicePx, 1e-4);
     float mask = 1.0 - smoothstep(-aa, aa, dist);
     float cover = 1.0;
     if (uNearCount > 0.5) {
@@ -517,14 +532,16 @@ half4 main(float2 fragCoord) {
     float bendCurve = mix(uBendCurve, uBlobMat.z, own);
     float edgeBand = mix(uEdgeBand, uBlobMat.w, own);
 
-    // Surface normal from bevel height field.
+    // Surface normal + edge direction sharing a single pair of finite-difference shape() taps!
     float e = 1.25 * scale;
-    float h = heightAt(local, bevel);
-    float2 grad = float2(heightAt(local + float2(e, 0.0), bevel) - h, heightAt(local + float2(0.0, e), bevel) - h) / max(e, 1e-4);
+    float sdx = shape(local + float2(e, 0.0));
+    float sdy = shape(local + float2(0.0, e));
+    float h = heightFromDist(dist, bevel);
+    float2 grad = float2(heightFromDist(sdx, bevel) - h, heightFromDist(sdy, bevel) - h) / max(e, 1e-4);
     float3 normal = normalize(float3(-grad * 42.0 * scale, 1.0));
     float depth = clamp(1.0 - h, 0.0, 1.0);
     float edge = 1.0 - smoothstep(0.0, max(bevel * edgeBand, 1e-3), -dist);
-    float2 rawDir = float2(shape(local + float2(e, 0.0)) - dist, shape(local + float2(0.0, e)) - dist);
+    float2 rawDir = float2(sdx - dist, sdy - dist);
     float2 dir = dot(rawDir, rawDir) > 1e-10 ? normalize(rawDir) : float2(0.0, -1.0);
 
     float3 glass;
@@ -763,8 +780,32 @@ half4 main(float2 fragCoord) {
 }
 """
 
+    private val pooledShader = ThreadLocal<RuntimeShader>()
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun create(): RuntimeShader = RuntimeShader(AGSL)
+
+    /**
+     * Returns a UI-thread pooled [RuntimeShader] instance compiled once per thread for the entire
+     * app lifetime. Safe because `RenderEffect.createRuntimeShaderEffect(shader, "uBack")`
+     * synchronously clones the uniform buffer into an immutable native SkShader on the calling thread.
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun acquire(): RuntimeShader {
+        var s = pooledShader.get()
+        if (s == null) {
+            s = RuntimeShader(AGSL)
+            pooledShader.set(s)
+        }
+        return s
+    }
+
+    /** Pre-compiles the AGSL program on the calling thread so first interaction has 0ms compile jank. */
+    fun prewarm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { acquire() }
+        }
+    }
 
     /**
      * Populates every uniform on [shader] with exact 1:1 values from `engine.ts` lines 2824-2960.

@@ -171,8 +171,26 @@ half4 main(float2 fragCoord) {
 }
 """
 
+    private val pooledShader = ThreadLocal<RuntimeShader>()
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun create(): RuntimeShader = RuntimeShader(AGSL)
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun acquire(): RuntimeShader {
+        var s = pooledShader.get()
+        if (s == null) {
+            s = RuntimeShader(AGSL)
+            pooledShader.set(s)
+        }
+        return s
+    }
+
+    fun prewarm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { acquire() }
+        }
+    }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun bindUniforms(

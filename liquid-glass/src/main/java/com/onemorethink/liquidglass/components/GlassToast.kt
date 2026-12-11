@@ -183,6 +183,7 @@ fun GlassToaster(
             .fillMaxWidth()
             .padding(16.dp)
             .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
                 val p = coords.positionInRoot()
                 controller.anchorCenterPx = Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f)
             },

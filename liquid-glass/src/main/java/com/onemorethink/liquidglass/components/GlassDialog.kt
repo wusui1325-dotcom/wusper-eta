@@ -241,7 +241,12 @@ fun GlassDialog(
                 usePlatformDefaultWidth = false,
             ),
         ) {
-            paneContent()
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.onemorethink.liquidglass.engine.LocalGlassBackdrop provides null,
+                com.onemorethink.liquidglass.engine.LocalGlassCohesion provides null,
+            ) {
+                paneContent()
+            }
         }
     }
 }

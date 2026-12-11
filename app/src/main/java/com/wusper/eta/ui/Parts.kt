@@ -96,6 +96,7 @@ import com.onemorethink.liquidglass.components.GlassIconPosition
 import com.onemorethink.liquidglass.components.GlassInput
 import com.onemorethink.liquidglass.components.GlassInputSize
 import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.EtaSlot
@@ -733,13 +734,11 @@ fun InkButton(
         GlassButton(
             onClick = onClick,
             text = text.ifEmpty { null },
-            material = if (selected) GlassMaterial.Tinted else GlassMaterial.Clear,
-            tintedColor = palette.brandSolid,
+            preset = if (selected) GlassStyles.Sapphire else GlassStyles.AppleDefault,
             contentColor = fg,
             size = if (Ink.isElder) GlassButtonSize.Md else GlassButtonSize.Sm,
             icon = { Glyph(icon, cd, fg, 15.dp) },
             iconPosition = GlassIconPosition.Start,
-            tint = 0.45f,
         )
         return
     }
@@ -1261,7 +1260,6 @@ fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
             onValueChange = onValue,
             placeholder = hint,
             size = GlassInputSize.Lg,
-            maxWidth = Dp.Unspecified,
             modifier = Modifier.fillMaxWidth(),
         )
         return

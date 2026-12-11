@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -37,17 +36,27 @@ import androidx.compose.ui.unit.sp
 import com.onemorethink.liquidglass.engine.GlassEngineShader
 import com.onemorethink.liquidglass.engine.GlassLensSpec
 import com.onemorethink.liquidglass.engine.LocalGlassBackdrop
+import com.onemorethink.liquidglass.engine.LocalGlassReducedMotion
 import com.onemorethink.liquidglass.engine.LocalGlassSurfaceColor
 import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.toRgb
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private class BadgeEffectCache {
+    var lastKey: Long = 0L
+    var hasEffect: Boolean = false
+}
+
 /**
  * Verb: **Flow** — 1:1 port of `glass-badge.tsx`.
  * Compact pill (`64 × 22dp`) whose text and `4×4dp` square dots scroll smoothly *inside* the glass
  * (`OPTION_UNITS = 80, OPTICS = 0.9, refract = 19.8, magnify = 0.1, dispersion = 0.12`),
  * refracted and magnified along the curved rim.
+ *
+ * Performance: caches the AGSL `RenderEffect` per `(devW, devH, color, surfaceColor, tint)` so
+ * marquee animation ticks NEVER re-bind uniforms or allocate native `RenderEffect`s (0 JNI churn!),
+ * and automatically rests statically at 0% CPU when `LocalGlassReducedMotion` is enabled.
  */
 @Composable
 fun GlassBadge(
@@ -64,11 +73,12 @@ fun GlassBadge(
     val density = LocalDensity.current.density
     val backdrop = LocalGlassBackdrop.current
     val surfaceColor = backdrop?.surfaceColor ?: LocalGlassSurfaceColor.current
+    val reducedMotion = LocalGlassReducedMotion.current
     val textMeasurer = rememberTextMeasurer()
     val lensLayer = rememberGraphicsLayer()
-    val staticCache = remember { com.onemorethink.liquidglass.engine.GlassLensCache() }
+    val effectCache = remember(lensLayer) { BadgeEffectCache() }
     val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassEngineShader.acquire() }.getOrNull() else null
     }
     val originHolder = remember { object { var offset = Offset.Zero } }
     var phase by remember { mutableFloatStateOf(0f) }
@@ -83,8 +93,11 @@ fun GlassBadge(
     }
     val textLayout = remember(text, textStyle) { textMeasurer.measure(text, textStyle) }
 
-    LaunchedEffect(speed) {
-        if (speed <= 0f) return@LaunchedEffect
+    LaunchedEffect(speed, reducedMotion) {
+        if (speed <= 0f || reducedMotion) {
+            phase = 0f
+            return@LaunchedEffect
+        }
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->
@@ -98,51 +111,25 @@ fun GlassBadge(
     Box(
         modifier = modifier
             .size(width = width, height = height)
-            .onGloballyPositioned { originHolder.offset = it.positionInRoot() }
+            .onGloballyPositioned { if (it.isAttached) originHolder.offset = it.positionInRoot() }
             .drawBehind {
                 val w = size.width / density
                 val h = size.height / density
+                if (w < 2f || h < 2f) return@drawBehind
                 val padX = 6f
                 val padTop = 8f
                 val padBottom = (h * 0.9f + 6f).roundToInt().toFloat()
                 val unit = h / 80f
 
-                val spec = GlassLensSpec(
-                    canvasWidthDp = w + 2f * padX,
-                    canvasHeightDp = h + padTop + padBottom,
-                    unitDp = unit,
-                    cxDp = padX + w / 2f,
-                    cyDp = padTop + h / 2f,
-                    hxDp = w / 2f,
-                    hyDp = h / 2f,
-                    radiusDp = 999f,
-                    bevel = 33.6f,
-                    shadow = 0.1f,
-                    shadowSoftness = 27f,
-                    shadowOffset = 10.8f,
-                    strength = 1f,
-                    color = color.toRgb(),
-                    surface = surfaceColor.toRgb(),
-                    edgeClear = 0f,
-                    textured = true,
-                    refract = 19.8f,
-                    magnify = 0.1f,
-                    dispersion = 0.12f,
-                    blurCenter = 0f,
-                    blurEdge = 2.2f,
-                    frost = 0f,
-                    mirrorHeightDp = if (tint <= 0.6f) h else 0f,
-                )
-
-                val devW = max(2, (spec.canvasWidthDp * density).roundToInt())
-                val devH = max(2, (spec.canvasHeightDp * density).roundToInt())
+                val devW = max(2, ((w + 2f * padX) * density).roundToInt())
+                val devH = max(2, ((h + padTop + padBottom) * density).roundToInt())
                 val padXPx = padX * density
                 val padTopPx = padTop * density
                 val stridePx = textLayout.size.width + 12f * density
 
                 fun androidx.compose.ui.graphics.drawscope.DrawScope.paintInterior() {
                     drawRect(color = surfaceColor)
-                    if (backdrop != null && backdrop.hasContent) {
+                    if (backdrop != null && backdrop.hasContent && !backdrop.layer.isReleased && backdrop.layer !== lensLayer) {
                         val relX = originHolder.offset.x - backdrop.originInRoot.x - padXPx
                         val relY = originHolder.offset.y - backdrop.originInRoot.y - padTopPx
                         translate(left = -relX, top = -relY) {
@@ -157,12 +144,10 @@ fun GlassBadge(
                         cornerRadius = CornerRadius(h * density / 2f, h * density / 2f),
                     )
                     val ty = padTopPx + (h * density - textLayout.size.height) / 2f
-                    if (speed <= 0f) {
-                        // Crisp static centered label inside refracting glass capsule (0% idle CPU/GPU)
-                        val cx = padXPx + (w * density - textLayout.size.width) / 2f
+                    if (reducedMotion || speed <= 0f) {
                         drawText(
                             textLayoutResult = textLayout,
-                            topLeft = Offset(cx, ty),
+                            topLeft = Offset(padXPx + (w * density - textLayout.size.width) / 2f, ty),
                         )
                     } else {
                         // Flowing text + 4x4 square dots
@@ -185,44 +170,52 @@ fun GlassBadge(
                     }
                 }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-                    val hasContent = backdrop != null && backdrop.hasContent
-                    val backdropTick = backdrop?.frameTick ?: 0L
-                    val relX = if (hasContent) originHolder.offset.x - backdrop!!.originInRoot.x - padXPx else 0f
-                    val relY = if (hasContent) originHolder.offset.y - backdrop!!.originInRoot.y - padTopPx else 0f
-                    val cacheHit = speed <= 0f &&
-                        staticCache.valid &&
-                        staticCache.devW == devW &&
-                        staticCache.devH == devH &&
-                        staticCache.density == density &&
-                        staticCache.hasContent == hasContent &&
-                        staticCache.backdropTick == backdropTick &&
-                        kotlin.math.abs(staticCache.relX - relX) < 0.25f &&
-                        kotlin.math.abs(staticCache.relY - relY) < 0.25f &&
-                        staticCache.spec == spec
-                    if (!cacheHit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null && !lensLayer.isReleased) {
+                    var effectKey = 17L
+                    effectKey = effectKey * 31L + devW
+                    effectKey = effectKey * 31L + devH
+                    effectKey = effectKey * 31L + color.value.toLong()
+                    effectKey = effectKey * 31L + surfaceColor.value.toLong()
+                    effectKey = effectKey * 31L + tint.toRawBits()
+                    effectKey = effectKey * 31L + density.toRawBits()
+
+                    if (!effectCache.hasEffect || effectCache.lastKey != effectKey) {
+                        val spec = GlassLensSpec(
+                            canvasWidthDp = w + 2f * padX,
+                            canvasHeightDp = h + padTop + padBottom,
+                            unitDp = unit,
+                            cxDp = padX + w / 2f,
+                            cyDp = padTop + h / 2f,
+                            hxDp = w / 2f,
+                            hyDp = h / 2f,
+                            radiusDp = 999f,
+                            bevel = 33.6f,
+                            shadow = 0.1f,
+                            shadowSoftness = 27f,
+                            shadowOffset = 10.8f,
+                            strength = 1f,
+                            color = color.toRgb(),
+                            surface = surfaceColor.toRgb(),
+                            edgeClear = 0f,
+                            textured = true,
+                            refract = 19.8f,
+                            magnify = 0.1f,
+                            dispersion = 0.12f,
+                            blurCenter = 0f,
+                            blurEdge = 2.2f,
+                            frost = 0f,
+                            mirrorHeightDp = if (tint <= 0.6f) h else 0f,
+                        )
                         GlassEngineShader.bindUniforms(shader, spec, density)
                         lensLayer.renderEffect = RenderEffect
                             .createRuntimeShaderEffect(shader, "uBack")
                             .asComposeRenderEffect()
-                        lensLayer.record(
-                            density = Density(density, fontScale),
-                            layoutDirection = layoutDirection,
-                            size = IntSize(devW, devH),
-                        ) {
-                            paintInterior()
-                        }
-                        if (speed <= 0f) {
-                            staticCache.spec = spec
-                            staticCache.backdropTick = backdropTick
-                            staticCache.hasContent = hasContent
-                            staticCache.relX = relX
-                            staticCache.relY = relY
-                            staticCache.devW = devW
-                            staticCache.devH = devH
-                            staticCache.density = density
-                            staticCache.valid = true
-                        }
+                        effectCache.hasEffect = true
+                        effectCache.lastKey = effectKey
+                    }
+
+                    lensLayer.record(density = Density(density, fontScale), layoutDirection = layoutDirection, size = IntSize(devW.coerceIn(2, 4096), devH.coerceIn(2, 4096))) {
+                        paintInterior()
                     }
                     translate(left = -padXPx, top = -padTopPx) {
                         drawLayer(lensLayer)

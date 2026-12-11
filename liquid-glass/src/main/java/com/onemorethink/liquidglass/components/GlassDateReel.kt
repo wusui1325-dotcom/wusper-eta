@@ -6,10 +6,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -17,9 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -35,11 +32,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.engine.GlassHapticKind
 import com.onemorethink.liquidglass.engine.LocalGlassIsDark
 import com.onemorethink.liquidglass.engine.Spring
 import com.onemorethink.liquidglass.engine.SpringSpec
+import com.onemorethink.liquidglass.engine.rememberGlassHaptics
 import com.onemorethink.liquidglass.engine.rubberBand
 import com.onemorethink.liquidglass.engine.stepSpring
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -180,48 +180,73 @@ private fun ReelDrumWheel(
     val dDp = GlassDateReelConstants.DEPTH * rDp         // 483.84dp
     val angle = GlassDateReelConstants.ANGLE_RAD
 
-    val spring = remember { Spring(selectedIndex.toFloat(), 0f) }
+    val sim = remember {
+        object {
+            val spring = Spring(selectedIndex.toFloat(), 0f)
+            var dragging = false
+            var glideVel = 0f
+            var targetIdx = selectedIndex
+        }
+    }
+    val haptics = rememberGlassHaptics()
+    val currentHaptics by rememberUpdatedState(haptics)
     var pos by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    var dragging by remember { mutableStateOf(false) }
-    var glideVel by remember { mutableFloatStateOf(0f) }
-    var targetIdx by remember { mutableStateOf(selectedIndex) }
-    var tick by remember { mutableLongStateOf(0L) }
+    val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
+    val currentEntries by rememberUpdatedState(entries)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
 
     LaunchedEffect(selectedIndex) {
-        if (!dragging && targetIdx != selectedIndex) {
-            targetIdx = selectedIndex
-            tick++
+        if (!sim.dragging && sim.targetIdx != selectedIndex) {
+            sim.targetIdx = selectedIndex
+            wakeChannel.trySend(Unit)
         }
     }
 
-    LaunchedEffect(dragging, targetIdx, tick) {
-        if (dragging) return@LaunchedEffect
-        var lastNanos = 0L
+    LaunchedEffect(Unit) {
+        var lastTickIdx = selectedIndex
         while (true) {
-            var moving = false
-            withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                lastNanos = now
-                if (abs(glideVel) > 0.35f) {
-                    spring.x += glideVel * dt
-                    glideVel *= exp(-GlassDateReelConstants.FRICTION * dt)
-                    val clamped = spring.x.coerceIn(-GlassDateReelConstants.STRETCH_LIMIT, entries.lastIndex + GlassDateReelConstants.STRETCH_LIMIT)
-                    spring.x = clamped
-                    if (spring.x < 0f || spring.x > entries.lastIndex) {
-                        glideVel = 0f
+            wakeChannel.receive()
+            if (sim.dragging) continue
+            var lastNanos = 0L
+            while (!sim.dragging) {
+                var moving = false
+                withFrameNanos { now ->
+                    val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    lastNanos = now
+                    val maxIdx = (currentEntries.lastIndex).coerceAtLeast(0)
+                    if (abs(sim.glideVel) > 0.35f) {
+                        sim.spring.x += sim.glideVel * dt
+                        sim.glideVel *= exp(-GlassDateReelConstants.FRICTION * dt)
+                        val clamped = sim.spring.x.coerceIn(-GlassDateReelConstants.STRETCH_LIMIT, maxIdx + GlassDateReelConstants.STRETCH_LIMIT)
+                        sim.spring.x = clamped
+                        if (sim.spring.x < 0f || sim.spring.x > maxIdx) {
+                            sim.glideVel = 0f
+                        }
+                        sim.targetIdx = sim.spring.x.roundToInt().coerceIn(0, maxIdx)
+                        if (sim.targetIdx != lastTickIdx) {
+                            lastTickIdx = sim.targetIdx
+                            currentHaptics.fire(GlassHapticKind.Tick)
+                        }
+                        pos = sim.spring.x
+                        moving = true
+                    } else {
+                        sim.glideVel = 0f
+                        val clampedTarget = sim.targetIdx.coerceIn(0, maxIdx)
+                        moving = stepSpring(sim.spring, clampedTarget.toFloat(), GlassDateReelConstants.SPRING, dt)
+                        val curIdx = sim.spring.x.roundToInt().coerceIn(0, maxIdx)
+                        if (curIdx != lastTickIdx) {
+                            lastTickIdx = curIdx
+                            currentHaptics.fire(GlassHapticKind.Tick)
+                        }
+                        pos = sim.spring.x
                     }
-                    targetIdx = spring.x.roundToInt().coerceIn(0, entries.lastIndex)
-                    pos = spring.x
-                    moving = true
-                } else {
-                    glideVel = 0f
-                    moving = stepSpring(spring, targetIdx.toFloat(), GlassDateReelConstants.SPRING, dt)
-                    pos = spring.x
                 }
-            }
-            if (!moving) {
-                if (targetIdx != selectedIndex) onSelect(targetIdx)
-                break
+                if (!moving) {
+                    val finalIdx = sim.targetIdx.coerceIn(0, currentEntries.lastIndex.coerceAtLeast(0))
+                    if (finalIdx != currentSelectedIndex) currentOnSelect(finalIdx)
+                    break
+                }
             }
         }
     }
@@ -233,13 +258,13 @@ private fun ReelDrumWheel(
         modifier = Modifier
             .width(width)
             .height((2f * rDp).dp)
-            .pointerInput(entries.size) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    dragging = true
-                    glideVel = 0f
+                    sim.dragging = true
+                    sim.glideVel = 0f
                     val startY = down.position.y / density
-                    val startPos = spring.x
+                    val startPos = sim.spring.x
                     var movedPx = 0f
                     val samples = ArrayDeque<Pair<Long, Float>>()
                     samples.addLast(System.currentTimeMillis() to startY)
@@ -249,13 +274,14 @@ private fun ReelDrumWheel(
                         val ch = ev.changes.firstOrNull { it.id == down.id }
                         if (ch == null || !ch.pressed) {
                             val nowMs = System.currentTimeMillis()
-                            dragging = false
+                            val maxIdx = currentEntries.lastIndex.coerceAtLeast(0)
+                            sim.dragging = false
                             if (movedPx < 4f) {
                                 // Tap maps y on cylinder via asin(y / R) / angle
                                 val relY = ((down.position.y / density) - rDp) / rDp
                                 val deltaRows = (asin(relY.coerceIn(-0.98f, 0.98f)) / angle).roundToInt()
-                                targetIdx = (spring.x.roundToInt() + deltaRows).coerceIn(0, entries.lastIndex)
-                                onSelect(targetIdx)
+                                sim.targetIdx = (sim.spring.x.roundToInt() + deltaRows).coerceIn(0, maxIdx)
+                                currentOnSelect(sim.targetIdx)
                             } else {
                                 val old = samples.firstOrNull { nowMs - it.first <= 60L } ?: samples.firstOrNull()
                                 val newest = samples.lastOrNull()
@@ -266,25 +292,26 @@ private fun ReelDrumWheel(
                                     0f
                                 }
                                 if (abs(rowsPerSec) > 0.5f) {
-                                    glideVel = rowsPerSec.coerceIn(-22f, 22f)
+                                    sim.glideVel = rowsPerSec.coerceIn(-22f, 22f)
                                 } else {
-                                    targetIdx = spring.x.roundToInt().coerceIn(0, entries.lastIndex)
-                                    onSelect(targetIdx)
+                                    sim.targetIdx = sim.spring.x.roundToInt().coerceIn(0, maxIdx)
+                                    currentOnSelect(sim.targetIdx)
                                 }
                             }
-                            tick++
+                            wakeChannel.trySend(Unit)
                             break
                         }
                         ch.consume()
                         val curY = ch.position.y / density
+                        val maxIdx = currentEntries.lastIndex.coerceAtLeast(0)
                         movedPx = maxOf(movedPx, abs(curY - startY))
                         val raw = startPos - (curY - startY) / GlassDateReelConstants.DRAG_PX
                         val bounded = when {
                             raw < 0f -> rubberBand(raw, GlassDateReelConstants.STRETCH_LIMIT, GlassDateReelConstants.STRETCH_RESIST)
-                            raw > entries.lastIndex -> entries.lastIndex + rubberBand(raw - entries.lastIndex, GlassDateReelConstants.STRETCH_LIMIT, GlassDateReelConstants.STRETCH_RESIST)
+                            raw > maxIdx -> maxIdx + rubberBand(raw - maxIdx, GlassDateReelConstants.STRETCH_LIMIT, GlassDateReelConstants.STRETCH_RESIST)
                             else -> raw
                         }
-                        spring.snap(bounded)
+                        sim.spring.snap(bounded)
                         pos = bounded
                         val nowMs = System.currentTimeMillis()
                         samples.addLast(nowMs to curY)

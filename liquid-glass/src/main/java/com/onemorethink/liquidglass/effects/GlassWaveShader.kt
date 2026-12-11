@@ -4,7 +4,6 @@ import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import com.onemorethink.liquidglass.engine.Rgb
 import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.rgbToOklab
 import kotlin.math.max
@@ -477,11 +476,41 @@ half4 main(float2 fragCoord) {
 }
 """
 
+    private val pooledWave = ThreadLocal<RuntimeShader>()
+    private val pooledBand = ThreadLocal<RuntimeShader>()
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun createWaveShader(): RuntimeShader = RuntimeShader(WAVE_AGSL)
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun createBandShader(): RuntimeShader = RuntimeShader(BAND_AGSL)
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun acquireWave(): RuntimeShader {
+        var s = pooledWave.get()
+        if (s == null) {
+            s = RuntimeShader(WAVE_AGSL)
+            pooledWave.set(s)
+        }
+        return s
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun acquireBand(): RuntimeShader {
+        var s = pooledBand.get()
+        if (s == null) {
+            s = RuntimeShader(BAND_AGSL)
+            pooledBand.set(s)
+        }
+        return s
+    }
+
+    fun prewarm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            acquireWave()
+            acquireBand()
+        }
+    }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun bindWaveUniforms(

@@ -1,12 +1,10 @@
 package com.wusper.eta.ui
 
-import com.onemorethink.liquidglass.components.rememberGlassToastController
-import com.onemorethink.liquidglass.components.LocalGlassToast
-import com.onemorethink.liquidglass.components.GlassToaster
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,19 +22,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -59,32 +60,46 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassCard
+import com.onemorethink.liquidglass.components.GlassToaster
+import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.components.rememberGlassToastController
+import com.onemorethink.liquidglass.controls.ControlGlassShader
 import com.onemorethink.liquidglass.controls.GlassCheckbox
 import com.onemorethink.liquidglass.controls.GlassCheckboxShape
 import com.onemorethink.liquidglass.controls.GlassCheckboxSize
 import com.onemorethink.liquidglass.controls.GlassSwitch
 import com.onemorethink.liquidglass.controls.GlassSwitchSize
+import com.onemorethink.liquidglass.effects.GlassGatherShader
 import com.onemorethink.liquidglass.effects.GlassSweepHost
+import com.onemorethink.liquidglass.effects.GlassWaveShader
 import com.onemorethink.liquidglass.engine.GlassBackdropHost
 import com.onemorethink.liquidglass.engine.GlassBackdropState
 import com.onemorethink.liquidglass.engine.GlassCohesionRegistry
+import com.onemorethink.liquidglass.engine.GlassEngineShader
 import com.onemorethink.liquidglass.engine.GlassLayerBox
 import com.onemorethink.liquidglass.engine.GlassLensContainer
 import com.onemorethink.liquidglass.engine.GlassLensSlot
 import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassOptics
+import com.onemorethink.liquidglass.engine.GlassStylePreset
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.onemorethink.liquidglass.engine.GlassTempo
 import com.onemorethink.liquidglass.engine.LocalGlassBackdrop
 import com.onemorethink.liquidglass.engine.LocalGlassCohesion
+import com.onemorethink.liquidglass.engine.LocalGlassHapticsEnabled
 import com.onemorethink.liquidglass.engine.LocalGlassIsDark
+import com.onemorethink.liquidglass.engine.LocalGlassReducedMotion
 import com.onemorethink.liquidglass.engine.LocalGlassSurfaceColor
 import com.onemorethink.liquidglass.engine.LocalGlassTempo
 import com.onemorethink.liquidglass.engine.rememberGlassLensState
+import com.onemorethink.liquidglass.engine.rememberSystemReducedMotion
+import com.onemorethink.liquidglass.popup.GlassPopupOverlayHost
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.Help
@@ -94,10 +109,12 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Exact 1:1 light and dark design tokens from `SiteTheme.kt` (`liquid-glass-kotlin` /
- * liquidglass.onemorethink.dev). ColorTheme overrides are disabled whenever Liquid Glass is active.
+ * Curated Light & Dark studio palettes for Liquid Glass mode, aligned with
+ * `com.onemorethink.liquidglass` (`liquidglass.onemorethink.dev`) optical tokens.
+ * ColorTheme overrides are disabled whenever Liquid Glass is active.
  */
 data class LiquidGlassPalette(
     val isDark: Boolean,
@@ -123,41 +140,41 @@ object LiquidGlassPalettes {
     val Light = LiquidGlassPalette(
         isDark = false,
         background = Color(0xFFFBFBFC),
-        foreground = Color(0xFF0B0B0C),
-        muted = Color(0xFFF3F3F5),
-        mutedForeground = Color(0xFF66666E),
-        faint = Color(0xFF6E6E75),
-        border = Color(0x14000000),
-        borderStrong = Color(0x24000000),
-        stage = Color(0xFFECECEE),
+        foreground = Color(0xFF0B0B0E),
+        muted = Color(0xFFF2F3F7),
+        mutedForeground = Color(0xFF5A5D68),
+        faint = Color(0xFF6E717C),
+        border = Color(0x16000000),
+        borderStrong = Color(0x28000000),
+        stage = Color(0xFFECEEF3),
         code = Color(0xFFF6F6F7),
         surface = Color(0xFFFFFFFF),
-        brand = Color(0xFF3291FF),
+        brand = Color(0xFF2589FF),
         brandSolid = Color(0xFF0A6CFF),
         ring = Color(0xFF2788F5),
-        rail = Color(0x130A1428),
-        node = Color(0x330A1428),
-        well = Color(0x0E000000),
+        rail = Color(0x140A1428),
+        node = Color(0x360A1428),
+        well = Color(0x0F0A1428),
     )
 
     val Dark = LiquidGlassPalette(
         isDark = true,
-        background = Color(0xFF08090A),
-        foreground = Color(0xFFF4F4F5),
-        muted = Color(0xFF131416),
-        mutedForeground = Color(0xFF8E8F98),
-        faint = Color(0xFF7C7D85),
-        border = Color(0x13FFFFFF),
-        borderStrong = Color(0x24FFFFFF),
-        stage = Color(0xFF121315),
-        code = Color(0xFF0D0E10),
-        surface = Color(0xFF1C1D21),
-        brand = Color(0xFF3291FF),
+        background = Color(0xFF08090C),
+        foreground = Color(0xFFF5F6FA),
+        muted = Color(0xFF14161B),
+        mutedForeground = Color(0xFF989CA8),
+        faint = Color(0xFF7E8290),
+        border = Color(0x18FFFFFF),
+        borderStrong = Color(0x2CFFFFFF),
+        stage = Color(0xFF0E1015),
+        code = Color(0xFF0D0E12),
+        surface = Color(0xFF1B1D24),
+        brand = Color(0xFF4BA0FF),
         brandSolid = Color(0xFF0A6CFF),
         ring = Color(0xFF3291FF),
-        rail = Color(0x14DCE6FF),
-        node = Color(0x3DDCE6FF),
-        well = Color(0x12FFFFFF),
+        rail = Color(0x18DCE6FF),
+        node = Color(0x42DCE6FF),
+        well = Color(0x16FFFFFF),
     )
 
     fun forTheme(dark: Boolean): LiquidGlassPalette = if (dark) Dark else Light
@@ -195,8 +212,9 @@ internal val LiquidTopOverlayPadding: Dp = 78.dp
 internal val LiquidBottomOverlayPadding: Dp = 104.dp
 
 /**
- * Provides exact `com.onemorethink.liquidglass` CompositionLocals (`LocalGlassIsDark`,
- * `LocalGlassSurfaceColor`, `LocalGlassTempo`) matching `LiquidGlassSiteTheme` in `SiteTheme.kt`.
+ * Provides `com.onemorethink.liquidglass` CompositionLocals (`LocalGlassIsDark`,
+ * `LocalGlassSurfaceColor`, `LocalGlassTempo`, `LocalGlassHapticsEnabled`, `LocalGlassReducedMotion`)
+ * and lazily prewarms AGSL shaders right after the first frame when Liquid Glass is active.
  */
 @Composable
 fun LiquidGlassThemeHost(
@@ -204,20 +222,36 @@ fun LiquidGlassThemeHost(
     content: @Composable () -> Unit,
 ) {
     val palette = LiquidGlassPalettes.forTheme(dark)
-    val tempo = if (Ink.reduceMotion) GlassTempo.Quick else GlassTempo.Default
+    val systemReducedMotion = rememberSystemReducedMotion()
+    val reducedMotion = Ink.reduceMotion || systemReducedMotion
+    val tempo = if (reducedMotion) GlassTempo.Quick else GlassTempo.Default
+
+    if (Ink.isLiquidGlass) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            GlassEngineShader.prewarm()
+            ControlGlassShader.prewarm()
+            GlassGatherShader.prewarm()
+            GlassWaveShader.prewarm()
+        }
+    }
+
     CompositionLocalProvider(
         LocalLiquidGlassPalette provides palette,
         LocalGlassIsDark provides dark,
         LocalGlassSurfaceColor provides palette.stage,
         LocalGlassTempo provides tempo,
+        LocalGlassHapticsEnabled provides true,
+        LocalGlassReducedMotion provides reducedMotion,
         content = content,
     )
 }
 
 /**
- * Exact 1:1 architectural fine grid (`40dp` cells, `0.11f` black/white lines, smooth radial edge
- * fade) from `SiteTheme.kt` (`FineArchitecturalGrid`), tiled across the full viewport so every
- * clear & frosted glass rim visibly bends the grid lines behind it.
+ * Luminous architectural studio backdrop (`staticBackdrop = true`, recorded ONCE per viewport/theme
+ * into a hardware `GraphicsLayer` for zero per-frame GPU cost):
+ * Combines subtle atmospheric light blooms with a precision 40dp architectural grid and micro
+ * crosshairs so every clear & frosted optical lens visibly bends, magnifies, and disperses light.
  */
 @Composable
 fun LiquidGlassArchitecturalCanvas(
@@ -225,34 +259,81 @@ fun LiquidGlassArchitecturalCanvas(
     cellSizeDp: Float = 40f,
 ) {
     val palette = LocalLiquidGlassPalette.current
-    val baseLineColor = if (palette.isDark) Color.White else Color.Black
+    val isDark = palette.isDark
+    val baseLineColor = if (isDark) Color.White else Color.Black
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .background(palette.stage),
     ) {
+        val w = size.width
+        val h = size.height
+        if (w < 1f || h < 1f) return@Canvas
+
+        // Atmospheric studio light blooms — gives optical refraction & chromatic dispersion rich tonal depth
+        val maxDim = max(w, h)
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = if (isDark) {
+                    listOf(Color(0xFF0A6CFF).copy(alpha = 0.16f), Color.Transparent)
+                } else {
+                    listOf(Color(0xFF3291FF).copy(alpha = 0.12f), Color.Transparent)
+                },
+                center = Offset(w * 0.14f, h * 0.10f),
+                radius = maxDim * 0.62f,
+            ),
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = if (isDark) {
+                    listOf(Color(0xFF6D28D9).copy(alpha = 0.13f), Color.Transparent)
+                } else {
+                    listOf(Color(0xFF6366F1).copy(alpha = 0.08f), Color.Transparent)
+                },
+                center = Offset(w * 0.88f, h * 0.42f),
+                radius = maxDim * 0.56f,
+            ),
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = if (isDark) {
+                    listOf(Color(0xFF0EA5E9).copy(alpha = 0.10f), Color.Transparent)
+                } else {
+                    listOf(Color(0xFFF59E0B).copy(alpha = 0.07f), Color.Transparent)
+                },
+                center = Offset(w * 0.28f, h * 0.88f),
+                radius = maxDim * 0.52f,
+            ),
+        )
+
         val cellPx = cellSizeDp * density
         if (cellPx <= 1f) return@Canvas
-        val cols = max(13, ceil(size.width / cellPx).toInt() + 2)
-        val rows = max(9, ceil(size.height / cellPx).toInt() + 2)
+        val cols = max(13, ceil(w / cellPx).toInt() + 2)
+        val rows = max(9, ceil(h / cellPx).toInt() + 2)
         val gridW = cols * cellPx
         val gridH = rows * cellPx
-        val startX = (size.width - gridW) / 2f
-        val startY = (size.height - gridH) / 2f
-        val strokePx = 1f * density
+        val startX = (w - gridW) / 2f
+        val startY = (h - gridH) / 2f
+        val strokePx = 0.85f * density
+        val tickPx = 3f * density
 
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val nx = (c - (cols - 1) / 2f) / (cols / 2f)
                 val ny = (r - (rows - 1) / 2f) / (rows / 2f)
                 val dist = hypot(nx * 0.72f, ny * 0.55f)
-                val fade = min(1f, max(0.32f, (1.15f - dist) / 0.55f))
-                val lineColor = baseLineColor.copy(alpha = 0.095f * fade)
+                val fade = min(1f, max(0.28f, (1.15f - dist) / 0.55f))
+                val lineColor = baseLineColor.copy(alpha = (if (isDark) 0.085f else 0.075f) * fade)
                 val x0 = startX + c * cellPx
                 val y0 = startY + r * cellPx
                 drawLine(lineColor, Offset(x0, y0), Offset(x0 + cellPx, y0), strokeWidth = strokePx)
                 drawLine(lineColor, Offset(x0, y0), Offset(x0, y0 + cellPx), strokeWidth = strokePx)
+                if (r % 4 == 0 && c % 4 == 0) {
+                    val nodeColor = palette.node.copy(alpha = (if (isDark) 0.34f else 0.24f) * fade)
+                    drawLine(nodeColor, Offset(x0 - tickPx, y0), Offset(x0 + tickPx, y0), strokeWidth = strokePx * 1.2f)
+                    drawLine(nodeColor, Offset(x0, y0 - tickPx), Offset(x0, y0 + tickPx), strokeWidth = strokePx * 1.2f)
+                }
             }
         }
     }
@@ -260,9 +341,10 @@ fun LiquidGlassArchitecturalCanvas(
 
 /**
  * Root backdrop scene:
- * - When Liquid Glass is active: wraps content inside `GlassBackdropHost` backed by
- *   `LiquidGlassArchitecturalCanvas` so every `GlassCard`, `GlassButton`, `GlassInput`,
- *   `GlassTabs`, and `GlassDialog` samples a live GPU `GraphicsLayer` backdrop!
+ * - When Liquid Glass is active: wraps content inside `GlassSweepHost` -> `GlassPopupOverlayHost`
+ *   -> `GlassBackdropHost(staticBackdrop = true)` backed by `LiquidGlassArchitecturalCanvas` so
+ *   every `GlassCard`, `GlassButton`, `GlassInput`, `GlassTabs`, `GlassDialog`, and popup samples
+ *   a live GPU `GraphicsLayer` backdrop with zero cross-window replay and zero per-frame backdrop cost.
  * - When Liquid Glass is NOT active: renders a plain `Box` with `Ink.paper` (zero overhead and
  *   zero visual bleed into other design modes).
  */
@@ -278,34 +360,37 @@ fun LiquidGlassRootScene(
     val palette = LocalLiquidGlassPalette.current
     val toastController = rememberGlassToastController()
     GlassSweepHost(modifier = modifier.fillMaxSize()) {
-        GlassBackdropHost(
-            modifier = Modifier.fillMaxSize(),
-            surfaceColor = palette.stage,
-            isDark = palette.isDark,
-            staticBackdrop = true,
-            backdrop = { LiquidGlassArchitecturalCanvas() },
-            overlay = {
-                CompositionLocalProvider(LocalGlassToast provides toastController) {
-                    content()
-                    if (toastController.items.isNotEmpty()) {
-                        GlassToaster(
-                            controller = toastController,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 94.dp),
-                        )
+        GlassPopupOverlayHost(modifier = Modifier.fillMaxSize()) {
+            GlassBackdropHost(
+                modifier = Modifier.fillMaxSize(),
+                surfaceColor = palette.stage,
+                isDark = palette.isDark,
+                staticBackdrop = true,
+                backdropKey = palette.isDark,
+                backdrop = { LiquidGlassArchitecturalCanvas() },
+                overlay = {
+                    CompositionLocalProvider(LocalGlassToast provides toastController) {
+                        content()
+                        if (toastController.items.isNotEmpty()) {
+                            GlassToaster(
+                                controller = toastController,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 96.dp),
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 
 /**
  * Live overlay host for `MainShell` pure-Compose pages (`Tabs` and `Settings`):
- * Records [pageContent] into a live GPU `GraphicsLayer` so the floating `LiquidGlassTopBar` and
- * floating `LiquidGlassDock` in [floatingChrome] refract and blur the actual scrolling arrival
- * cards & settings underneath them!
+ * Records [pageContent] into a live GPU `GraphicsLayer` with strict density/bounds/release guards
+ * so the floating `LiquidGlassTopBar` and `LiquidGlassDock` refract scrolling cards underneath
+ * while hitting `GlassLensCache` (~0.02ms GPU blit) whenever content is at rest.
  */
 @Composable
 fun LiquidGlassLiveChromeHost(
@@ -319,22 +404,34 @@ fun LiquidGlassLiveChromeHost(
     val liveLayer = rememberGraphicsLayer()
     val liveState = remember(liveLayer) { GlassBackdropState(liveLayer) }
     val liveCohesion = remember { GlassCohesionRegistry() }
-    liveState.surfaceColor = palette.stage
-    liveState.isDark = palette.isDark
+
+    SideEffect {
+        if (liveState.surfaceColor != palette.stage) liveState.surfaceColor = palette.stage
+        if (liveState.isDark != palette.isDark) liveState.isDark = palette.isDark
+    }
+
+    DisposableEffect(liveState) {
+        onDispose {
+            liveState.hasContent = false
+        }
+    }
 
     val notifyScroll: () -> Unit = remember(liveState) {
         {
+            liveState.contentVersion += 1L
             liveState.frameTick += 1L
         }
     }
     LaunchedEffect(refreshKey, liveState) {
-        liveState.frameTick++
+        liveState.contentVersion += 1L
+        liveState.frameTick += 1L
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
                 liveState.originInRoot = coords.positionInRoot()
                 liveState.sizePx = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
             },
@@ -343,12 +440,23 @@ fun LiquidGlassLiveChromeHost(
             modifier = Modifier
                 .matchParentSize()
                 .drawWithContent {
-                    liveLayer.record {
-                        this@drawWithContent.drawContext.density = safeDensity
+                    if (size.width >= 1f && size.height >= 1f && !liveLayer.isReleased) {
+                        val wPx = size.width.roundToInt().coerceIn(1, 4096)
+                        val hPx = size.height.roundToInt().coerceIn(1, 4096)
+                        liveLayer.record(
+                            density = safeDensity,
+                            layoutDirection = layoutDirection,
+                            size = IntSize(wPx, hPx),
+                        ) {
+                            this@drawWithContent.drawContext.density = safeDensity
+                            this@drawWithContent.drawContent()
+                        }
+                        liveState.hasContent = true
+                        liveState.contentVersion++
+                        drawLayer(liveLayer)
+                    } else {
                         this@drawWithContent.drawContent()
                     }
-                    liveState.hasContent = true
-                    drawLayer(liveLayer)
                 },
         ) {
             CompositionLocalProvider(LocalLiquidLiveTick provides notifyScroll) {
@@ -402,31 +510,35 @@ fun rememberLiquidPress(pressed: Boolean, downScale: Float = 0.98f): Float {
 
 /**
  * Standardized frosted `GlassCard` wrapper built directly on `com.onemorethink.liquidglass.components.GlassCard`.
+ * Keeps `live = false` by default so idle cards inside `LazyColumn` hit `GlassLensCache` (~0.02ms GPU blit).
  */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 28.dp,
+    cornerRadius: Dp = 26.dp,
+    preset: GlassStylePreset? = null,
     tinted: Boolean = false,
     tintedColor: Color = LiquidGlassTokens.accentSolid,
-    blur: Float = 3f,
+    blur: Float = 3.5f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
     GlassCard(
         modifier = modifier,
-        material = if (tinted) GlassMaterial.Tinted else GlassMaterial.Clear,
-        tintedColor = tintedColor,
+        preset = preset,
+        material = preset?.material ?: if (tinted) GlassMaterial.Tinted else GlassMaterial.Clear,
+        tintedColor = preset?.tintedColor ?: tintedColor,
         blur = blur,
         cornerRadius = cornerRadius,
-        optics = GlassOptics.Card,
+        live = false,
+        optics = preset?.optics ?: GlassOptics.Card,
         contentAlignment = contentAlignment,
         content = content,
     )
 }
 
 /**
- * Floating frosted chrome surface (`GlassOptics.Surface`, `blur = 10f`, `tint = 0.62f`) used for
+ * Floating frosted chrome surface (`GlassOptics.Surface` with subtle curved bezel glint) used for
  * floating toolbars, bottom dock shell, and floating map overlays.
  */
 @Composable
@@ -434,7 +546,7 @@ fun LiquidGlassChromeSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 999.dp,
     blur: Float = 10f,
-    tint: Float = 0.62f,
+    tint: Float = 0.60f,
     elevation: Dp = 18.dp,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
@@ -444,7 +556,7 @@ fun LiquidGlassChromeSurface(
             elevation = elevation,
             shape = RoundedCornerShape(cornerRadius),
             ambientColor = Color.Black.copy(alpha = 0.10f),
-            spotColor = Color.Black.copy(alpha = 0.14f),
+            spotColor = Color.Black.copy(alpha = 0.15f),
             clip = false,
         ),
         material = GlassMaterial.Clear,
@@ -454,6 +566,7 @@ fun LiquidGlassChromeSurface(
         swell = false,
         pull = false,
         isButton = false,
+        live = false,
         optics = GlassOptics.Surface,
         contentAlignment = contentAlignment,
         content = content,
@@ -461,8 +574,8 @@ fun LiquidGlassChromeSurface(
 }
 
 /**
- * Floating Liquid Glass Top Bar styled strictly after `SiteHeader` (`SiteChrome.kt`) +
- * real `GlassLayerBox` (`GlassOptics.Surface`) & cohesive `GlassButton` icon pills (`COHESION`).
+ * Floating Liquid Glass Top Bar built with `LiquidGlassChromeSurface` and cohesive `GlassButton`
+ * action pills from `com.onemorethink.liquidglass`.
  */
 @Composable
 fun LiquidGlassTopBar(model: AppModel, modifier: Modifier = Modifier) {
@@ -479,7 +592,7 @@ fun LiquidGlassTopBar(model: AppModel, modifier: Modifier = Modifier) {
                 .fillMaxWidth(),
             cornerRadius = 999.dp,
             blur = 10f,
-            tint = 0.62f,
+            tint = if (palette.isDark) 0.56f else 0.62f,
             elevation = 16.dp,
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -511,11 +624,9 @@ fun LiquidGlassTopBar(model: AppModel, modifier: Modifier = Modifier) {
                 Spacer(Modifier.weight(1f))
                 GlassButton(
                     onClick = { model.widgetSizes = !model.widgetSizes },
-                    material = if (model.widgetSizes) GlassMaterial.Tinted else GlassMaterial.Clear,
-                    tintedColor = palette.brandSolid,
+                    preset = if (model.widgetSizes) GlassStyles.Sapphire else GlassStyles.AppleDefault,
                     contentColor = if (model.widgetSizes) Color.White else palette.foreground,
                     size = GlassButtonSize.Sm,
-                    tint = 0.35f,
                     icon = {
                         Glyph(
                             Glyphs.widget,
@@ -533,8 +644,7 @@ fun LiquidGlassTopBar(model: AppModel, modifier: Modifier = Modifier) {
                 if (model.showSettings) {
                     GlassButton(
                         onClick = { model.closeSettings() },
-                        material = GlassMaterial.Tinted,
-                        tintedColor = palette.brandSolid,
+                        preset = GlassStyles.Sapphire,
                         contentColor = Color.White,
                         size = GlassButtonSize.Sm,
                         icon = {
@@ -544,10 +654,9 @@ fun LiquidGlassTopBar(model: AppModel, modifier: Modifier = Modifier) {
                 } else {
                     GlassButton(
                         onClick = { model.openSettings() },
-                        material = GlassMaterial.Clear,
+                        preset = GlassStyles.AppleDefault,
                         contentColor = palette.foreground,
                         size = GlassButtonSize.Sm,
-                        tint = 0.35f,
                         icon = {
                             Glyph(Glyphs.settings, stringResource(R.string.settings), palette.foreground, 16.dp)
                         },
@@ -570,11 +679,10 @@ private val liquidDockItems = listOf(
 
 /**
  * Floating Liquid Glass Bottom Dock:
- * - Outer floating capsule rendered with `LiquidGlassChromeSurface` (`GlassOptics.Surface`) that
- *   refracts scrolling content underneath.
+ * - Outer floating capsule rendered with `LiquidGlassChromeSurface` that refracts scrolling cards underneath.
  * - Inner 5-tab bar powered directly by `GlassLensContainer` (exact engine of `GlassTabs`):
  *   tapping or dragging lifts a live magnifying, chromatically refracting AGSL glass lens across
- *   the 5 tabs (`+12% W`, `+35% H` swell, `magnify = 0.12`, `dispersion = 0.12`, arrival `GLOW`).
+ *   the 5 tabs with native tactile haptics.
  */
 @Composable
 fun LiquidGlassDock(
@@ -588,9 +696,9 @@ fun LiquidGlassDock(
     val lensState = rememberGlassLensState()
     val slotMap = remember { mutableStateMapOf<Any, GlassLensSlot>() }
 
-    val pillBg = if (isDark) Color(0xFF2E3036) else Color.White
-    val selectedInk = if (isDark) Color.White else Color(0xFF0B0B0C)
-    val unselectedInk = if (isDark) Color(0xFF9C9DA6) else Color(0xFF66666E)
+    val pillBg = if (isDark) Color(0xFF2B2F3A) else Color.White
+    val selectedInk = if (isDark) Color.White else palette.brandSolid
+    val unselectedInk = if (isDark) Color(0xFF9EA2B0) else Color(0xFF5D606C)
     val itemHeight = if (Ink.isElder) 60.dp else 54.dp
     val padDp = 5f
     val slots = liquidDockItems.mapNotNull { slotMap[it.tab] }
@@ -607,7 +715,7 @@ fun LiquidGlassDock(
                 .fillMaxWidth(),
             cornerRadius = 999.dp,
             blur = 12f,
-            tint = 0.64f,
+            tint = if (isDark) 0.58f else 0.64f,
             elevation = 20.dp,
         ) {
             GlassLensContainer(
@@ -639,6 +747,7 @@ fun LiquidGlassDock(
                                     modifier = Modifier
                                         .weight(1f)
                                         .onGloballyPositioned { coords ->
+                                            if (!coords.isAttached) return@onGloballyPositioned
                                             val p = coords.positionInParent()
                                             val w = coords.size.width / density
                                             val h = coords.size.height / density

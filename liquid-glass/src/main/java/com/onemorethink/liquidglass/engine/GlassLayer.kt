@@ -20,10 +20,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -46,16 +46,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Descriptor for one budding droplet child (`BUD` in `engine.ts`). */
@@ -154,12 +152,13 @@ class GlassLayerState {
 
     var frameCounter by mutableLongStateOf(0L)
         internal set
-    var wakeNonce by mutableIntStateOf(0)
-        internal set
+    internal val wakeChannel = Channel<Unit>(Channel.CONFLATED)
+
+    internal var isAnimating: Boolean = false
 
     internal fun wake() {
-        wakeNonce++
-        frameCounter++
+        isAnimating = true
+        wakeChannel.trySend(Unit)
     }
 
     /** Triggers one glass pulse (e.g., ActionButton success). */
@@ -299,10 +298,12 @@ fun GlassLayerBox(
     val surfaceColor = backdrop?.surfaceColor ?: LocalGlassSurfaceColor.current
     val isDark = backdrop?.isDark ?: LocalGlassIsDark.current
 
+    val haptics = rememberGlassHaptics()
+    val reducedMotion = LocalGlassReducedMotion.current
     val lensLayer = rememberGraphicsLayer()
-    val lensCache = remember { GlassLensCache() }
+    val lensCache = remember(lensLayer) { GlassLensCache() }
     val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassEngineShader.acquire() }.getOrNull() else null
     }
     val cohesionId = remember(cohesion) { cohesion?.allocateId() ?: 0 }
 
@@ -342,210 +343,210 @@ fun GlassLayerBox(
         }
     }
 
-    // Continuous physics ticker — wakes deterministically on wakeNonce and sleeps at 0% CPU once settled!
+    // Continuous physics ticker — single never-restarting loop woken via conflated Channel (0% idle CPU!)
     val wantsApart = droplet == GlassDroplet.Apart
-    val hasBuds = budTargets.isNotEmpty()
     val releaseScaleSpring = remember { SpringSpec(omega = 24f, zeta = 0.50f) }
 
-    LaunchedEffect(state.wakeNonce, wantsApart, hasBuds, budTargets.size, swell, pull, disabled, enabled, live) {
-        val shouldRun = live ||
-            state.isPressed ||
-            state.isHovered ||
-            state.pullActive ||
-            state.pulseTimer > 0f ||
-            state.tapSwellTimer > 0f ||
-            state.nodTimer > 0f ||
-            state.nodDue ||
-            state.glowHold > 0f ||
-            state.glowSpring.x > 0.004f ||
-            state.lightSpring.x > 0.004f ||
-            abs(state.pressSpring.x) > 0.001f ||
-            abs(state.pressSpring.v) > 0.005f ||
-            abs(state.scaleSpring.x - 1f) > 0.001f ||
-            abs(state.scaleSpring.v) > 0.005f ||
-            abs(state.growXSpring.x) > 0.001f ||
-            abs(state.growXSpring.v) > 0.005f ||
-            abs(state.growYSpring.x) > 0.001f ||
-            abs(state.growYSpring.v) > 0.005f ||
-            abs(state.pullXSpring.x) > 0.01f ||
-            abs(state.pullYSpring.x) > 0.01f ||
-            abs(state.pullXSpring.v) > 0.05f ||
-            abs(state.pullYSpring.v) > 0.05f ||
-            abs(state.dropSpring.x - (if (wantsApart) 1f else 0f)) > 0.001f ||
-            abs(state.dropSpring.v) > 0.005f ||
-            (hasBuds && state.budSprings.take(budTargets.size).any { abs(it.x - (if (wantsApart) 1f else 0f)) > 0.001f || abs(it.v) > 0.005f }) ||
-            state.bendAmount > 0.001f
-        if (!shouldRun) return@LaunchedEffect
+    val curWantsApart by rememberUpdatedState(wantsApart)
+    val curBudTargets by rememberUpdatedState(budTargets)
+    val curSwell by rememberUpdatedState(swell)
+    val curPull by rememberUpdatedState(pull)
+    val curIsButton by rememberUpdatedState(isButton)
+    val curDisabled by rememberUpdatedState(disabled)
+    val curEnabled by rememberUpdatedState(enabled)
+    val curLive by rememberUpdatedState(live)
 
-        var lastNanos = 0L
+    LaunchedEffect(live, wantsApart, budTargets.size) {
+        if (live || wantsApart || state.dropSpring.x > 0.001f) {
+            state.wake()
+        }
+    }
+
+    LaunchedEffect(state) {
         while (true) {
-            var keepRunning = false
-            withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                lastNanos = now
-
-                val wDp = max(sizePx.width / density, 1f)
-                val hDp = max(sizePx.height / density, 1f)
-                val maxScale = 1f + (2f * GlassConstants.MAX_GROW_PX) / max(wDp, 1f)
-
-                val pulsing = state.pulseTimer > 0f
-                val tapSwelling = state.tapSwellTimer > 0f
-                val nodding = state.nodTimer > 0f
-                if (pulsing) state.pulseTimer = max(0f, state.pulseTimer - dt)
-                if (tapSwelling) state.tapSwellTimer = max(0f, state.tapSwellTimer - dt)
-                if (nodding) state.nodTimer = max(0f, state.nodTimer - dt)
-
-                val activeHover = swell && enabled && !disabled && (state.isHovered || state.isPressed || pulsing || tapSwelling || nodding)
-                val activePress = swell && enabled && !disabled && (state.isPressed || pulsing || tapSwelling)
-
-                val targetScale = when {
-                    activePress -> min(GlassConstants.PRESS_SCALE, maxScale)
-                    activeHover -> min(GlassConstants.HOVER_SCALE, maxScale)
-                    else -> 1f
-                }
-
-                val mPress = stepSpring(state.pressSpring, if (activePress) 1f else 0f, GlassSprings.Press, dt)
-                val mScale = stepSpring(state.scaleSpring, targetScale, if (activePress) GlassSprings.Press else releaseScaleSpring, dt)
-                val mGrowX = stepSpring(state.growXSpring, if (activeHover) 1f else 0f, GlassSprings.HoverX, dt)
-                val mGrowY = stepSpring(state.growYSpring, if (activeHover) 1f else 0f, GlassSprings.HoverY, dt)
-
-                // Droplet / Budding springs
-                val dropTarget = if (wantsApart) 1f else 0f
-                val dropSpec = when {
-                    hasBuds && wantsApart -> GlassSprings.BudBody
-                    hasBuds && !wantsApart -> GlassSprings.BudIn
-                    wantsApart -> GlassSprings.DropletOut
-                    else -> GlassSprings.DropletIn
-                }
-                val mDrop = stepSpring(state.dropSpring, dropTarget, dropSpec, dt)
-                state.closingAmount = if (!wantsApart) clamp(state.closingAmount + dt * 12f) else clamp(state.closingAmount - dt * 12f)
-
-                if (state.nodDue && state.dropSpring.x < GlassConstants.NOD_AT) {
-                    state.nodDue = false
-                    state.triggerNod()
-                }
-
-                var mBuds = false
-                if (hasBuds) {
-                    if (wantsApart) state.budWaitTimer = max(0f, state.budWaitTimer - dt)
-                    val count = min(4, budTargets.size)
-                    val frames = ArrayList<GlassBudFrame>(count)
-                    for (i in 0 until count) {
-                        val bTarget = if (wantsApart) {
-                            val delay = GlassBud.WAIT + if (i == 0) 0f else GlassBud.LEAD + (i - 1) * GlassBud.STAGGER
-                            if (GlassBud.WAIT - state.budWaitTimer >= delay - GlassBud.WAIT) 1f else 0f
-                        } else {
-                            0f
-                        }
-                        val bSpec = if (wantsApart) GlassSprings.BudOut else GlassSprings.BudIn
-                        if (stepSpring(state.budSprings[i], bTarget, bSpec, dt)) mBuds = true
-                        val d = min(state.budSprings[i].x, 1f + GlassBud.OVERSHOOT)
-                        val sz = lerp(GlassBud.SEED, 1f, smooth(0f, min(1f, GlassBud.GROWN + i * GlassBud.GROWN_STEP), d))
-                        val b0x = budTargets[0].xDp
-                        val bx = budTargets[i].xDp
-                        val xNow = lerp(lerp(b0x, bx, GlassBud.FROM), bx, d)
-                        frames.add(GlassBudFrame(offsetXDp = xNow - bx, scale = sz, outProgress = clamp(d)))
-                    }
-                    state.budFrames = frames
-                }
-
-                // Content bend during pulse (`PULSE_BEND` in `glass-layer.tsx`)
-                if (pulsing) {
-                    state.bendAmount = clamp(state.bendAmount + (1f - state.bendAmount) * min(1f, dt * 30f))
-                } else if (state.bendAmount > 0.001f) {
-                    state.bendAmount = max(0f, state.bendAmount - state.bendAmount * min(1f, dt * 12f))
-                }
-                if (state.bendAmount > 0.001f) {
-                    val bAmt = 0.5f * state.bendAmount
-                    state.contentBendX = 1f + (state.growXSpring.x * 0.08f) * bAmt
-                    state.contentBendY = 1f + (state.growYSpring.x * 0.08f) * bAmt
-                } else {
-                    state.contentBendX = 1f
-                    state.contentBendY = 1f
-                }
-
-                // Rubber-band pointer pull (`stepPull` in `engine.ts` lines 2277-2344)
-                val longer = max(wDp, hDp)
-                val isSmall = longer <= GlassPull.SMALL_UNTIL
-                var tx = 0f
-                var ty = 0f
-                if (state.pullActive && swell && pull && GlassPull.on && enabled && !disabled) {
-                    val dx = if (isSmall) {
-                        state.pullNowX - state.pullStartX
-                    } else {
-                        state.pullNowX - clamp(state.pullNowX, -wDp / 2f, wDp / 2f)
-                    }
-                    val dy = if (isSmall) {
-                        state.pullNowY - state.pullStartY
-                    } else {
-                        state.pullNowY - clamp(state.pullNowY, -hDp / 2f, hDp / 2f)
-                    }
-                    val lim = if (isSmall) {
-                        GlassPull.SMALL_REACH + GlassPull.SMALL_REACH_PER_PX * longer
-                    } else {
-                        min(GlassPull.REACH_MAX, GlassPull.REACH + GlassPull.REACH_PER_PX * longer)
-                    }
-                    tx = rubberBand(dx, lim, GlassPull.RESISTANCE)
-                    ty = rubberBand(dy, lim, GlassPull.RESISTANCE)
-                }
-                val pullSpec = if (state.pullActive) {
-                    SpringSpec(omega = (2f * PI.toFloat()) / (GlassPull.FOLLOW + GlassPull.FOLLOW_PER_PX * longer), zeta = 1f)
-                } else {
-                    SpringSpec(omega = (2f * PI.toFloat()) / GlassPull.RELEASE, zeta = 1f - GlassPull.RELEASE_BOUNCE)
-                }
-                val mPullX = stepSpring(state.pullXSpring, tx, pullSpec, dt)
-                val mPullY = stepSpring(state.pullYSpring, ty, pullSpec, dt)
-                val maxStretch = if (isSmall) GlassPull.SMALL_STRETCH_MAX else GlassPull.STRETCH_MAX
-                val kx = min(maxStretch, (GlassPull.STRETCH * abs(state.pullXSpring.x)) / wDp + GlassPull.STRETCH_PER_SPEED * abs(state.pullXSpring.v))
-                val ky = min(maxStretch, (GlassPull.STRETCH * abs(state.pullYSpring.x)) / hDp + GlassPull.STRETCH_PER_SPEED * abs(state.pullYSpring.v))
-                val sx = (1f + kx) / sqrt(1f + ky)
-                val sy = (1f + ky) / sqrt(1f + kx)
-                state.pullStretchX = if (abs(sx - 1f) < 1e-4f) 1f else sx
-                state.pullStretchY = if (abs(sy - 1f) < 1e-4f) 1f else sy
-                state.hostTranslateX = if (abs(state.pullXSpring.x) > 0.01f) state.pullXSpring.x * density else 0f
-                state.hostTranslateY = if (abs(state.pullYSpring.x) > 0.01f) state.pullYSpring.x * density else 0f
-                // Combine press scale with subtle out-of-phase liquid aspect wobble (`growX` vs `growY`)
-                val jellyX = 1f + 0.022f * state.growXSpring.x
-                val jellyY = 1f + 0.022f * state.growYSpring.x
-                state.hostScaleX = state.scaleSpring.x * state.pullStretchX * jellyX
-                state.hostScaleY = state.scaleSpring.x * state.pullStretchY * jellyY
-
-                // Press GLOW flash (`stepFlash` in `engine.ts`)
-                val smallRatio = if (state.glowChoice) 0f else 1f - smooth(2f, 2.4f, wDp / max(hDp, 1f))
-                val gTune = GlassGlow.blend(smallRatio, state.glowBrief)
-                val gLit = (state.isPressed && isButton) || state.glowHold > 0f
-                val gHolding = state.glowHold > 0f
-                state.glowHold = max(0f, state.glowHold - dt)
-                val mGlow = stepSpring(
-                    state.glowSpring,
-                    if (gLit) state.glowLevel else 0f,
-                    SpringSpec(if (gLit) gTune.riseSpeed else gTune.fadeSpeed, 1f),
-                    dt,
-                )
-                val mSpread = stepSpring(
-                    state.glowSpreadSpring,
-                    if (gLit || state.glowSpring.x > 0.004f) 1f else 0f,
-                    SpringSpec(gTune.spreadSpeed, 1f),
-                    dt,
-                )
-
-                // Pointer LIGHT (`stepLight` in `engine.ts`)
-                val lTarget = if (GlassLight.on && state.isPressed) GlassLight.PRESS else 0f
-                val lSpec = if (state.isPressed) {
-                    SpringSpec((2f * PI.toFloat()) / max(GlassLight.RISE, 0.01f), clamp(1f - GlassLight.RISE_BOUNCE, 0.05f, 1f))
-                } else {
-                    SpringSpec((2f * PI.toFloat()) / max(GlassLight.FADE, 0.01f), 1f)
-                }
-                val mLight = stepSpring(state.lightSpring, lTarget, lSpec, dt)
-
-                state.frameCounter++
-
-                keepRunning = live || mPress || mScale || mGrowX || mGrowY || mDrop || mBuds ||
-                    mPullX || mPullY || mGlow || (mSpread && state.glowSpring.x > 0.004f) || mLight ||
-                    pulsing || tapSwelling || nodding || state.nodDue || gHolding || state.bendAmount > 0.001f ||
-                    state.isPressed || state.pullActive
+            if (!curLive) {
+                state.wakeChannel.receive()
             }
-            if (!keepRunning) break
+            var lastNanos = 0L
+            while (true) {
+                var keepRunning = false
+                withFrameNanos { now ->
+                    val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    lastNanos = now
+
+                    val wDp = max(sizePx.width / density, 1f)
+                    val hDp = max(sizePx.height / density, 1f)
+                    val maxScale = 1f + (2f * GlassConstants.MAX_GROW_PX) / max(wDp, 1f)
+                    val sw = curSwell
+                    val pl = curPull
+                    val btn = curIsButton
+                    val dis = curDisabled
+                    val en = curEnabled
+                    val lv = curLive
+                    val apart = curWantsApart
+                    val buds = curBudTargets
+                    val hasBudsNow = buds.isNotEmpty()
+
+                    val pulsing = state.pulseTimer > 0f
+                    val tapSwelling = state.tapSwellTimer > 0f
+                    val nodding = state.nodTimer > 0f
+                    if (pulsing) state.pulseTimer = max(0f, state.pulseTimer - dt)
+                    if (tapSwelling) state.tapSwellTimer = max(0f, state.tapSwellTimer - dt)
+                    if (nodding) state.nodTimer = max(0f, state.nodTimer - dt)
+
+                    val activeHover = sw && en && !dis && (state.isHovered || state.isPressed || pulsing || tapSwelling || nodding)
+                    val activePress = sw && en && !dis && (state.isPressed || pulsing || tapSwelling)
+
+                    val targetScale = when {
+                        activePress -> min(GlassConstants.PRESS_SCALE, maxScale)
+                        activeHover -> min(GlassConstants.HOVER_SCALE, maxScale)
+                        else -> 1f
+                    }
+
+                    val mPress = stepSpring(state.pressSpring, if (activePress) 1f else 0f, GlassSprings.Press, dt)
+                    val mScale = stepSpring(state.scaleSpring, targetScale, if (activePress) GlassSprings.Press else releaseScaleSpring, dt)
+                    val mGrowX = stepSpring(state.growXSpring, if (activeHover) 1f else 0f, GlassSprings.HoverX, dt)
+                    val mGrowY = stepSpring(state.growYSpring, if (activeHover) 1f else 0f, GlassSprings.HoverY, dt)
+
+                    // Droplet / Budding springs
+                    val dropTarget = if (apart) 1f else 0f
+                    val dropSpec = when {
+                        hasBudsNow && apart -> GlassSprings.BudBody
+                        hasBudsNow && !apart -> GlassSprings.BudIn
+                        apart -> GlassSprings.DropletOut
+                        else -> GlassSprings.DropletIn
+                    }
+                    val mDrop = stepSpring(state.dropSpring, dropTarget, dropSpec, dt)
+                    state.closingAmount = if (!apart) clamp(state.closingAmount + dt * 12f) else clamp(state.closingAmount - dt * 12f)
+
+                    if (state.nodDue && state.dropSpring.x < GlassConstants.NOD_AT) {
+                        state.nodDue = false
+                        state.triggerNod()
+                    }
+
+                    var mBuds = false
+                    if (hasBudsNow) {
+                        if (apart) state.budWaitTimer = max(0f, state.budWaitTimer - dt)
+                        val count = min(4, buds.size)
+                        val frames = ArrayList<GlassBudFrame>(count)
+                        for (i in 0 until count) {
+                            val bTarget = if (apart) {
+                                val delay = GlassBud.WAIT + if (i == 0) 0f else GlassBud.LEAD + (i - 1) * GlassBud.STAGGER
+                                if (GlassBud.WAIT - state.budWaitTimer >= delay - GlassBud.WAIT) 1f else 0f
+                            } else {
+                                0f
+                            }
+                            val bSpec = if (apart) GlassSprings.BudOut else GlassSprings.BudIn
+                            if (stepSpring(state.budSprings[i], bTarget, bSpec, dt)) mBuds = true
+                            val d = min(state.budSprings[i].x, 1f + GlassBud.OVERSHOOT)
+                            val sz = lerp(GlassBud.SEED, 1f, smooth(0f, min(1f, GlassBud.GROWN + i * GlassBud.GROWN_STEP), d))
+                            val b0x = buds[0].xDp
+                            val bx = buds[i].xDp
+                            val xNow = lerp(lerp(b0x, bx, GlassBud.FROM), bx, d)
+                            frames.add(GlassBudFrame(offsetXDp = xNow - bx, scale = sz, outProgress = clamp(d)))
+                        }
+                        state.budFrames = frames
+                    }
+
+                    // Content bend during pulse (`PULSE_BEND` in `glass-layer.tsx`)
+                    if (pulsing) {
+                        state.bendAmount = clamp(state.bendAmount + (1f - state.bendAmount) * min(1f, dt * 30f))
+                    } else if (state.bendAmount > 0.001f) {
+                        state.bendAmount = max(0f, state.bendAmount - state.bendAmount * min(1f, dt * 12f))
+                    }
+                    if (state.bendAmount > 0.001f) {
+                        val bAmt = 0.5f * state.bendAmount
+                        state.contentBendX = 1f + (state.growXSpring.x * 0.08f) * bAmt
+                        state.contentBendY = 1f + (state.growYSpring.x * 0.08f) * bAmt
+                    } else {
+                        state.contentBendX = 1f
+                        state.contentBendY = 1f
+                    }
+
+                    // Rubber-band pointer pull (`stepPull` in `engine.ts` lines 2277-2344)
+                    val longer = max(wDp, hDp)
+                    val isSmall = longer <= GlassPull.SMALL_UNTIL
+                    var tx = 0f
+                    var ty = 0f
+                    if (state.pullActive && sw && pl && GlassPull.on && en && !dis) {
+                        val dx = if (isSmall) {
+                            state.pullNowX - state.pullStartX
+                        } else {
+                            state.pullNowX - clamp(state.pullNowX, -wDp / 2f, wDp / 2f)
+                        }
+                        val dy = if (isSmall) {
+                            state.pullNowY - state.pullStartY
+                        } else {
+                            state.pullNowY - clamp(state.pullNowY, -hDp / 2f, hDp / 2f)
+                        }
+                        val lim = if (isSmall) {
+                            GlassPull.SMALL_REACH + GlassPull.SMALL_REACH_PER_PX * longer
+                        } else {
+                            min(GlassPull.REACH_MAX, GlassPull.REACH + GlassPull.REACH_PER_PX * longer)
+                        }
+                        tx = rubberBand(dx, lim, GlassPull.RESISTANCE)
+                        ty = rubberBand(dy, lim, GlassPull.RESISTANCE)
+                    }
+                    val pullSpec = if (state.pullActive) {
+                        SpringSpec(omega = (2f * PI.toFloat()) / (GlassPull.FOLLOW + GlassPull.FOLLOW_PER_PX * longer), zeta = 1f)
+                    } else {
+                        SpringSpec(omega = (2f * PI.toFloat()) / GlassPull.RELEASE, zeta = 1f - GlassPull.RELEASE_BOUNCE)
+                    }
+                    val mPullX = stepSpring(state.pullXSpring, tx, pullSpec, dt)
+                    val mPullY = stepSpring(state.pullYSpring, ty, pullSpec, dt)
+                    val maxStretch = if (isSmall) GlassPull.SMALL_STRETCH_MAX else GlassPull.STRETCH_MAX
+                    val kx = min(maxStretch, (GlassPull.STRETCH * abs(state.pullXSpring.x)) / wDp + GlassPull.STRETCH_PER_SPEED * abs(state.pullXSpring.v))
+                    val ky = min(maxStretch, (GlassPull.STRETCH * abs(state.pullYSpring.x)) / hDp + GlassPull.STRETCH_PER_SPEED * abs(state.pullYSpring.v))
+                    val sx = (1f + kx) / sqrt(1f + ky)
+                    val sy = (1f + ky) / sqrt(1f + kx)
+                    state.pullStretchX = if (abs(sx - 1f) < 1e-4f) 1f else sx
+                    state.pullStretchY = if (abs(sy - 1f) < 1e-4f) 1f else sy
+                    state.hostTranslateX = if (abs(state.pullXSpring.x) > 0.01f) state.pullXSpring.x * density else 0f
+                    state.hostTranslateY = if (abs(state.pullYSpring.x) > 0.01f) state.pullYSpring.x * density else 0f
+                    // Combine press scale with subtle out-of-phase liquid aspect wobble (`growX` vs `growY`)
+                    val jellyX = 1f + 0.022f * state.growXSpring.x
+                    val jellyY = 1f + 0.022f * state.growYSpring.x
+                    state.hostScaleX = state.scaleSpring.x * state.pullStretchX * jellyX
+                    state.hostScaleY = state.scaleSpring.x * state.pullStretchY * jellyY
+
+                    // Press GLOW flash (`stepFlash` in `engine.ts`)
+                    val smallRatio = if (state.glowChoice) 0f else 1f - smooth(2f, 2.4f, wDp / max(hDp, 1f))
+                    val gTune = GlassGlow.blend(smallRatio, state.glowBrief)
+                    val gLit = (state.isPressed && btn) || state.glowHold > 0f
+                    val gHolding = state.glowHold > 0f
+                    state.glowHold = max(0f, state.glowHold - dt)
+                    val mGlow = stepSpring(
+                        state.glowSpring,
+                        if (gLit) state.glowLevel else 0f,
+                        SpringSpec(if (gLit) gTune.riseSpeed else gTune.fadeSpeed, 1f),
+                        dt,
+                    )
+                    val mSpread = stepSpring(
+                        state.glowSpreadSpring,
+                        if (gLit || state.glowSpring.x > 0.004f) 1f else 0f,
+                        SpringSpec(gTune.spreadSpeed, 1f),
+                        dt,
+                    )
+
+                    // Pointer LIGHT (`stepLight` in `engine.ts`)
+                    val lTarget = if (GlassLight.on && state.isPressed) GlassLight.PRESS else 0f
+                    val lSpec = if (state.isPressed) {
+                        SpringSpec((2f * PI.toFloat()) / max(GlassLight.RISE, 0.01f), clamp(1f - GlassLight.RISE_BOUNCE, 0.05f, 1f))
+                    } else {
+                        SpringSpec((2f * PI.toFloat()) / max(GlassLight.FADE, 0.01f), 1f)
+                    }
+                    val mLight = stepSpring(state.lightSpring, lTarget, lSpec, dt)
+
+                    state.frameCounter++
+
+                    keepRunning = lv || mPress || mScale || mGrowX || mGrowY || mDrop || mBuds ||
+                        mPullX || mPullY || mGlow || (mSpread && state.glowSpring.x > 0.004f) || mLight ||
+                        pulsing || tapSwelling || nodding || state.nodDue || gHolding || state.bendAmount > 0.001f ||
+                        state.isPressed || state.pullActive
+                    state.isAnimating = keepRunning
+                }
+                if (!keepRunning) break
+            }
         }
     }
 
@@ -593,19 +594,35 @@ fun GlassLayerBox(
         effOutline = null
     }
 
-    val interactive = (swell || pull || isButton) && enabled && !disabled
-    val pointerMod = if (interactive) {
-        Modifier.pointerInput(swell, pull, isButton, enabled, disabled) {
+    val hasBuds = budTargets.isNotEmpty()
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { sizePx = it }
+            .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
+                originHolder.offset = coords.positionInRoot()
+            }
+            .graphicsLayer {
+                translationX = state.hostTranslateX
+                translationY = state.hostTranslateY
+                scaleX = state.hostScaleX
+                scaleY = state.hostScaleY
+            }
+            .pointerInput(swell, pull, isButton, enabled, disabled, reducedMotion, haptics) {
                 if (!enabled || disabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val cx = size.width / 2f
                     val cy = size.height / 2f
+                    if (isButton) {
+                        haptics.fire(GlassHapticKind.Tap)
+                    }
                     state.onDown(
                         localXDp = (down.position.x - cx) / density,
                         localYDp = (down.position.y - cy) / density,
                         swell = swell,
-                        pull = pull,
+                        pull = pull && !reducedMotion,
                         isButton = isButton,
                     )
                     while (true) {
@@ -622,28 +639,10 @@ fun GlassLayerBox(
                     }
                 }
             }
-    } else {
-        Modifier
-    }
-
-    Box(
-        modifier = modifier
-            .onSizeChanged { sizePx = it }
-            .onGloballyPositioned { coords ->
-                if (coords.isAttached) originHolder.offset = coords.positionInRoot()
-            }
-            .graphicsLayer {
-                translationX = state.hostTranslateX
-                translationY = state.hostTranslateY
-                scaleX = state.hostScaleX
-                scaleY = state.hostScaleY
-            }
-            .then(pointerMod)
             .drawBehind {
-                // Touch reactive states in draw phase only (zero recomposition!)
-                val cohesionTick = if (isButton) cohesion?.version ?: 0 else 0
+                // Touch reactive states so draw phase stays synced every animation frame
                 @Suppress("UNUSED_VARIABLE")
-                val tick = state.frameCounter + cohesionTick + (backdrop?.frameTick ?: 0L)
+                val tick = state.frameCounter + (backdrop?.frameTick ?: 0L)
 
                 val w = size.width / density
                 val h = size.height / density
@@ -897,6 +896,7 @@ fun GlassLayerBox(
                     backdrop = backdrop,
                     hostOriginInRoot = originHolder.offset,
                     cache = lensCache,
+                    forceRedraw = state.isAnimating || live,
                 )
             },
         contentAlignment = contentAlignment,
@@ -920,18 +920,6 @@ fun GlassSwapText(
     style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current,
     color: Color = LocalContentColor.current,
 ) {
-    var turn by remember { mutableIntStateOf(0) }
-    var lastText by remember { mutableStateOf(text) }
-    if (text != lastText) {
-        turn++
-        lastText = text
-    }
-
-    if (turn == 0) {
-        Text(text = text, modifier = modifier, style = style, color = color, maxLines = 1)
-        return
-    }
-
     val durationMs = if (tempo == GlassTempo.Quick) 250 else 400
     val easing = if (tempo == GlassTempo.Quick) {
         CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
@@ -939,8 +927,15 @@ fun GlassSwapText(
         CubicBezierEasing(0f, 0f, 0.58f, 1f)
     }
 
-    var progress by remember(turn) { mutableFloatStateOf(0f) }
-    LaunchedEffect(turn) {
+    val lastRef = remember { object { var value: String = text } }
+    var animating by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(text) {
+        if (lastRef.value == text) return@LaunchedEffect
+        lastRef.value = text
+        animating = true
+        progress = 0f
         val totalMs = durationMs + max(0, text.length - 1) * 10
         val start = withFrameNanos { it }
         while (true) {
@@ -948,6 +943,12 @@ fun GlassSwapText(
             progress = elapsedMs
             if (elapsedMs >= totalMs) break
         }
+        animating = false
+    }
+
+    if (!animating) {
+        Text(text = text, modifier = modifier, style = style, color = color, maxLines = 1)
+        return
     }
 
     Row(modifier = modifier) {
@@ -978,18 +979,6 @@ fun GlassSwapContent(
     tempo: GlassTempo = LocalGlassTempo.current,
     content: @Composable () -> Unit,
 ) {
-    var turn by remember { mutableIntStateOf(0) }
-    var lastKey by remember { mutableStateOf(key) }
-    if (key != lastKey) {
-        turn++
-        lastKey = key
-    }
-
-    if (turn == 0) {
-        Box(modifier = modifier) { content() }
-        return
-    }
-
     val durationMs = if (tempo == GlassTempo.Quick) 250 else 380
     val easing = if (tempo == GlassTempo.Quick) {
         CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
@@ -997,8 +986,15 @@ fun GlassSwapContent(
         CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
     }
 
-    var eased by remember(turn) { mutableFloatStateOf(0f) }
-    LaunchedEffect(turn) {
+    val lastRef = remember { object { var value: Any? = key } }
+    var animating by remember { mutableStateOf(false) }
+    var eased by remember { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(key) {
+        if (lastRef.value == key) return@LaunchedEffect
+        lastRef.value = key
+        animating = true
+        eased = 0f
         val start = withFrameNanos { it }
         while (true) {
             val elapsed = withFrameNanos { (it - start) / 1_000_000f }
@@ -1006,6 +1002,12 @@ fun GlassSwapContent(
             eased = easing.transform(t)
             if (t >= 1f) break
         }
+        animating = false
+    }
+
+    if (!animating) {
+        Box(modifier = modifier) { content() }
+        return
     }
 
     val blurDp = ((1f - eased) * 3f).dp

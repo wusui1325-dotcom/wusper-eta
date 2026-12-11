@@ -219,6 +219,7 @@ fun GlassActionButton(
             .height(size.heightDp)
             .alpha(if (enabled) 1f else 0.4f)
             .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
                 val p = coords.positionInRoot()
                 buttonCenterPx = Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f)
             }

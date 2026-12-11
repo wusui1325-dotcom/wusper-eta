@@ -50,6 +50,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -569,102 +574,161 @@ private fun ArrivalLine(
     val vPad = if (Ink.isElder) 15.dp else if (Ink.isLiquidGlass) 15.dp else 12.dp
     val cardScale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.982f) else scale
 
+    val co = when (val f = row.focus) {
+        is RouteFocus.Bus -> f.route.co
+        else -> ""
+    }
+    val hasBusLogo = co.isNotBlank() && co != "LRT" && co != "MTR"
+    val showDistance = !Ink.isElder && row.meters > 0
+    val distanceSuffix = if (showDistance) " · ${formatMeters(row.meters)}" else ""
+    val stopColor = Ink.arrivalStop.color
+    val metaColor = Ink.meta.color
+    val metaFontSize = Ink.meta.fontSize
+    val stopLabel = remember(row.stop, distanceSuffix, stopColor, metaColor, metaFontSize) {
+        buildAnnotatedString {
+            append(row.stop)
+            if (distanceSuffix.isNotEmpty()) {
+                withStyle(SpanStyle(color = metaColor, fontSize = metaFontSize, fontWeight = FontWeight.Normal)) {
+                    append(distanceSuffix)
+                }
+            }
+        }
+    }
+
     val innerContent: @Composable () -> Unit = {
-        val routePillBg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brandSolid else Ink.accent
-        val routePillFg = if (Ink.isLiquidGlass) androidx.compose.ui.graphics.Color.White else Ink.onAccent
-        Row(
+        val glassPalette = LocalLiquidGlassPalette.current
+        val routePillBg = if (Ink.isLiquidGlass) glassPalette.brandSolid else Ink.accent
+        val routePillFg = if (Ink.isLiquidGlass) Color.White else Ink.onAccent
+        val routePillRim = if (Ink.isLiquidGlass) {
+            Modifier.border(
+                width = 0.5.dp,
+                color = Color.White.copy(alpha = if (glassPalette.isDark) 0.24f else 0.44f),
+                shape = PillShape,
+            )
+        } else {
+            Modifier
+        }
+        Column(
             Modifier
                 .fillMaxWidth()
                 .clickable(open, indication = null, onClick = onOpen)
                 .padding(horizontal = if (Ink.isLiquidGlass) 16.dp else 14.dp, vertical = vPad),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier
-                            .clip(PillShape)
-                            .background(routePillBg)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        run {
-                            val co = when (val f = row.focus) {
-                                is RouteFocus.Bus -> f.route.co
-                                else -> ""
-                            }
-                            if (co.isNotBlank() && co != "LRT" && co != "MTR") {
-                                OperatorMark(co, routePillFg, if (Ink.isElder) 20.dp else 16.dp)
-                            } else {
-                                Glyph(row.icon, null, routePillFg, if (Ink.isElder) 18.dp else 14.dp)
-                            }
-                        }
+            // Top row: Route pill + swapped Stop location info (up to 2 lines) + Unfav + ETA
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier
+                        .clip(PillShape)
+                        .background(routePillBg)
+                        .then(routePillRim)
+                        .padding(horizontal = if (hasBusLogo) 11.dp else 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!hasBusLogo) {
+                        Glyph(row.icon, null, routePillFg, if (Ink.isElder) 18.dp else 14.dp)
                         Spacer(Modifier.width(5.dp))
-                        BasicText(
-                            row.route,
-                            style = Ink.route.copy(color = routePillFg, fontSize = (16.5f * Ink.effectiveScale).sp),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
+                    BasicText(
+                        row.route,
+                        style = Ink.route.copy(color = routePillFg, fontSize = (16.5f * Ink.effectiveScale).sp),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Glyph(
+                        Glyphs.stopPole,
+                        null,
+                        Ink.mute,
+                        12.dp,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    BasicText(
+                        text = stopLabel,
+                        style = Ink.arrivalStop,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (onUnfav != null) {
+                    Spacer(Modifier.width(6.dp))
+                    val cd = stringResource(R.string.cd_fav_on)
+                    val unfavBg = if (Ink.isLiquidGlass) glassPalette.brandSoft else Ink.accentSoft
+                    val unfavFg = if (Ink.isLiquidGlass) glassPalette.brand else Ink.accent
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(unfavBg)
+                            .then(
+                                if (Ink.isLiquidGlass) {
+                                    Modifier.border(0.5.dp, glassPalette.brand.copy(alpha = 0.25f), CircleShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .semantics {
+                                contentDescription = cd
+                                role = Role.Button
+                            }
+                            .clickable(remember { MutableInteractionSource() }, null, onClick = onUnfav),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.favOn, null, unfavFg, 14.dp)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                MinuteCluster(row.state, row.etas, onHelp)
+            }
+
+            // Bottom row: Expanded Route Direction (swapped from top) + Flip/Help + Shrunken Operator Logo at bottom-right
+            val hasBottomRow = bound.isNotEmpty() || row.flip != null || hasBusLogo || (!Ink.isElder && row.help != null)
+            if (hasBottomRow) {
+                Spacer(Modifier.height(7.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
                     if (bound.isNotEmpty()) {
-                        Spacer(Modifier.width(8.dp))
                         BasicText(
                             bound,
                             style = Ink.arrivalBound,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    if (row.flip != null) {
-                        Spacer(Modifier.width(6.dp))
-                        BoundButton { onFlip(row.flip) }
-                    }
-                    if (onUnfav != null) {
-                        Spacer(Modifier.width(6.dp))
-                        val cd = stringResource(R.string.cd_fav_on)
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Ink.accentSoft)
-                                .semantics {
-                                    contentDescription = cd
-                                    role = Role.Button
-                                }
-                                .clickable(remember { MutableInteractionSource() }, null, onClick = onUnfav),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Glyph(Glyphs.favOn, null, Ink.accent, 15.dp)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(7.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Glyphs.stopPole, null, Ink.mute, 13.dp)
-                    Spacer(Modifier.width(5.dp))
-                    BasicText(
-                        row.stop,
-                        style = Ink.arrivalStop,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (!Ink.isElder && row.meters > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        BasicText("· ${formatMeters(row.meters)}", style = Ink.meta, maxLines = 1, softWrap = false)
-                    }
                     if (!Ink.isElder && row.help != null) {
                         Spacer(Modifier.width(6.dp))
                         HelpMark { onHelp(row.help) }
                     }
+                    if (row.flip != null) {
+                        Spacer(Modifier.width(6.dp))
+                        BoundButton { onFlip(row.flip) }
+                    }
+                    if (hasBusLogo) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .align(Alignment.Bottom)
+                                .alpha(0.84f),
+                            contentAlignment = Alignment.BottomEnd,
+                        ) {
+                            OperatorMark(co, Ink.mute, if (Ink.isElder) 13.dp else 11.dp)
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            MinuteCluster(row.state, row.etas, onHelp)
         }
     }
 
@@ -733,9 +797,15 @@ private fun BoundButton(onClick: () -> Unit) {
         label = "flipGlyph",
     )
     val flipMod = if (Ink.isLiquidGlass) {
+        val glassPalette = LocalLiquidGlassPalette.current
         Modifier
             .clip(CircleShape)
             .background(fill)
+            .border(
+                width = 0.5.dp,
+                color = if (pressed) Color.White.copy(alpha = 0.35f) else glassPalette.border,
+                shape = CircleShape,
+            )
     } else {
         Modifier
             .clip(CircleShape)
@@ -783,11 +853,22 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
                     val secondary = mins.getOrNull(1)
                     Row(verticalAlignment = Alignment.Bottom) {
                         if (primary <= 1) {
-                            val beaconBg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brandSolid else Ink.accent
+                            val glassPalette = LocalLiquidGlassPalette.current
+                            val beaconBg = if (Ink.isLiquidGlass) glassPalette.brandSolid else Ink.accent
+                            val beaconRim = if (Ink.isLiquidGlass) {
+                                Modifier.border(
+                                    width = 0.5.dp,
+                                    color = Color.White.copy(alpha = if (glassPalette.isDark) 0.28f else 0.48f),
+                                    shape = PillShape,
+                                )
+                            } else {
+                                Modifier
+                            }
                             Row(
                                 Modifier
                                     .clip(PillShape)
                                     .background(beaconBg)
+                                    .then(beaconRim)
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

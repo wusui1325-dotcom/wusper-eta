@@ -1,6 +1,5 @@
 package com.onemorethink.liquidglass.components
 
-import androidx.compose.ui.platform.LocalDensity
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -48,17 +47,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.onemorethink.liquidglass.engine.GlassLayerBox
 import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.engine.LocalGlassReducedMotion
 import com.onemorethink.liquidglass.engine.LocalGlassSurfaceColor
 import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.lerp
@@ -134,8 +131,20 @@ half4 main(float2 fragCoord) {
 }
 """
 
+    private val pooledShader = ThreadLocal<RuntimeShader>()
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun create(): RuntimeShader = RuntimeShader(AGSL)
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun acquire(): RuntimeShader {
+        var s = pooledShader.get()
+        if (s == null) {
+            s = RuntimeShader(AGSL)
+            pooledShader.set(s)
+        }
+        return s
+    }
 }
 
 /**
@@ -159,18 +168,18 @@ fun GlassCarousel(
 ) {
     val scope = rememberCoroutineScope()
     val surfaceColor = LocalGlassSurfaceColor.current
+    val reducedMotion = LocalGlassReducedMotion.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { slideCount })
     var playing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
 
-    val bendLayer = rememberGraphicsLayer()
     val bendShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassCarouselBendShader.create() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassCarouselBendShader.acquire() }.getOrNull() else null
     }
 
-    // Auto-play timer + filling indicator bar
-    LaunchedEffect(playing, pagerState.currentPage, slideCount) {
-        if (!playing || slideCount <= 1) {
+    // Auto-play timer + filling indicator bar (paused automatically under Reduced Motion)
+    LaunchedEffect(playing, pagerState.currentPage, slideCount, reducedMotion) {
+        if (!playing || slideCount <= 1 || reducedMotion) {
             progress = 0f
             return@LaunchedEffect
         }
@@ -189,9 +198,8 @@ fun GlassCarousel(
         }
     }
 
-    val safeDensity = LocalDensity.current
-    val bendModifier = Modifier.drawWithContent {
-        if (bend && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bendShader != null) {
+    val bendModifier = Modifier.graphicsLayer {
+        if (bend && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bendShader != null && size.width >= 4f && size.height >= 4f) {
             val vertical = orientation == GlassCarouselOrientation.Vertical
             val axisPx = if (vertical) size.height else size.width
             val depthPx = (axisPx * 0.22f).coerceIn(36f, 220f)
@@ -205,16 +213,11 @@ fun GlassCarousel(
             bendShader.setFloatUniform("uSwellReach", GlassCarouselConstants.BEND_SWELL_REACH * 48f * k)
             bendShader.setFloatUniform("uBow", GlassCarouselConstants.BEND_BOW)
             bendShader.setFloatUniform("uSplit", GlassCarouselConstants.BEND_SPLIT * 0.45f)
-            bendLayer.renderEffect = RenderEffect
+            renderEffect = RenderEffect
                 .createRuntimeShaderEffect(bendShader, "uContent")
                 .asComposeRenderEffect()
-            bendLayer.record {
-                this@drawWithContent.drawContext.density = safeDensity
-                this@drawWithContent.drawContent()
-            }
-            drawLayer(bendLayer)
         } else {
-            drawContent()
+            renderEffect = null
         }
     }
 

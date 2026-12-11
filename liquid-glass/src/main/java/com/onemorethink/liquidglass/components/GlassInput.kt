@@ -95,7 +95,6 @@ fun GlassInput(
     leadingIcon: (@Composable () -> Unit)? = null,
     clearable: Boolean = true,
     enabled: Boolean = true,
-    maxWidth: Dp = 288.dp,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -146,7 +145,7 @@ fun GlassInput(
 
     Column(
         modifier = modifier
-            .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
+            .widthIn(max = 288.dp)
             .fillMaxWidth()
             .graphicsLayer { translationX = shakeX.value.dp.toPx() },
         verticalArrangement = Arrangement.spacedBy(6.dp),

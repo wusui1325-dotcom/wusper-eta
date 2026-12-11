@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.onemorethink.liquidglass.engine.GlassEngineShader
 import com.onemorethink.liquidglass.engine.GlassGlow
 import com.onemorethink.liquidglass.engine.GlassGlowSpec
+import com.onemorethink.liquidglass.engine.GlassHapticKind
 import com.onemorethink.liquidglass.engine.GlassLensSpec
 import com.onemorethink.liquidglass.engine.GlassSprings
 import com.onemorethink.liquidglass.engine.LocalGlassBackdrop
@@ -69,9 +68,11 @@ import com.onemorethink.liquidglass.engine.SpringSpec
 import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.lerp
 import com.onemorethink.liquidglass.engine.mixRgb
+import com.onemorethink.liquidglass.engine.rememberGlassHaptics
 import com.onemorethink.liquidglass.engine.smooth
 import com.onemorethink.liquidglass.engine.stepSpring
 import com.onemorethink.liquidglass.engine.toRgb
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -79,7 +80,6 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 enum class GlassSlideState {
     Idle,
@@ -174,9 +174,10 @@ fun GlassSlideToConfirm(
     val surfaceColor = backdrop?.surfaceColor ?: LocalGlassSurfaceColor.current
     val textMeasurer = rememberTextMeasurer()
 
+    val haptics = rememberGlassHaptics()
     val lensLayer = rememberGraphicsLayer()
     val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassEngineShader.acquire() }.getOrNull() else null
     }
 
     val trackHDp = size.trackHeightDp.value
@@ -228,12 +229,14 @@ fun GlassSlideToConfirm(
         }
     }
 
-    var wakeNonce by remember { mutableIntStateOf(0) }
+    val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
     var frameTick by remember { mutableLongStateOf(0L) }
     fun wake() {
-        wakeNonce++
-        frameTick++
+        wakeChannel.trySend(Unit)
     }
+
+    val currentShimmer by rememberUpdatedState(shimmer)
+    val currentSlideState by rememberUpdatedState(slideState)
 
     val statusTextNow = when (slideState) {
         GlassSlideState.Pending -> pendingLabel
@@ -299,130 +302,143 @@ fun GlassSlideToConfirm(
         }
     }
 
-    // Continuous physics & shimmer frame loop
-    LaunchedEffect(wakeNonce, shimmer, slideState, disabled) {
-        var lastNanos = 0L
+    LaunchedEffect(shimmer, slideState, disabled) {
+        wake()
+    }
+
+    // Single never-restarting physics & shimmer loop — silky dragging + 0% CPU when idle!
+    LaunchedEffect(Unit) {
         while (true) {
-            var keepRunning = false
-            withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                lastNanos = now
-
-                val travelDp = max(widthHolder.trackWDp - trackHDp, 1f)
-
-                if (shimmer && slideState == GlassSlideState.Idle && !disabled) {
-                    sim.shimmerPhase = (sim.shimmerPhase + dt / 2f) % 1f
-                }
-
-                val goal = when {
-                    sim.dragging -> {
-                        if (sim.dragGoalDp < 0f) {
-                            (padDp * sim.dragGoalDp) / (thumbDp / 2f - sim.dragGoalDp)
-                        } else {
-                            min(sim.dragGoalDp, travelDp)
-                        }
-                    }
-                    sim.locked -> travelDp
-                    else -> 0f
-                }
-
-                if (sim.dragging) sim.homing = false
-                val xSpec = when {
-                    sim.dragging -> GlassSprings.Drag
-                    sim.homing -> SlideSpec.HOME
-                    else -> GlassSprings.Slide
-                }
-                val mX = stepSpring(sim.x, goal, xSpec, dt)
-                if (!mX) sim.homing = false
-
-                // Lens stays crystal clear while held OR until within 6% of thumb width from goal
-                val openGlass = (sim.dragging || abs(sim.x.x - goal) > thumbDp * 0.06f) && !sim.reopening && !sim.homing
-                val mPress = stepSpring(sim.press, if (openGlass) 1f else 0f, GlassSprings.Press, dt)
-                val mTail = stepSpring(sim.tail, sim.x.x, SlideSpec.TAIL, dt)
-                val mSwell = stepSpring(sim.swell, if (sim.dragging) 1f else 0f, SlideSpec.MEMBRANE, dt)
-
-                // Arrival at end triggers `onConfirm` and track collapse!
-                if (sim.locked && !sim.arrived && !sim.reopening && abs(sim.x.x - travelDp) <= thumbDp * 0.06f) {
-                    sim.arrived = true
-                    sim.nudged = true
-                    startConfirmWork()
-                }
-
-                val mCollapse = stepSpring(sim.collapse, if (sim.arrived) 1f else 0f, SlideSpec.DRAW, dt)
-
-                // Track finished reopening -> release thumb to fly home!
-                var freed = false
-                if (sim.reopening && sim.collapse.x <= SlideSpec.REOPEN) {
-                    sim.reopening = false
-                    sim.locked = false
-                    sim.homing = true
-                    freed = true
-                }
-
-                // Success shows ONLY once track has drawn in around thumb (`collapse.x > DRAWN`)
-                val confirmed = slideState == GlassSlideState.Success && !sim.dragging && sim.collapse.x > SlideSpec.DRAWN
-                if (confirmed && !sim.greeted) {
-                    sim.popX.v += SlideSpec.POP_KICK_X
-                    sim.popY.v += SlideSpec.POP_KICK_Y
-                    sim.glowSpread.snap(0f)
-                    sim.glowHold = GlassGlow.brief(GlassGlow.Default).hold
-                    currentOnConfirmedVisual?.invoke(endCenterInRoot())
-                }
-                sim.greeted = confirmed
-
-                val spinGoal = if (slideState == GlassSlideState.Pending && sim.collapse.x > SlideSpec.SPIN_AT) 1f else 0f
-                val dissolveGoal = if (confirmed || (slideState != GlassSlideState.Success && sim.dissolve.x > 0.5f && sim.collapse.x > SlideSpec.REFORM)) 1f else 0f
-                val morphGoal = if (confirmed) 1f else 0f
-
-                val mSpin = stepSpring(sim.spin, spinGoal, if (spinGoal > 0.5f) SlideSpec.SPIN else SlideSpec.DISSOLVE, dt)
-                val mDissolve = stepSpring(sim.dissolve, dissolveGoal, SlideSpec.DISSOLVE, dt)
-                val mMorph = stepSpring(sim.morph, morphGoal, SlideSpec.MORPH, dt)
-                val mPopX = stepSpring(sim.popX, 0f, GlassSprings.HoverX, dt)
-                val mPopY = stepSpring(sim.popY, 0f, GlassSprings.HoverY, dt)
-
-                val brief = GlassGlow.brief(GlassGlow.Default)
-                val gHold = sim.glowHold > 0f
-                sim.glowHold = max(0f, sim.glowHold - dt)
-                val mGlow = stepSpring(
-                    sim.glow,
-                    if (gHold) 1f else 0f,
-                    SpringSpec(if (gHold) brief.riseSpeed else brief.fadeSpeed, 1f),
-                    dt,
-                )
-                val mSpread = stepSpring(
-                    sim.glowSpread,
-                    if (gHold || sim.glow.x > 0.004f) 1f else 0f,
-                    SpringSpec(brief.spreadSpeed, 1f),
-                    dt,
-                )
-
-                // Exact wall squash & speed drop-stretch calculations (`write()` in `glass-slide-to-confirm.tsx`)
-                val r = thumbDp / 2f
-                val push = if (sim.dragging) 0f else max(0f, -sim.x.x)
-                val squash = min(SlideSpec.SQUASH, (SlideSpec.SQUASH_RATE * push) / thumbDp)
-                val at = max(sim.x.x, -(padDp + r * squash))
-                val speed = clamp(abs(sim.x.v) / max(22f * thumbDp, 1f))
-                sim.squash = squash
-                sim.shown = at
-                sim.stretchX = (1f + SlideSpec.STRETCH_W * speed) * (1f - squash) * (1f + SlideSpec.POP * sim.popX.x)
-                sim.stretchY = (1f - SlideSpec.STRETCH_H * speed) * (1f + SlideSpec.SQUASH_TALL * squash) * (1f + SlideSpec.POP * sim.popY.x)
-
-                // Report pull progress for Landing page `pullPage` lean!
-                val progress = clamp(sim.x.x / travelDp)
-                if (currentOnProgress != null && !sim.arrived && (sim.dragging || mX)) {
-                    currentOnProgress?.invoke(progress, endCenterInRoot())
-                }
-
-                frameTick++
-
-                val physicsActive = sim.dragging || mX || mPress || mTail || mSwell || mCollapse ||
-                    mSpin || mDissolve || mMorph || mPopX || mPopY || mGlow || gHold ||
-                    (mSpread && sim.glow.x > 0.004f) || freed || slideState == GlassSlideState.Pending ||
-                    sim.reopening || sim.homing
-                val shimmerActive = shimmer && slideState == GlassSlideState.Idle && !disabled && sim.collapse.x < 0.35f
-                keepRunning = physicsActive || shimmerActive
+            val needShimmerNow = currentShimmer && currentSlideState == GlassSlideState.Idle && !currentDisabled && sim.collapse.x < 0.35f
+            if (!needShimmerNow && !sim.dragging && !sim.locked && !sim.reopening && !sim.homing) {
+                wakeChannel.receive()
             }
-            if (!keepRunning) break
+            var lastNanos = 0L
+            while (true) {
+                var keepRunning = false
+                withFrameNanos { now ->
+                    val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    lastNanos = now
+
+                    val sh = currentShimmer
+                    val st = currentSlideState
+                    val dis = currentDisabled
+                    val travelDp = max(widthHolder.trackWDp - trackHDp, 1f)
+
+                    if (sh && st == GlassSlideState.Idle && !dis) {
+                        sim.shimmerPhase = (sim.shimmerPhase + dt / 2f) % 1f
+                    }
+
+                    val goal = when {
+                        sim.dragging -> {
+                            if (sim.dragGoalDp < 0f) {
+                                (padDp * sim.dragGoalDp) / (thumbDp / 2f - sim.dragGoalDp)
+                            } else {
+                                min(sim.dragGoalDp, travelDp)
+                            }
+                        }
+                        sim.locked -> travelDp
+                        else -> 0f
+                    }
+
+                    if (sim.dragging) sim.homing = false
+                    val xSpec = when {
+                        sim.dragging -> GlassSprings.Drag
+                        sim.homing -> SlideSpec.HOME
+                        else -> GlassSprings.Slide
+                    }
+                    val mX = stepSpring(sim.x, goal, xSpec, dt)
+                    if (!mX) sim.homing = false
+
+                    // Lens stays crystal clear while held OR until within 6% of thumb width from goal
+                    val openGlass = (sim.dragging || abs(sim.x.x - goal) > thumbDp * 0.06f) && !sim.reopening && !sim.homing
+                    val mPress = stepSpring(sim.press, if (openGlass) 1f else 0f, GlassSprings.Press, dt)
+                    val mTail = stepSpring(sim.tail, sim.x.x, SlideSpec.TAIL, dt)
+                    val mSwell = stepSpring(sim.swell, if (sim.dragging) 1f else 0f, SlideSpec.MEMBRANE, dt)
+
+                    // Arrival at end triggers `onConfirm` and track collapse!
+                    if (sim.locked && !sim.arrived && !sim.reopening && abs(sim.x.x - travelDp) <= thumbDp * 0.06f) {
+                        sim.arrived = true
+                        sim.nudged = true
+                        startConfirmWork()
+                    }
+
+                    val mCollapse = stepSpring(sim.collapse, if (sim.arrived) 1f else 0f, SlideSpec.DRAW, dt)
+
+                    // Track finished reopening -> release thumb to fly home!
+                    var freed = false
+                    if (sim.reopening && sim.collapse.x <= SlideSpec.REOPEN) {
+                        sim.reopening = false
+                        sim.locked = false
+                        sim.homing = true
+                        freed = true
+                    }
+
+                    // Success shows ONLY once track has drawn in around thumb (`collapse.x > DRAWN`)
+                    val confirmed = st == GlassSlideState.Success && !sim.dragging && sim.collapse.x > SlideSpec.DRAWN
+                    if (confirmed && !sim.greeted) {
+                        sim.popX.v += SlideSpec.POP_KICK_X
+                        sim.popY.v += SlideSpec.POP_KICK_Y
+                        sim.glowSpread.snap(0f)
+                        sim.glowHold = GlassGlow.brief(GlassGlow.Default).hold
+                        currentOnConfirmedVisual?.invoke(endCenterInRoot())
+                    }
+                    sim.greeted = confirmed
+
+                    val spinGoal = if (st == GlassSlideState.Pending && sim.collapse.x > SlideSpec.SPIN_AT) 1f else 0f
+                    val dissolveGoal = if (confirmed || (st != GlassSlideState.Success && sim.dissolve.x > 0.5f && sim.collapse.x > SlideSpec.REFORM)) 1f else 0f
+                    val morphGoal = if (confirmed) 1f else 0f
+
+                    val mSpin = stepSpring(sim.spin, spinGoal, if (spinGoal > 0.5f) SlideSpec.SPIN else SlideSpec.DISSOLVE, dt)
+                    val mDissolve = stepSpring(sim.dissolve, dissolveGoal, SlideSpec.DISSOLVE, dt)
+                    val mMorph = stepSpring(sim.morph, morphGoal, SlideSpec.MORPH, dt)
+                    val mPopX = stepSpring(sim.popX, 0f, GlassSprings.HoverX, dt)
+                    val mPopY = stepSpring(sim.popY, 0f, GlassSprings.HoverY, dt)
+
+                    val brief = GlassGlow.brief(GlassGlow.Default)
+                    val gHold = sim.glowHold > 0f
+                    sim.glowHold = max(0f, sim.glowHold - dt)
+                    val mGlow = stepSpring(
+                        sim.glow,
+                        if (gHold) 1f else 0f,
+                        SpringSpec(if (gHold) brief.riseSpeed else brief.fadeSpeed, 1f),
+                        dt,
+                    )
+                    val mSpread = stepSpring(
+                        sim.glowSpread,
+                        if (gHold || sim.glow.x > 0.004f) 1f else 0f,
+                        SpringSpec(brief.spreadSpeed, 1f),
+                        dt,
+                    )
+
+                    // Exact wall squash & speed drop-stretch calculations (`write()` in `glass-slide-to-confirm.tsx`)
+                    val r = thumbDp / 2f
+                    val push = if (sim.dragging) 0f else max(0f, -sim.x.x)
+                    val squash = min(SlideSpec.SQUASH, (SlideSpec.SQUASH_RATE * push) / thumbDp)
+                    val at = max(sim.x.x, -(padDp + r * squash))
+                    val speed = clamp(abs(sim.x.v) / max(22f * thumbDp, 1f))
+                    sim.squash = squash
+                    sim.shown = at
+                    sim.stretchX = (1f + SlideSpec.STRETCH_W * speed) * (1f - squash) * (1f + SlideSpec.POP * sim.popX.x)
+                    sim.stretchY = (1f - SlideSpec.STRETCH_H * speed) * (1f + SlideSpec.SQUASH_TALL * squash) * (1f + SlideSpec.POP * sim.popY.x)
+
+                    // Report pull progress for Landing page `pullPage` lean!
+                    val progress = clamp(sim.x.x / travelDp)
+                    if (currentOnProgress != null && !sim.arrived && (sim.dragging || mX)) {
+                        currentOnProgress?.invoke(progress, endCenterInRoot())
+                    }
+
+                    frameTick++
+
+                    val physicsActive = sim.dragging || mX || mPress || mTail || mSwell || mCollapse ||
+                        mSpin || mDissolve || mMorph || mPopX || mPopY || mGlow || gHold ||
+                        (mSpread && sim.glow.x > 0.004f) || freed || st == GlassSlideState.Pending ||
+                        sim.reopening || sim.homing
+                    val shimmerActive = sh && st == GlassSlideState.Idle && !dis && sim.collapse.x < 0.35f
+                    keepRunning = physicsActive || shimmerActive
+                }
+                if (!keepRunning) break
+            }
         }
     }
 
@@ -467,8 +483,8 @@ fun GlassSlideToConfirm(
             .height(size.trackHeightDp)
             .alpha(if (disabled) 0.4f else 1f)
             .onSizeChanged { widthHolder.trackWDp = max(it.width / density, thumbDp + 16f) }
-            .onGloballyPositioned { originHolder.offset = it.positionInRoot() }
-            .pointerInput(disabled) {
+            .onGloballyPositioned { if (it.isAttached) originHolder.offset = it.positionInRoot() }
+            .pointerInput(disabled, haptics) {
                 if (disabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -483,6 +499,7 @@ fun GlassSlideToConfirm(
                     sim.dragging = true
                     val startOffset = sim.x.x
                     sim.dragGoalDp = startOffset
+                    var crossedThreshold = false
                     val samples = ArrayDeque<Pair<Long, Float>>()
                     samples.addLast(System.currentTimeMillis() to downXDp)
                     down.consume()
@@ -505,6 +522,7 @@ fun GlassSlideToConfirm(
                             }
                             sim.dragging = false
                             if (way >= currentThreshold || (way >= 0.5f && vel >= 0.6f)) {
+                                haptics.fire(GlassHapticKind.Confirm)
                                 commit()
                             } else {
                                 wake()
@@ -515,11 +533,19 @@ fun GlassSlideToConfirm(
                         val curXDp = ch.position.x / density
                         val nextGoal = startOffset + (curXDp - downXDp)
                         sim.dragGoalDp = nextGoal
+                        val wayNow = clamp(nextGoal, 0f, travelDp) / travelDp
+                        if (!crossedThreshold && wayNow >= currentThreshold) {
+                            crossedThreshold = true
+                            haptics.fire(GlassHapticKind.Threshold)
+                        } else if (crossedThreshold && wayNow < currentThreshold - 0.08f) {
+                            crossedThreshold = false
+                        }
                         val nowMs = System.currentTimeMillis()
                         samples.addLast(nowMs to curXDp)
                         while (samples.size > 8 && nowMs - samples.first().first > 100L) samples.removeFirst()
 
                         if (nextGoal >= travelDp) {
+                            haptics.fire(GlassHapticKind.Confirm)
                             commit()
                             break
                         }
@@ -530,8 +556,8 @@ fun GlassSlideToConfirm(
             .drawBehind {
                 @Suppress("UNUSED_VARIABLE")
                 val tick = frameTick
-                val wDp = this.size.width / density
-                val hDp = this.size.height / density
+                val wDp = size.width / density
+                val hDp = size.height / density
                 val travelDp = max(wDp - hDp, 1f)
                 val pFrac = clamp(sim.x.x / travelDp)
                 val c = clamp(sim.collapse.x)
@@ -661,9 +687,10 @@ fun GlassSlideToConfirm(
 
                 val needsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     shader != null &&
+                    !lensLayer.isReleased &&
                     (sim.dragging || pc > 0.015f || sim.glow.x > 0.004f || sim.popX.x > 0.005f || uDissolve > 0.005f || abs(sim.x.v) > 0.5f)
 
-                if (needsAgsl && shader != null) {
+                if (needsAgsl && shader != null && !lensLayer.isReleased) {
                     val spill = if (slideState != GlassSlideState.Idle || sim.glow.x > 0.004f) 72f else 0f
                     val padX = (thumbDp * 0.75f + 12f).roundToInt() + SlideSpec.OVERFLOW + spill
                     val padTop = (thumbDp * 0.3f + 6f).roundToInt() + spill
@@ -721,13 +748,9 @@ fun GlassSlideToConfirm(
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
-                    lensLayer.record(
-                        density = Density(density, fontScale),
-                        layoutDirection = layoutDirection,
-                        size = IntSize(devW, devH),
-                    ) {
+                    lensLayer.record(density = Density(density, fontScale), layoutDirection = layoutDirection, size = IntSize(devW.coerceIn(2, 4096), devH.coerceIn(2, 4096))) {
                         drawRect(color = surfaceColor)
-                        if (mirror && backdrop != null && backdrop.hasContent) {
+                        if (mirror && backdrop != null && backdrop.hasContent && !backdrop.layer.isReleased && backdrop.layer !== lensLayer) {
                             val relX = originHolder.offset.x - backdrop.originInRoot.x - padXPx
                             val relY = originHolder.offset.y - backdrop.originInRoot.y - padTopPx
                             translate(left = -relX, top = -relY) {
