@@ -342,7 +342,7 @@ private fun MainShell(model: AppModel) {
                 enter = if (Ink.reduceMotion) EnterTransition.None else slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
                 exit = if (Ink.reduceMotion) ExitTransition.None else slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
             ) {
-                LiquidGlassDock(model.tab) { model.select(it) }
+                LiquidGlassDock(tab = model.tab, onSelect = { model.select(it) })
             }
         }
         return
