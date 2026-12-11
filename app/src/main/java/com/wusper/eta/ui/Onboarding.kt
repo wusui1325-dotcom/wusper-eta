@@ -126,7 +126,7 @@ fun OnboardingWizard(model: AppModel) {
                         Glyph(Glyphs.bus, null, Ink.onAccent, 16.dp)
                     }
                     Spacer(Modifier.width(9.dp))
-                    BasicText("Wusper ETA", style = Ink.title)
+                    BasicText("Wusper ETA", style = if (Ink.isLiquidGlass) Ink.title.copy(color = Color.White) else Ink.title)
                 }
                 Spacer(Modifier.weight(1f))
                 StepDots(current = step, total = 4)
@@ -237,12 +237,19 @@ private fun StepHeading(icon: ImageVector, stepTag: String, title: String, subti
         Spacer(Modifier.height(14.dp))
         BasicText(
             title,
-            style = Ink.display.copy(fontSize = 27.sp, lineHeight = 34.sp),
+            style = Ink.display.copy(
+                color = if (Ink.isLiquidGlass) Color.White else Ink.black,
+                fontSize = 27.sp,
+                lineHeight = 34.sp,
+            ),
         )
         Spacer(Modifier.height(6.dp))
         BasicText(
             subtitle,
-            style = Ink.body.copy(color = Ink.mute, lineHeight = 22.sp),
+            style = Ink.body.copy(
+                color = if (Ink.isLiquidGlass) Color.White.copy(alpha = 0.82f) else Ink.mute,
+                lineHeight = 22.sp,
+            ),
         )
     }
 }

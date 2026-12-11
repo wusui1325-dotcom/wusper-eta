@@ -86,6 +86,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import com.wusper.eta.R
+import com.liquidglass.ui.components.GlassButton
+import com.liquidglass.ui.components.GlassDialog
+import com.liquidglass.ui.components.GlassInput
+import com.liquidglass.ui.engine.GlassMaterial
+import com.liquidglass.ui.engine.GlassOpticalSpec
+import com.liquidglass.ui.engine.GlassSurface
 import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.EtaSlot
@@ -614,31 +620,18 @@ fun InkButton(
 ) {
     val text = label ?: cd
     if (Ink.isLiquidGlass) {
-        val source = remember { MutableInteractionSource() }
-        val pressed by source.collectIsPressedAsState()
-        val scale = rememberLiquidPress(pressed, 0.945f)
-        val fg = if (selected) Color.White else Ink.black
-        Row(
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .heightIn(min = 38.dp)
-                .liquidGlassSurface(cornerRadius = 999.dp, tinted = selected, pressed = pressed)
-                .clickable(interactionSource = source, indication = null, onClick = onClick)
-                .padding(horizontal = if (text.isEmpty()) 11.dp else 13.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        val fg = if (selected) Color.White else Color(0xFF0F172A)
+        GlassButton(
+            onClick = onClick,
+            material = if (selected) GlassMaterial.Tinted else GlassMaterial.Clear,
+            cornerRadius = 999.dp,
+            contentPadding = PaddingValues(horizontal = if (text.isEmpty()) 12.dp else 14.dp, vertical = 8.dp),
         ) {
             Glyph(icon, cd, fg, 16.dp)
             if (text.isNotEmpty()) {
-                Spacer(Modifier.width(5.dp))
-                BasicText(
-                    text,
-                    style = Ink.small.copy(
-                        color = fg,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
+                Text(
+                    text = text,
+                    color = fg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1020,6 +1013,31 @@ fun HelpMark(onClick: () -> Unit) {
 
 @Composable
 fun SectionHead(icon: ImageVector, name: String, help: Help? = null, onHelp: (Help) -> Unit = {}) {
+    if (Ink.isLiquidGlass) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassSurface(
+                modifier = Modifier.size(28.dp),
+                spec = GlassOpticalSpec.clear(tintColor = Color.White, tintAlpha = 0.20f),
+                cornerRadius = 999.dp,
+                elevation = 2.dp,
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Glyph(icon, null, Color.White, 14.dp)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = name,
+                color = Color.White.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            if (help != null) {
+                Spacer(Modifier.width(6.dp))
+                HelpMark { onHelp(help) }
+            }
+        }
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -1042,6 +1060,10 @@ fun SectionHead(icon: ImageVector, name: String, help: Help? = null, onHelp: (He
 
 @Composable
 fun Hair() {
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.24f)))
+        return
+    }
     if (Ink.lineWidth > 0.dp) {
         Box(Modifier.fillMaxWidth().height(Ink.lineWidth).background(Ink.line))
     }
@@ -1072,26 +1094,12 @@ fun HkClock() {
 @Composable
 fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
     if (Ink.isLiquidGlass) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .liquidGlassSurface(cornerRadius = 22.dp, well = true)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) BasicText(hint, style = Ink.meta)
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValue,
-                    textStyle = Ink.body,
-                    singleLine = true,
-                    cursorBrush = SolidColor(LiquidGlassTokens.accent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        GlassInput(
+            value = value,
+            onValueChange = onValue,
+            placeholder = hint,
+            modifier = Modifier.fillMaxWidth(),
+        )
         return
     }
     if (Ink.isMaterial) {
@@ -1224,6 +1232,25 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
             Help.WidgetPin -> R.string.help_widget_pin_b
         },
     )
+    if (Ink.isLiquidGlass) {
+        GlassDialog(
+            visible = true,
+            onDismissRequest = onClose,
+            title = title,
+            actions = {
+                GlassButton(onClick = onClose, material = GlassMaterial.Tinted) {
+                    Text(stringResource(R.string.cd_close))
+                }
+            },
+        ) {
+            Text(
+                text = body,
+                color = Color(0xFF334155),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        return
+    }
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val progress = remember(topic) { Animatable(if (Ink.reduceMotion) 1f else 0f) }
     LaunchedEffect(topic) {
