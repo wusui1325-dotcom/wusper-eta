@@ -42,6 +42,7 @@ import com.onemorethink.liquidglass.engine.clamp
 import com.onemorethink.liquidglass.engine.toRgb
 import kotlin.math.max
 import kotlin.math.roundToInt
+import com.onemorethink.liquidglass.engine.recordLayerSafe
 
 private class BadgeEffectCache {
     var lastKey: Long = 0L
@@ -214,7 +215,7 @@ fun GlassBadge(
                         effectCache.lastKey = effectKey
                     }
 
-                    if (com.onemorethink.liquidglass.engine.recordLayerSafe(lensLayer, devW, devH) { paintInterior() }) {
+                    if (recordLayerSafe(lensLayer, devW, devH) { paintInterior() }) {
                         translate(left = -padXPx, top = -padTopPx) {
                             drawLayer(lensLayer)
                         }

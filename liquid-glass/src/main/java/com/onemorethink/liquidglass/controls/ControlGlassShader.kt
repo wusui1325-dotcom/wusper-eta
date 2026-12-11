@@ -22,6 +22,7 @@ import com.onemorethink.liquidglass.engine.clamp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.onemorethink.liquidglass.engine.recordLayerSafe
 
 /**
  * Exact 1:1 AGSL (`RuntimeShader`) port of `FRAGMENT` in `controls/glass/runtime.ts`.
@@ -348,7 +349,7 @@ fun DrawScope.drawControlGlass(
             layer.renderEffect = RenderEffect
                 .createRuntimeShaderEffect(shader, "uBack")
                 .asComposeRenderEffect()
-            val ok = com.onemorethink.liquidglass.engine.recordLayerSafe(layer, devW, devH) {
+            val ok = recordLayerSafe(layer, devW, devH) {
                 drawBg()
             }
             if (!ok) {

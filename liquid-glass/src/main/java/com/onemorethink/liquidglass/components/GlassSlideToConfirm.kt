@@ -80,6 +80,7 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.onemorethink.liquidglass.engine.recordLayerSafe
 
 enum class GlassSlideState {
     Idle,
@@ -748,7 +749,7 @@ fun GlassSlideToConfirm(
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
-                    val ok = com.onemorethink.liquidglass.engine.recordLayerSafe(lensLayer, devW, devH) {
+                    val ok = recordLayerSafe(lensLayer, devW, devH) {
                         drawRect(color = surfaceColor)
                         if (mirror && backdrop != null && backdrop.hasContent && !backdrop.layer.isReleased && backdrop.layer !== lensLayer) {
                             val relX = originHolder.offset.x - backdrop.originInRoot.x - padXPx
