@@ -41,12 +41,25 @@ jobs:
             VCODE="${{ inputs.version_code }}"
           else
             TAG="${GITHUB_REF_NAME}"
-            VCODE="${GITHUB_RUN_NUMBER}"
+            VNAME_TMP="${TAG#v}"
+            if [[ "$VNAME_TMP" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              MAJOR="${BASH_REMATCH[1]}"
+              MINOR="${BASH_REMATCH[2]}"
+              PATCH="${BASH_REMATCH[3]}"
+              if [ "$MAJOR" -eq 1 ] && [ "$MINOR" -eq 0 ]; then
+                VCODE="$PATCH"
+              else
+                VCODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+              fi
+            else
+              VCODE="${GITHUB_RUN_NUMBER}"
+            fi
           fi
           VNAME="${TAG#v}"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
           echo "VERSION_NAME=${VNAME}" >> "$GITHUB_ENV"
           echo "VERSION_CODE=${VCODE}" >> "$GITHUB_ENV"
+          echo "Resolved TAG=${TAG} VERSION_NAME=${VNAME} VERSION_CODE=${VCODE}"
 
       - name: Decode release keystore
         env:
