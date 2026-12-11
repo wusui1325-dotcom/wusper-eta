@@ -255,8 +255,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             }
             // Cold start: onStart already set foreground before start(); refresh once here (not again from Activity post).
             if (foreground) {
+                // The visible tab was already refreshed above. Calling refreshActiveSurface here
+                // fetched the same arrivals again, because those refreshes do not set last*SyncAt.
                 startAutoRefreshLoop()
-                refreshActiveSurface(force = false)
             }
         }
     }
