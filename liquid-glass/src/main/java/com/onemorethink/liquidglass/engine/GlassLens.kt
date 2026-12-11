@@ -379,9 +379,13 @@ fun GlassLensContainer(
                 }
             },
     ) {
-        // Layer 1: Track pill + option labels, recorded cleanly into `trackLayer` (WITHOUT selectedOverlayContent!)
+        // Layer 1: Track pill + option labels — zero offscreen recording when lens is idle!
         Box(
             modifier = Modifier.drawWithContent {
+                if (!state.active) {
+                    this@drawWithContent.drawContent()
+                    return@drawWithContent
+                }
                 trackLayer.record {
                     this@drawWithContent.drawContext.density = safeDensity
                     this@drawWithContent.drawContent()

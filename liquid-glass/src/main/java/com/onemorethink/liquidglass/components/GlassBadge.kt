@@ -66,6 +66,7 @@ fun GlassBadge(
     val surfaceColor = backdrop?.surfaceColor ?: LocalGlassSurfaceColor.current
     val textMeasurer = rememberTextMeasurer()
     val lensLayer = rememberGraphicsLayer()
+    val staticCache = remember { com.onemorethink.liquidglass.engine.GlassLensCache() }
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
     }
@@ -155,37 +156,73 @@ fun GlassBadge(
                         size = Size(w * density, h * density),
                         cornerRadius = CornerRadius(h * density / 2f, h * density / 2f),
                     )
-                    // Flowing text + 4x4 square dots
-                    val scrollPx = phase * stridePx
-                    var x = padXPx - scrollPx
                     val ty = padTopPx + (h * density - textLayout.size.height) / 2f
-                    val dotSize = 4f * density
-                    while (x < padXPx + w * density + stridePx) {
+                    if (speed <= 0f) {
+                        // Crisp static centered label inside refracting glass capsule (0% idle CPU/GPU)
+                        val cx = padXPx + (w * density - textLayout.size.width) / 2f
                         drawText(
                             textLayoutResult = textLayout,
-                            topLeft = Offset(x, ty),
+                            topLeft = Offset(cx, ty),
                         )
-                        val dotX = x + textLayout.size.width + 6f * density - dotSize / 2f
-                        drawRect(
-                            color = dotColor,
-                            topLeft = Offset(dotX, padTopPx + h * density / 2f - dotSize * 0.42f),
-                            size = Size(dotSize, dotSize),
-                        )
-                        x += stridePx
+                    } else {
+                        // Flowing text + 4x4 square dots
+                        val scrollPx = phase * stridePx
+                        var x = padXPx - scrollPx
+                        val dotSize = 4f * density
+                        while (x < padXPx + w * density + stridePx) {
+                            drawText(
+                                textLayoutResult = textLayout,
+                                topLeft = Offset(x, ty),
+                            )
+                            val dotX = x + textLayout.size.width + 6f * density - dotSize / 2f
+                            drawRect(
+                                color = dotColor,
+                                topLeft = Offset(dotX, padTopPx + h * density / 2f - dotSize * 0.42f),
+                                size = Size(dotSize, dotSize),
+                            )
+                            x += stridePx
+                        }
                     }
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-                    GlassEngineShader.bindUniforms(shader, spec, density)
-                    lensLayer.renderEffect = RenderEffect
-                        .createRuntimeShaderEffect(shader, "uBack")
-                        .asComposeRenderEffect()
-                    lensLayer.record(
-                        density = Density(density, fontScale),
-                        layoutDirection = layoutDirection,
-                        size = IntSize(devW, devH),
-                    ) {
-                        paintInterior()
+                    val hasContent = backdrop != null && backdrop.hasContent
+                    val backdropTick = backdrop?.frameTick ?: 0L
+                    val relX = if (hasContent) originHolder.offset.x - backdrop!!.originInRoot.x - padXPx else 0f
+                    val relY = if (hasContent) originHolder.offset.y - backdrop!!.originInRoot.y - padTopPx else 0f
+                    val cacheHit = speed <= 0f &&
+                        staticCache.valid &&
+                        staticCache.devW == devW &&
+                        staticCache.devH == devH &&
+                        staticCache.density == density &&
+                        staticCache.hasContent == hasContent &&
+                        staticCache.backdropTick == backdropTick &&
+                        kotlin.math.abs(staticCache.relX - relX) < 0.25f &&
+                        kotlin.math.abs(staticCache.relY - relY) < 0.25f &&
+                        staticCache.spec == spec
+                    if (!cacheHit) {
+                        GlassEngineShader.bindUniforms(shader, spec, density)
+                        lensLayer.renderEffect = RenderEffect
+                            .createRuntimeShaderEffect(shader, "uBack")
+                            .asComposeRenderEffect()
+                        lensLayer.record(
+                            density = Density(density, fontScale),
+                            layoutDirection = layoutDirection,
+                            size = IntSize(devW, devH),
+                        ) {
+                            paintInterior()
+                        }
+                        if (speed <= 0f) {
+                            staticCache.spec = spec
+                            staticCache.backdropTick = backdropTick
+                            staticCache.hasContent = hasContent
+                            staticCache.relX = relX
+                            staticCache.relY = relY
+                            staticCache.devW = devW
+                            staticCache.devH = devH
+                            staticCache.density = density
+                            staticCache.valid = true
+                        }
                     }
                     translate(left = -padXPx, top = -padTopPx) {
                         drawLayer(lensLayer)

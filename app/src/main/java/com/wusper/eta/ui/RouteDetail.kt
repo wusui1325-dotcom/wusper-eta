@@ -1,5 +1,7 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.components.GlassBadge
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -136,49 +138,114 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 if (Ink.reduceMotion) listState.scrollToItem(at + 1) else listState.animateScrollToItem(at + 1)
             }
         }
+        val toast = LocalGlassToast.current
         Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(header)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
-                    model.closeDetail()
+            val nearestFare = nearest?.let { boardingFare(model.detailFares[detailStopKey(it.seq, it.id)]) }
+            val routeLabel = when (focus) {
+                is RouteFocus.Bus -> focus.route.route
+                is RouteFocus.Mtr -> focus.name
+            }
+            if (Ink.isLiquidGlass) {
+                val palette = LocalLiquidGlassPalette.current
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    LiquidGlassChromeSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(header),
+                        cornerRadius = 999.dp,
+                        blur = 10f,
+                        tint = 0.62f,
+                        elevation = 14.dp,
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                                model.closeDetail()
+                            }
+                            Row(
+                                Modifier.weight(1f).padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.brandSolid),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Glyph(focusIcon, null, Color.White, 14.dp)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                BasicText(
+                                    routeLabel,
+                                    style = Ink.detailTitle.copy(color = palette.foreground),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (nearestFare != null) {
+                                    Spacer(Modifier.width(8.dp))
+                                    GlassBadge(
+                                        text = nearestFare,
+                                        color = palette.brandSolid,
+                                        speed = 0f,
+                                        width = (nearestFare.length * 8 + 20).coerceIn(52, 92).dp,
+                                        height = 22.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                val nearestFare = nearest?.let { boardingFare(model.detailFares[detailStopKey(it.seq, it.id)]) }
+            } else {
                 Row(
-                    Modifier.weight(1f).padding(horizontal = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(header)
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(Ink.accent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                    InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                        model.closeDetail()
                     }
-                    Spacer(Modifier.width(8.dp))
-                    BasicText(
-                        when (focus) {
-                            is RouteFocus.Bus -> focus.route.route
-                            is RouteFocus.Mtr -> focus.name
-                        },
-                        style = Ink.detailTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (nearestFare != null) {
+                    Row(
+                        Modifier.weight(1f).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Ink.accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                        }
                         Spacer(Modifier.width(8.dp))
-                        StreamlinedPill(nearestFare, icon = Glyphs.fare)
+                        BasicText(
+                            routeLabel,
+                            style = Ink.detailTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (nearestFare != null) {
+                            Spacer(Modifier.width(8.dp))
+                            StreamlinedPill(nearestFare, icon = Glyphs.fare)
+                        }
                     }
                 }
+                Hair()
             }
-            Hair()
             RouteStopMap(
                 model.detailStops,
                 hereLat = model.lat,
@@ -276,6 +343,8 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 jump(index)
             }
             if (Ink.isLiquidGlass) {
+                val flipLabel = stringResource(R.string.tool_flip)
+                val nearLabel = stringResource(R.string.tool_near)
                 LiquidGlassChromeSurface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -291,10 +360,16 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                             .fillMaxSize()
                             .padding(horizontal = 6.dp, vertical = 5.dp),
                         codesOn = showCodes,
-                        onFlip = { model.switchDetailDirection() },
+                        onFlip = {
+                            model.switchDetailDirection()
+                            toast?.show(title = flipLabel, durationMs = 1500L, gather = false)
+                        },
                         onTop = { jump(0) },
                         onEnd = { jump(model.detailStops.lastIndex) },
-                        onNear = onNearAction,
+                        onNear = {
+                            onNearAction()
+                            toast?.show(title = nearLabel, durationMs = 1500L, gather = false)
+                        },
                         onCodes = { showCodes = !showCodes },
                     )
                 }

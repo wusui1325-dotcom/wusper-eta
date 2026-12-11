@@ -93,6 +93,7 @@ fun GlassSwitch(
     var frameTick by remember { mutableLongStateOf(0L) }
 
     val layer = rememberGraphicsLayer()
+    val cache = remember { ControlGlassCache() }
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ControlGlassShader.create() else null
     }
@@ -236,6 +237,8 @@ fun GlassSwitch(
                         shader = shader,
                         lightRDu = lightSpanDu,
                         lightAmt = lightAmt,
+                        cache = cache,
+                        contentKey = Triple(posSpring.x, fillColor, isDark),
                     ) {
                         val uPx = unitDp * density
                         val tx = marginX * uPx

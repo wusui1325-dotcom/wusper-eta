@@ -112,7 +112,7 @@ class GlassCohesionRegistry {
     fun update(entry: CohesionEntry) {
         val prev = entries[entry.id]
         entries[entry.id] = entry
-        if (prev != entry) version++
+        if (prev != entry && entries.size > 1) version++
     }
 
     fun remove(id: Int) {
@@ -192,6 +192,7 @@ fun GlassBackdropHost(
     modifier: Modifier = Modifier,
     surfaceColor: Color = LocalGlassSurfaceColor.current,
     isDark: Boolean = LocalGlassIsDark.current,
+    staticBackdrop: Boolean = false,
     backdrop: @Composable BoxScope.() -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
 ) {
@@ -199,11 +200,21 @@ fun GlassBackdropHost(
     val graphicsLayer = rememberGraphicsLayer()
     val state = remember(graphicsLayer) { GlassBackdropState(graphicsLayer) }
     val cohesion = remember { GlassCohesionRegistry() }
+    val staticCache = remember {
+        object {
+            var width: Float = -1f
+            var height: Float = -1f
+            var dark: Boolean = false
+            var surface: Color = Color.Unspecified
+            var recorded: Boolean = false
+        }
+    }
     state.surfaceColor = surfaceColor
     state.isDark = isDark
 
     Box(
         modifier = modifier.onGloballyPositioned { coords ->
+            if (!coords.isAttached) return@onGloballyPositioned
             state.originInRoot = coords.positionInRoot()
             state.sizePx = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
         },
@@ -212,9 +223,22 @@ fun GlassBackdropHost(
             modifier = Modifier
                 .matchParentSize()
                 .drawWithContent {
-                    graphicsLayer.record {
-                        this@drawWithContent.drawContext.density = safeDensity
-                        this@drawWithContent.drawContent()
+                    val needsRecord = !staticBackdrop || !staticCache.recorded ||
+                        staticCache.width != size.width ||
+                        staticCache.height != size.height ||
+                        staticCache.dark != isDark ||
+                        staticCache.surface != surfaceColor
+                    if (needsRecord) {
+                        graphicsLayer.record {
+                            this@drawWithContent.drawContext.density = safeDensity
+                            this@drawWithContent.drawContent()
+                        }
+                        staticCache.width = size.width
+                        staticCache.height = size.height
+                        staticCache.dark = isDark
+                        staticCache.surface = surfaceColor
+                        staticCache.recorded = true
+                        if (staticBackdrop) state.frameTick++
                     }
                     state.hasContent = true
                     drawLayer(graphicsLayer)
@@ -239,6 +263,24 @@ fun GlassBackdropHost(
  * - Android 8–12 (API 26–32): Graceful high-craft Compose Canvas glass fallback (matching the
  *   kit's progressive enhancement rule: never a blank box).
  */
+/**
+ * Zero-visual-loss RenderNode frame cache for [drawGlassLens]:
+ * Skips AGSL uniform binding, `RenderEffect` allocation, and `GraphicsLayer.record`
+ * whenever the lens spec, backdrop frame, and relative root offset are unchanged.
+ */
+@Stable
+class GlassLensCache {
+    var spec: GlassLensSpec? = null
+    var backdropTick: Long = -1L
+    var hasContent: Boolean = false
+    var relX: Float = Float.NaN
+    var relY: Float = Float.NaN
+    var devW: Int = -1
+    var devH: Int = -1
+    var density: Float = -1f
+    var valid: Boolean = false
+}
+
 fun DrawScope.drawGlassLens(
     spec: GlassLensSpec,
     padLeftPx: Float,
@@ -247,27 +289,55 @@ fun DrawScope.drawGlassLens(
     shader: RuntimeShader?,
     backdrop: GlassBackdropState?,
     hostOriginInRoot: Offset,
+    cache: GlassLensCache? = null,
 ) {
     val devW = max(2, (spec.canvasWidthDp * density).roundToInt())
     val devH = max(2, (spec.canvasHeightDp * density).roundToInt())
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-        GlassEngineShader.bindUniforms(shader, spec, density)
-        lensLayer.renderEffect = RenderEffect
-            .createRuntimeShaderEffect(shader, "uBack")
-            .asComposeRenderEffect()
-        lensLayer.record(
-            density = Density(density, fontScale),
-            layoutDirection = layoutDirection,
-            size = IntSize(devW, devH),
-        ) {
-            drawRect(color = spec.surface.toColor(1f))
-            if (backdrop != null && backdrop.hasContent) {
-                val relX = hostOriginInRoot.x - backdrop.originInRoot.x - padLeftPx
-                val relY = hostOriginInRoot.y - backdrop.originInRoot.y - padTopPx
-                translate(left = -relX, top = -relY) {
-                    drawLayer(backdrop.layer)
+        val hasContent = backdrop != null && backdrop.hasContent
+        val backdropTick = backdrop?.frameTick ?: 0L
+        val relX = if (hasContent) hostOriginInRoot.x - backdrop!!.originInRoot.x - padLeftPx else 0f
+        val relY = if (hasContent) hostOriginInRoot.y - backdrop!!.originInRoot.y - padTopPx else 0f
+
+        val hit = cache != null &&
+            cache.valid &&
+            cache.devW == devW &&
+            cache.devH == devH &&
+            cache.density == density &&
+            cache.hasContent == hasContent &&
+            cache.backdropTick == backdropTick &&
+            abs(cache.relX - relX) < 0.25f &&
+            abs(cache.relY - relY) < 0.25f &&
+            cache.spec == spec
+
+        if (!hit) {
+            GlassEngineShader.bindUniforms(shader, spec, density)
+            lensLayer.renderEffect = RenderEffect
+                .createRuntimeShaderEffect(shader, "uBack")
+                .asComposeRenderEffect()
+            lensLayer.record(
+                density = Density(density, fontScale),
+                layoutDirection = layoutDirection,
+                size = IntSize(devW, devH),
+            ) {
+                drawRect(color = spec.surface.toColor(1f))
+                if (hasContent) {
+                    translate(left = -relX, top = -relY) {
+                        drawLayer(backdrop!!.layer)
+                    }
                 }
+            }
+            if (cache != null) {
+                cache.spec = spec
+                cache.backdropTick = backdropTick
+                cache.hasContent = hasContent
+                cache.relX = relX
+                cache.relY = relY
+                cache.devW = devW
+                cache.devH = devH
+                cache.density = density
+                cache.valid = true
             }
         }
         translate(left = -padLeftPx, top = -padTopPx) {

@@ -1,5 +1,12 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.components.GlassToastType
+import com.onemorethink.liquidglass.components.GlassTabsSize
+import com.onemorethink.liquidglass.components.GlassTabs
+import com.onemorethink.liquidglass.components.GlassTabOption
+import com.onemorethink.liquidglass.components.GlassBadge
+import androidx.compose.runtime.remember
 import android.Manifest
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,21 +72,36 @@ fun SettingsPane(model: AppModel) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (Ink.isLiquidGlass) {
+                val palette = LocalLiquidGlassPalette.current
                 LiquidGlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 28.dp,
                     contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_logo_lockup),
-                        contentDescription = "Wusper ETA",
-                        contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(LocalLiquidGlassPalette.current.foreground),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
-                            .height(72.dp),
-                    )
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_logo_lockup),
+                            contentDescription = "Wusper ETA",
+                            contentScale = ContentScale.Fit,
+                            colorFilter = ColorFilter.tint(palette.foreground),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp),
+                        )
+                        GlassBadge(
+                            text = "LIQUID GLASS",
+                            color = palette.brandSolid,
+                            speed = if (Ink.reduceMotion) 0f else 0.25f,
+                            width = 112.dp,
+                            height = 22.dp,
+                        )
+                    }
                 }
             } else {
                 Image(
@@ -170,9 +192,38 @@ fun SettingsPane(model: AppModel) {
             Spacer(Modifier.height(6.dp))
 
             SectionLabel(Glyphs.language, stringResource(R.string.language), null)
-            LanguageChoice("繁體中文", lang == UiPrefs.HANT) { applyLanguage(context, UiPrefs.HANT) }
-            LanguageChoice("簡体中文", lang == UiPrefs.HANS) { applyLanguage(context, UiPrefs.HANS) }
-            LanguageChoice("English", lang == UiPrefs.EN) { applyLanguage(context, UiPrefs.EN) }
+            if (Ink.isLiquidGlass) {
+                val toast = LocalGlassToast.current
+                val langOptions = remember {
+                    listOf(
+                        GlassTabOption(UiPrefs.HANT, "繁體中文"),
+                        GlassTabOption(UiPrefs.HANS, "簡体中文"),
+                        GlassTabOption(UiPrefs.EN, "English"),
+                    )
+                }
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    GlassTabs(
+                        options = langOptions,
+                        value = lang,
+                        onValueChange = { selected ->
+                            if (selected != lang) {
+                                toast?.show(
+                                    title = langOptions.first { it.value == selected }.label,
+                                    type = GlassToastType.Success,
+                                    durationMs = 1600L,
+                                    gather = false,
+                                )
+                                applyLanguage(context, selected)
+                            }
+                        },
+                        size = GlassTabsSize.Lg,
+                    )
+                }
+            } else {
+                LanguageChoice("繁體中文", lang == UiPrefs.HANT) { applyLanguage(context, UiPrefs.HANT) }
+                LanguageChoice("簡体中文", lang == UiPrefs.HANS) { applyLanguage(context, UiPrefs.HANS) }
+                LanguageChoice("English", lang == UiPrefs.EN) { applyLanguage(context, UiPrefs.EN) }
+            }
             Spacer(Modifier.height(8.dp))
             Hair()
             Spacer(Modifier.height(6.dp))

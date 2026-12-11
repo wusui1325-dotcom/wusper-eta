@@ -1,5 +1,11 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.components.GlassButtonGroupSize
+import com.onemorethink.liquidglass.components.GlassButtonGroupSeparator
+import com.onemorethink.liquidglass.components.GlassButtonGroupItem
+import com.onemorethink.liquidglass.components.GlassButtonGroup
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -97,6 +103,7 @@ private fun modeIcon(co: String): ImageVector = when (co) {
 
 @Composable
 fun FavoriteRoutes(model: AppModel) {
+    val toast = LocalGlassToast.current
     val rows = remember(model.savedRoutes, model.favOrder) {
         model.savedRoutes.map { fav ->
             val slots = model.favPlain[fav.id]
@@ -141,7 +148,14 @@ fun FavoriteRoutes(model: AppModel) {
                 row = row.shown(model),
                 onHelp = { model.help = it },
                 onFlip = {},
-                onUnfav = row.favId?.let { id -> { model.removeSavedRoute(id) } },
+                onUnfav = row.favId?.let { id ->
+                    {
+                        model.removeSavedRoute(id)
+                        if (Ink.isLiquidGlass) {
+                            toast?.show(title = row.route, description = row.stop, durationMs = 1800L, gather = false)
+                        }
+                    }
+                },
                 modifier = Modifier.animateItem(),
             ) { row.focus?.let { model.openDetail(it) } }
         }
@@ -217,12 +231,36 @@ fun MtrHome(model: AppModel) {
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                InkButton(Glyphs.map, stringResource(R.string.rail_pair), label = stringResource(R.string.rail_pair)) {
-                    model.openLocalMap()
-                }
-                Spacer(Modifier.width(8.dp))
-                InkButton(Glyphs.globe, stringResource(R.string.rail_nation), label = stringResource(R.string.rail_nation)) {
-                    model.openNation()
+                if (Ink.isLiquidGlass) {
+                    val palette = LocalLiquidGlassPalette.current
+                    val localLabel = stringResource(R.string.rail_pair)
+                    val nationLabel = stringResource(R.string.rail_nation)
+                    GlassButtonGroup(
+                        size = GlassButtonGroupSize.Md,
+                        material = GlassMaterial.Clear,
+                        contentColor = palette.foreground,
+                        tint = 0.58f,
+                    ) {
+                        GlassButtonGroupItem(
+                            onClick = { model.openLocalMap() },
+                            text = localLabel,
+                            icon = { Glyph(Glyphs.map, localLabel, palette.brand, 15.dp) },
+                        )
+                        GlassButtonGroupSeparator()
+                        GlassButtonGroupItem(
+                            onClick = { model.openNation() },
+                            text = nationLabel,
+                            icon = { Glyph(Glyphs.globe, nationLabel, palette.brand, 15.dp) },
+                        )
+                    }
+                } else {
+                    InkButton(Glyphs.map, stringResource(R.string.rail_pair), label = stringResource(R.string.rail_pair)) {
+                        model.openLocalMap()
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    InkButton(Glyphs.globe, stringResource(R.string.rail_nation), label = stringResource(R.string.rail_nation)) {
+                        model.openNation()
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 HelpMark { model.help = Help.MtrGeo }

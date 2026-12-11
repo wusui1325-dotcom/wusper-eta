@@ -95,6 +95,7 @@ fun GlassCheckbox(
     var frameTick by remember { mutableLongStateOf(0L) }
 
     val layer = rememberGraphicsLayer()
+    val cache = remember { ControlGlassCache() }
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ControlGlassShader.create() else null
     }
@@ -196,6 +197,8 @@ fun GlassCheckbox(
                         shader = shader,
                         lightRDu = lightSpanDu,
                         lightAmt = lightAmt,
+                        cache = cache,
+                        contentKey = Triple(fillSpring.x, fillColor, shape),
                     ) {
                         val uPx = unitDp * density
                         val bx = marginX * uPx

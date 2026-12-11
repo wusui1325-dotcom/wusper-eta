@@ -1,5 +1,6 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.engine.GlassSwapText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -469,7 +470,15 @@ fun LiveStatusBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LivePulseDot(active = !refreshing, size = 6.dp, color = palette.brand)
                     Spacer(Modifier.width(6.dp))
-                    BasicText(statusText, style = Ink.meta.copy(color = palette.foreground))
+                    if (Ink.reduceMotion) {
+                        BasicText(statusText, style = Ink.meta.copy(color = palette.foreground))
+                    } else {
+                        GlassSwapText(
+                            text = statusText,
+                            style = Ink.meta.copy(color = palette.foreground),
+                            color = palette.foreground,
+                        )
+                    }
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier.graphicsLayer {
@@ -520,6 +529,15 @@ fun AnimatedEtaText(
 ) {
     if (Ink.reduceMotion) {
         BasicText(text, style = style, modifier = modifier, maxLines = 1, softWrap = false)
+        return
+    }
+    if (Ink.isLiquidGlass) {
+        GlassSwapText(
+            text = text,
+            modifier = modifier,
+            style = style,
+            color = style.color,
+        )
         return
     }
     AnimatedContent(

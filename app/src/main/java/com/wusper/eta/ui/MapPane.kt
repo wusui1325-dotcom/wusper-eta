@@ -1,5 +1,13 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.components.GlassButtonGroupSize
+import com.onemorethink.liquidglass.components.GlassButtonGroupSeparator
+import com.onemorethink.liquidglass.components.GlassButtonGroupOrientation
+import com.onemorethink.liquidglass.components.GlassButtonGroupItem
+import com.onemorethink.liquidglass.components.GlassButtonGroup
+import com.onemorethink.liquidglass.components.GlassBadge
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -74,6 +82,46 @@ fun MapPane(model: AppModel) {
 
 @Composable
 private fun RowBar(model: AppModel, help: Help?) {
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LiquidGlassChromeSurface(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 999.dp,
+                blur = 10f,
+                tint = 0.62f,
+                elevation = 12.dp,
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SectionHead(Glyphs.map, stringResource(R.string.tab_map), help) { model.help = it }
+                    Spacer(Modifier.width(8.dp))
+                    GlassBadge(
+                        text = "LIVE",
+                        color = palette.brandSolid,
+                        speed = 0f,
+                        width = 48.dp,
+                        height = 20.dp,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    InkButton(Glyphs.close, stringResource(R.string.cd_close), label = stringResource(R.string.cd_close)) {
+                        model.closeMap()
+                    }
+                }
+            }
+        }
+        return
+    }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -144,16 +192,48 @@ private fun Schematic(model: AppModel) {
                 }
             }
         }
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = stringResource(R.string.cd_zoom_in)) { scale = (scale * 1.25f).coerceAtMost(6f) }
-            InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = stringResource(R.string.cd_zoom_out)) { scale = (scale / 1.25f).coerceAtLeast(0.6f) }
-            InkButton(Glyphs.center, stringResource(R.string.cd_center), label = stringResource(R.string.cd_center)) {
-                scale = 1f
-                pan = Offset.Zero
+        if (Ink.isLiquidGlass) {
+            val palette = LocalLiquidGlassPalette.current
+            GlassButtonGroup(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = LiquidBottomOverlayPadding),
+                orientation = GlassButtonGroupOrientation.Vertical,
+                size = GlassButtonGroupSize.Md,
+                material = GlassMaterial.Clear,
+                contentColor = palette.foreground,
+                tint = 0.62f,
+            ) {
+                GlassButtonGroupItem(
+                    onClick = { scale = (scale * 1.25f).coerceAtMost(6f) },
+                    icon = { Glyph(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), palette.foreground, 18.dp) },
+                )
+                GlassButtonGroupSeparator()
+                GlassButtonGroupItem(
+                    onClick = { scale = (scale / 1.25f).coerceAtLeast(0.6f) },
+                    icon = { Glyph(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), palette.foreground, 18.dp) },
+                )
+                GlassButtonGroupSeparator()
+                GlassButtonGroupItem(
+                    onClick = {
+                        scale = 1f
+                        pan = Offset.Zero
+                    },
+                    icon = { Glyph(Glyphs.center, stringResource(R.string.cd_center), palette.foreground, 18.dp) },
+                )
+            }
+        } else {
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = stringResource(R.string.cd_zoom_in)) { scale = (scale * 1.25f).coerceAtMost(6f) }
+                InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = stringResource(R.string.cd_zoom_out)) { scale = (scale / 1.25f).coerceAtLeast(0.6f) }
+                InkButton(Glyphs.center, stringResource(R.string.cd_center), label = stringResource(R.string.cd_center)) {
+                    scale = 1f
+                    pan = Offset.Zero
+                }
             }
         }
     }

@@ -1,5 +1,12 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.components.GlassToastType
+import com.onemorethink.liquidglass.components.GlassButtonGroupSize
+import com.onemorethink.liquidglass.components.GlassButtonGroupSeparator
+import com.onemorethink.liquidglass.components.GlassButtonGroupItem
+import com.onemorethink.liquidglass.components.GlassButtonGroup
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,31 +59,33 @@ fun WidgetSizeRow(onDone: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        val toast = LocalGlassToast.current
+        val sizes = listOf("1x1" to R.string.widget_1x1, "2x1" to R.string.widget_2x1, "2x2" to R.string.widget_2x2)
         Box(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            LiquidGlassCard(
-                modifier = Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxWidth(),
-                cornerRadius = 24.dp,
+            GlassButtonGroup(
+                size = GlassButtonGroupSize.Md,
+                material = GlassMaterial.Clear,
+                contentColor = palette.foreground,
+                tint = 0.62f,
             ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("1x1" to R.string.widget_1x1, "2x1" to R.string.widget_2x1, "2x2" to R.string.widget_2x2).forEach { (size, label) ->
-                        InkButton(Glyphs.widget, stringResource(label), label = stringResource(label)) {
+                sizes.forEachIndexed { idx, (size, labelRes) ->
+                    val label = stringResource(labelRes)
+                    if (idx > 0) GlassButtonGroupSeparator()
+                    GlassButtonGroupItem(
+                        onClick = {
                             if (activity != null) EtaWidgets.pin(activity, size)
+                            toast?.show(title = label, type = GlassToastType.Success, durationMs = 2000L, gather = false)
                             onDone()
-                        }
-                    }
+                        },
+                        text = label,
+                        icon = { Glyph(Glyphs.widget, label, palette.brand, 15.dp) },
+                    )
                 }
             }
         }

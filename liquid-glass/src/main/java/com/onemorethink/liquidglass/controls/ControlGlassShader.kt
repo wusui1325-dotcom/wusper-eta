@@ -239,6 +239,22 @@ half4 main(float2 fragCoord) {
  * Renders a control's scene (`drawBg`) through [ControlGlassShader] on API 33+,
  * or a crisp fallback pill/cap on API 26–32.
  */
+/** Zero-visual-loss RenderNode frame cache for [drawControlGlass]. */
+class ControlGlassCache {
+    var devW: Int = -1
+    var devH: Int = -1
+    var unitPx: Float = -1f
+    var lens: ControlLensState? = null
+    var tokens: ControlThemeTokens? = null
+    var surfaceRgb: Rgb? = null
+    var lightXDu: Float = 0f
+    var lightYDu: Float = 0f
+    var lightRDu: Float = 1f
+    var lightAmt: Float = 0f
+    var contentKey: Any? = null
+    var valid: Boolean = false
+}
+
 fun DrawScope.drawControlGlass(
     canvasWidthDp: Float,
     canvasHeightDp: Float,
@@ -254,6 +270,8 @@ fun DrawScope.drawControlGlass(
     lightYDu: Float = 0f,
     lightRDu: Float = 1f,
     lightAmt: Float = 0f,
+    cache: ControlGlassCache? = null,
+    contentKey: Any? = null,
     drawBg: DrawScope.() -> Unit,
 ) {
     val devW = max(2, (canvasWidthDp * density).roundToInt())
@@ -261,28 +279,58 @@ fun DrawScope.drawControlGlass(
     val unitPx = unitDp * density
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-        ControlGlassShader.bindUniforms(
-            shader = shader,
-            devW = devW.toFloat(),
-            devH = devH.toFloat(),
-            unitPx = unitPx,
-            lens = lens,
-            tokens = tokens,
-            surfaceRgb = surfaceRgb,
-            lightXDu = lightXDu,
-            lightYDu = lightYDu,
-            lightRDu = lightRDu,
-            lightAmt = lightAmt,
-        )
-        layer.renderEffect = RenderEffect
-            .createRuntimeShaderEffect(shader, "uBack")
-            .asComposeRenderEffect()
-        layer.record(
-            density = Density(density, fontScale),
-            layoutDirection = layoutDirection,
-            size = IntSize(devW, devH),
-        ) {
-            drawBg()
+        val hit = cache != null &&
+            cache.valid &&
+            cache.devW == devW &&
+            cache.devH == devH &&
+            cache.unitPx == unitPx &&
+            cache.lightXDu == lightXDu &&
+            cache.lightYDu == lightYDu &&
+            cache.lightRDu == lightRDu &&
+            cache.lightAmt == lightAmt &&
+            cache.contentKey == contentKey &&
+            cache.lens == lens &&
+            cache.tokens == tokens &&
+            cache.surfaceRgb == surfaceRgb
+
+        if (!hit) {
+            ControlGlassShader.bindUniforms(
+                shader = shader,
+                devW = devW.toFloat(),
+                devH = devH.toFloat(),
+                unitPx = unitPx,
+                lens = lens,
+                tokens = tokens,
+                surfaceRgb = surfaceRgb,
+                lightXDu = lightXDu,
+                lightYDu = lightYDu,
+                lightRDu = lightRDu,
+                lightAmt = lightAmt,
+            )
+            layer.renderEffect = RenderEffect
+                .createRuntimeShaderEffect(shader, "uBack")
+                .asComposeRenderEffect()
+            layer.record(
+                density = Density(density, fontScale),
+                layoutDirection = layoutDirection,
+                size = IntSize(devW, devH),
+            ) {
+                drawBg()
+            }
+            if (cache != null) {
+                cache.devW = devW
+                cache.devH = devH
+                cache.unitPx = unitPx
+                cache.lens = lens
+                cache.tokens = tokens
+                cache.surfaceRgb = surfaceRgb
+                cache.lightXDu = lightXDu
+                cache.lightYDu = lightYDu
+                cache.lightRDu = lightRDu
+                cache.lightAmt = lightAmt
+                cache.contentKey = contentKey
+                cache.valid = true
+            }
         }
         translate(left = offsetXDp * density, top = offsetYDp * density) {
             drawLayer(layer)

@@ -1,5 +1,8 @@
 package com.wusper.eta.ui
 
+import com.onemorethink.liquidglass.components.rememberGlassToastController
+import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.components.GlassToaster
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -273,13 +276,27 @@ fun LiquidGlassRootScene(
         return
     }
     val palette = LocalLiquidGlassPalette.current
+    val toastController = rememberGlassToastController()
     GlassSweepHost(modifier = modifier.fillMaxSize()) {
         GlassBackdropHost(
             modifier = Modifier.fillMaxSize(),
             surfaceColor = palette.stage,
             isDark = palette.isDark,
+            staticBackdrop = true,
             backdrop = { LiquidGlassArchitecturalCanvas() },
-            overlay = content,
+            overlay = {
+                CompositionLocalProvider(LocalGlassToast provides toastController) {
+                    content()
+                    if (toastController.items.isNotEmpty()) {
+                        GlassToaster(
+                            controller = toastController,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 94.dp),
+                        )
+                    }
+                }
+            },
         )
     }
 }

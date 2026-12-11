@@ -300,6 +300,7 @@ fun GlassLayerBox(
     val isDark = backdrop?.isDark ?: LocalGlassIsDark.current
 
     val lensLayer = rememberGraphicsLayer()
+    val lensCache = remember { GlassLensCache() }
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
     }
@@ -592,22 +593,9 @@ fun GlassLayerBox(
         effOutline = null
     }
 
-    // Observe cohesion registry version so neighbors redraw seamlessly
-    val cohesionTick = cohesion?.version ?: 0
-
-    Box(
-        modifier = modifier
-            .onSizeChanged { sizePx = it }
-            .onGloballyPositioned { coords ->
-                originHolder.offset = coords.positionInRoot()
-            }
-            .graphicsLayer {
-                translationX = state.hostTranslateX
-                translationY = state.hostTranslateY
-                scaleX = state.hostScaleX
-                scaleY = state.hostScaleY
-            }
-            .pointerInput(swell, pull, isButton, enabled, disabled) {
+    val interactive = (swell || pull || isButton) && enabled && !disabled
+    val pointerMod = if (interactive) {
+        Modifier.pointerInput(swell, pull, isButton, enabled, disabled) {
                 if (!enabled || disabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -634,8 +622,26 @@ fun GlassLayerBox(
                     }
                 }
             }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { sizePx = it }
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) originHolder.offset = coords.positionInRoot()
+            }
+            .graphicsLayer {
+                translationX = state.hostTranslateX
+                translationY = state.hostTranslateY
+                scaleX = state.hostScaleX
+                scaleY = state.hostScaleY
+            }
+            .then(pointerMod)
             .drawBehind {
-                // Touch reactive states so draw phase stays synced every animation frame
+                // Touch reactive states in draw phase only (zero recomposition!)
+                val cohesionTick = if (isButton) cohesion?.version ?: 0 else 0
                 @Suppress("UNUSED_VARIABLE")
                 val tick = state.frameCounter + cohesionTick + (backdrop?.frameTick ?: 0L)
 
@@ -890,6 +896,7 @@ fun GlassLayerBox(
                     shader = shader,
                     backdrop = backdrop,
                     hostOriginInRoot = originHolder.offset,
+                    cache = lensCache,
                 )
             },
         contentAlignment = contentAlignment,
