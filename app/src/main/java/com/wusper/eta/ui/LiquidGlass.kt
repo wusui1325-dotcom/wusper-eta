@@ -397,13 +397,36 @@ fun LiquidGlassNotice(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Compact glass pill badge rendered directly with `com.liquidglass.ui.components.GlassBadge`.
+ * Checkbox/selection glass cap matching `GlassCheckbox` from `com.liquidglass.ui.components`.
  */
 @Composable
-fun LiquidGlassCapBadge(text: String, tinted: Boolean = false, modifier: Modifier = Modifier) {
-    GlassBadge(
-        text = text,
-        modifier = modifier,
-        material = if (tinted) GlassMaterial.Tinted else GlassMaterial.Clear,
+fun LiquidGlassCapBadge(selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    val active = selected && enabled
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.06f else 1f,
+        animationSpec = GlassSprings.press(),
+        label = "liquidCapScale",
     )
+    GlassSurface(
+        modifier = modifier
+            .size(28.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.5f
+            },
+        spec = if (active) {
+            GlassOpticalSpec.tinted(tintColor = Color(0xFF0EA5E9), tintAlpha = 0.80f)
+        } else {
+            GlassOpticalSpec.clear(tintColor = Color.White, tintAlpha = 0.25f)
+        },
+        cornerRadius = 9.dp,
+        elevation = 3.dp,
+    ) {
+        if (active) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Glyph(Glyphs.check, null, Color.White, 16.dp)
+            }
+        }
+    }
 }
