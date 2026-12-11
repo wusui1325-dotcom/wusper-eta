@@ -87,12 +87,14 @@ fun GlassButtonGroup(
     tintedColor: Color = Color.White,
     contentColor: Color? = null,
     tint: Float = 0.6f,
+    blur: Float = 0f,
+    optics: GlassOptics? = null,
     disabled: Boolean = false,
     tempo: GlassTempo = LocalGlassTempo.current,
     content: @Composable () -> Unit,
 ) {
     val vertical = orientation == GlassButtonGroupOrientation.Vertical
-    val optics = if (vertical) {
+    val resolvedOptics = optics ?: if (vertical) {
         GlassOptics.Default.copy(shadowOffset = 0.35f, shadowSoftness = 0.35f)
     } else {
         GlassOptics.Default
@@ -108,8 +110,9 @@ fun GlassButtonGroup(
         material = material,
         tintedColor = tintedColor,
         tint = tint,
+        blur = blur,
         cornerRadius = if (vertical) size.verticalCorner else null,
-        optics = optics,
+        optics = resolvedOptics,
         enabled = !disabled,
     ) {
         val resolvedFg = if (material == GlassMaterial.Clear && contentColor == null) LocalContentColor.current else fg

@@ -33,13 +33,19 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,6 +87,8 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassTabOption
 import com.onemorethink.liquidglass.components.GlassTabs
 import com.onemorethink.liquidglass.components.GlassTabsSize
@@ -108,33 +116,82 @@ fun RailPane(model: AppModel, modifier: Modifier = Modifier) {
 @Composable
 private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
-                model.closeRail()
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
+        if (Ink.isLiquidGlass) {
+            val palette = LocalLiquidGlassPalette.current
+            Row(
                 Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Ink.black),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Glyph(if (light) Glyphs.lightRail else Glyphs.mtr, null, Ink.paper, 14.dp)
+                GlassButton(
+                    onClick = { model.closeRail() },
+                    tint = if (palette.isDark) 0.28f else 0.22f,
+                    blur = 0f,
+                    optics = LiquidGlassOpticalPresets.ControlPill,
+                    contentColor = palette.foreground,
+                    size = GlassButtonSize.Md,
+                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, 18.dp) },
+                )
+                LiquidGlassChromeSurface(
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    cornerRadius = 999.dp,
+                    elevation = 14.dp,
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(palette.brandSolid),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(if (light) Glyphs.lightRail else Glyphs.mtr, null, Color.White, 14.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        BasicText(
+                            stringResource(if (light) R.string.rail_lrt else R.string.rail_mtr),
+                            style = Ink.title.copy(color = palette.foreground),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            BasicText(
-                stringResource(if (light) R.string.rail_lrt else R.string.rail_mtr),
-                style = Ink.title,
-                maxLines = 1,
-            )
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                    model.closeRail()
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Ink.black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(if (light) Glyphs.lightRail else Glyphs.mtr, null, Ink.paper, 14.dp)
+                }
+                Spacer(Modifier.width(8.dp))
+                BasicText(
+                    stringResource(if (light) R.string.rail_lrt else R.string.rail_mtr),
+                    style = Ink.title,
+                    maxLines = 1,
+                )
+            }
+            Hair()
         }
-        Hair()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             OfficialArt(
                 asset = if (light) "lrt_system_map.png" else "mtr_system_map.png",
@@ -147,13 +204,16 @@ private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
             if (Ink.isLiquidGlass) {
+                val palette = LocalLiquidGlassPalette.current
                 val mtrLabel = stringResource(R.string.rail_mtr)
                 val lrtLabel = stringResource(R.string.rail_lrt)
                 LiquidGlassChromeSurface(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
                         .padding(bottom = 14.dp),
                     cornerRadius = 999.dp,
+                    tint = if (palette.isDark) 0.56f else 0.52f,
                     elevation = 16.dp,
                 ) {
                     GlassTabs(
@@ -217,45 +277,112 @@ private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modi
     val heavyStation = page.kind != "LRT"
     val exits = model.exitsOf(if (heavyStation) page.id else "")
     var exitsOpen by remember(page.id) { mutableStateOf(false) }
+    val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
-                model.closeRail()
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
+        if (Ink.isLiquidGlass) {
+            val palette = LocalLiquidGlassPalette.current
+            Row(
                 Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Ink.black),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Glyph(if (heavyStation) Glyphs.mtr else Glyphs.lightRail, null, Ink.paper, 15.dp)
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                BasicText(name, style = Ink.detailTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (nameEn.isNotBlank() && !nameEn.equals(name, ignoreCase = true)) {
-                    BasicText(nameEn, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GlassButton(
+                    onClick = { model.closeRail() },
+                    tint = if (palette.isDark) 0.28f else 0.22f,
+                    blur = 0f,
+                    optics = LiquidGlassOpticalPresets.ControlPill,
+                    contentColor = palette.foreground,
+                    size = GlassButtonSize.Md,
+                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, 18.dp) },
+                )
+                LiquidGlassChromeSurface(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 24.dp,
+                    elevation = 14.dp,
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(palette.brandSolid),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(if (heavyStation) Glyphs.mtr else Glyphs.lightRail, null, Color.White, 15.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            BasicText(name, style = Ink.detailTitle.copy(color = palette.foreground), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (nameEn.isNotBlank() && !nameEn.equals(name, ignoreCase = true)) {
+                                BasicText(nameEn, style = Ink.meta.copy(color = palette.mutedForeground), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
-        }
-        Hair()
-        if (lat != 0.0 && lng != 0.0) {
-            StationMap(lat, lng, name, Modifier.fillMaxWidth().height(230.dp))
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                    model.closeRail()
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Ink.black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(if (heavyStation) Glyphs.mtr else Glyphs.lightRail, null, Ink.paper, 15.dp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText(name, style = Ink.detailTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (nameEn.isNotBlank() && !nameEn.equals(name, ignoreCase = true)) {
+                        BasicText(nameEn, style = Ink.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             Hair()
+        }
+        if (lat != 0.0 && lng != 0.0) {
+            if (Ink.isLiquidGlass) {
+                val palette = LocalLiquidGlassPalette.current
+                val mapShape = RoundedCornerShape(22.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .height(210.dp)
+                        .clip(mapShape)
+                        .border(0.85.dp, palette.border, mapShape),
+                ) {
+                    StationMap(lat, lng, name, Modifier.fillMaxSize())
+                }
+            } else {
+                StationMap(lat, lng, name, Modifier.fillMaxWidth().height(230.dp))
+                Hair()
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier
+                modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = if (Ink.isLiquidGlass) 16.dp else 20.dp),
+                contentPadding = PaddingValues(bottom = if (Ink.isLiquidGlass) navBottom + 24.dp else 12.dp),
             ) {
                 if (heavyStation || exits.isNotEmpty()) {
                     item(key = "exits", contentType = "exits") {
@@ -307,7 +434,7 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
                         .size(28.dp)
                         .clip(CircleShape)
                         .background(if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.paper)
-                        .border(Ink.lineWidth, Ink.line, CircleShape)
+                        .border(if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.border else Ink.line, CircleShape)
                         .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -364,6 +491,8 @@ private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick:
     val scale = rememberPressScale(pressed, 0.98f)
     val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "servBg")
     val rowContent: @Composable () -> Unit = {
+        val pillBg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brandSolid else Ink.black
+        val pillFg = if (Ink.isLiquidGlass) Color.White else Ink.paper
         Row(
             Modifier
                 .fillMaxWidth()
@@ -374,13 +503,13 @@ private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick:
             Row(
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.black)
+                    .background(pillBg)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(icon, null, Ink.paper, 15.dp)
+                Glyph(icon, null, pillFg, 15.dp)
                 Spacer(Modifier.width(5.dp))
-                BasicText(title, style = Ink.route.copy(color = Ink.paper), maxLines = 1, softWrap = false)
+                BasicText(title, style = Ink.route.copy(color = pillFg), maxLines = 1, softWrap = false)
             }
             if (bound.isNotEmpty()) {
                 Spacer(Modifier.width(10.dp))
@@ -732,7 +861,11 @@ private fun OfficialArt(
                 }
             }
         }
-        MapGestureHints(Modifier.align(Alignment.BottomStart))
+        MapGestureHints(
+            Modifier
+                .align(Alignment.BottomStart)
+                .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier),
+        )
     }
 }
 

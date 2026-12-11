@@ -22,11 +22,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -107,7 +112,7 @@ private fun modeIcon(co: String): ImageVector = when (co) {
 }
 
 @Composable
-fun FavoriteRoutes(model: AppModel) {
+fun FavoriteRoutes(model: AppModel, hasRecentBelow: Boolean = false) {
     val toast = LocalGlassToast.current
     val rows = remember(model.savedRoutes, model.favOrder) {
         model.savedRoutes.map { fav ->
@@ -133,7 +138,7 @@ fun FavoriteRoutes(model: AppModel) {
             )
         }.byLiveEtaThenDistance()
     }
-    ArrivalColumn {
+    ArrivalColumn(bottomOverlayInset = !hasRecentBelow) {
         item(key = "fav-live") {
             LiveStatusBar(
                 lastUpdatedAt = model.lastUpdatedAt,
@@ -228,6 +233,7 @@ fun MtrHome(model: AppModel) {
                 Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
+                    .then(if (Ink.isLiquidGlass) Modifier.statusBarsPadding() else Modifier)
                     .padding(
                         start = 20.dp,
                         end = 20.dp,
@@ -244,7 +250,9 @@ fun MtrHome(model: AppModel) {
                         size = GlassButtonGroupSize.Md,
                         material = GlassMaterial.Clear,
                         contentColor = palette.foreground,
-                        tint = if (palette.isDark) 0.24f else 0.16f,
+                        tint = if (palette.isDark) 0.28f else 0.22f,
+                        blur = 0f,
+                        optics = LiquidGlassOpticalPresets.ControlPill,
                     ) {
                         GlassButtonGroupItem(
                             onClick = { model.openLocalMap() },
@@ -492,18 +500,18 @@ private val Arrival.noDeparture: Boolean
 @Composable
 private fun ArrivalColumn(
     topOverlayInset: Boolean = true,
+    bottomOverlayInset: Boolean = true,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    if (Ink.isLiquidGlass) {
-        LiquidGlassScrollSync(listState)
-    }
+    val listState = rememberLazyListState()
+    val statusTop = if (Ink.isLiquidGlass) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp
+    val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                top = if (Ink.isLiquidGlass && topOverlayInset) LiquidTopOverlayPadding else 0.dp,
-                bottom = if (Ink.isLiquidGlass) LiquidBottomOverlayPadding else 14.dp,
+                top = if (Ink.isLiquidGlass && topOverlayInset) statusTop + LiquidTopOverlayPadding else 0.dp,
+                bottom = if (Ink.isLiquidGlass && bottomOverlayInset) navBottom + LiquidBottomOverlayPadding else 14.dp,
             ),
             modifier = Modifier
                 .widthIn(max = 640.dp)
@@ -914,23 +922,33 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
 
 @Composable
 internal fun FailLine(onRetry: () -> Unit) {
-    val content: @Composable () -> Unit = {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            Glyph(Glyphs.info, null, Ink.black, 16.dp)
-            Spacer(Modifier.width(8.dp))
-            BasicText(stringResource(R.string.fail), style = Ink.body, modifier = Modifier.weight(1f))
-            InkButton(Glyphs.retry, stringResource(R.string.cd_retry), label = stringResource(R.string.label_retry), onClick = onRetry)
-        }
-    }
     if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
         Box(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-                content()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Glyph(Glyphs.info, null, palette.foreground, 16.dp)
+                    Spacer(Modifier.width(8.dp))
+                    BasicText(stringResource(R.string.fail), style = Ink.body.copy(color = palette.foreground), modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(palette.brandSolid)
+                            .clickable(remember { MutableInteractionSource() }, null, onClick = onRetry)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Glyph(Glyphs.retry, stringResource(R.string.cd_retry), Color.White, 14.dp)
+                        Spacer(Modifier.width(5.dp))
+                        BasicText(stringResource(R.string.label_retry), style = Ink.small.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+                    }
+                }
             }
         }
         return
@@ -943,6 +961,16 @@ internal fun FailLine(onRetry: () -> Unit) {
             .background(Ink.wash)
             .border(Ink.lineWidth, Ink.line, Ink.cardShape),
     ) {
-        content()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Glyph(Glyphs.info, null, Ink.black, 16.dp)
+            Spacer(Modifier.width(8.dp))
+            BasicText(stringResource(R.string.fail), style = Ink.body, modifier = Modifier.weight(1f))
+            InkButton(Glyphs.retry, stringResource(R.string.cd_retry), label = stringResource(R.string.label_retry), onClick = onRetry)
+        }
     }
 }

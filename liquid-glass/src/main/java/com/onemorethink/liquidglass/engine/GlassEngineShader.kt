@@ -579,13 +579,18 @@ half4 main(float2 fragCoord) {
         float2 spread = way * pull * uBezel.w;
         bool split = dot(spread, spread) * uUnit * uUnit >= 0.04;
         if (frostBlur > 0.0) {
-            glass = split
-                ? float3(
-                    frosted(base + spread * 0.7778, frostBlur).r,
-                    frosted(base, frostBlur).g,
-                    frosted(base - spread * 0.7778, frostBlur).b
-                )
-                : frosted(base, frostBlur);
+            if (split) {
+                float3 fr = frosted(base, frostBlur);
+                float3 rSample = backdrop(base + spread * 0.7778);
+                float3 bSample = backdrop(base - spread * 0.7778);
+                glass = float3(
+                    mix(fr.r, rSample.r, 0.55),
+                    fr.g,
+                    mix(fr.b, bSample.b, 0.55)
+                );
+            } else {
+                glass = frosted(base, frostBlur);
+            }
         } else if (split) {
             float3 a = backdrop(base + spread);
             float3 b = backdrop(base + spread * 0.6667);

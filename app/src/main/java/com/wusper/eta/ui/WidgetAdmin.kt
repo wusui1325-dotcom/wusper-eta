@@ -10,6 +10,8 @@ import com.onemorethink.liquidglass.components.GlassButtonGroup
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -35,8 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wusper.eta.R
@@ -72,7 +79,9 @@ fun WidgetSizeRow(onDone: () -> Unit) {
                 size = GlassButtonGroupSize.Md,
                 material = GlassMaterial.Clear,
                 contentColor = palette.foreground,
-                tint = if (palette.isDark) 0.24f else 0.16f,
+                tint = if (palette.isDark) 0.28f else 0.22f,
+                blur = 0f,
+                optics = LiquidGlassOpticalPresets.ControlPill,
             ) {
                 sizes.forEachIndexed { idx, (size, labelRes) ->
                     val label = stringResource(labelRes)
@@ -123,20 +132,19 @@ fun WidgetAdminPane(model: AppModel) {
     val favorites = remember(revision) { UiPrefs.savedRoutes(context) }
     val usage = remember(revision) { RouteUsage.read(context) }
     val scrollState = rememberScrollState()
-    if (Ink.isLiquidGlass) {
-        LiquidGlassScrollSync(scrollState)
-    }
+    val isGlass = Ink.isLiquidGlass
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
                 .verticalScroll(scrollState)
+                .then(if (isGlass) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
                 .padding(
-                    start = if (Ink.isLiquidGlass) 16.dp else 20.dp,
-                    end = if (Ink.isLiquidGlass) 16.dp else 20.dp,
-                    top = if (Ink.isLiquidGlass) LiquidTopOverlayPadding + 4.dp else 10.dp,
-                    bottom = 24.dp,
+                    start = if (isGlass) 16.dp else 20.dp,
+                    end = if (isGlass) 16.dp else 20.dp,
+                    top = if (isGlass) LiquidTopOverlayPadding + 4.dp else 10.dp,
+                    bottom = 28.dp,
                 ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -163,116 +171,130 @@ fun WidgetAdminPane(model: AppModel) {
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                    StreamlinedPill(sizeLabel, icon = Glyphs.widget, inverted = true)
-                    slots.forEachIndexed { idx, slot ->
-                        if (idx > 0) Hair()
-                        val manual = if (slot == 0) choice.manual else choice.manualB
-                        val picked = if (slot == 0) choice.route else choice.routeB
-                        val stopName = if (slot == 0) choice.stopName else choice.stopNameB
-                        val route = if (manual && picked != null) {
-                            picked
-                        } else {
-                            EtaWidgets.activeRoute(context, item.id, slot)
-                        }
-                        val key = "${item.id}:$slot"
-                        if (item.size == "2x2") {
-                            BasicText(
-                                stringResource(if (slot == 0) R.string.widget_upper else R.string.widget_lower),
-                                style = Ink.meta,
-                            )
-                        }
-                        BasicText(
-                            route?.let { it.title.ifBlank { it.route.ifBlank { it.line } } }
-                                ?: stringResource(R.string.widget_auto),
-                            style = Ink.route,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!manual) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                BasicText(stringResource(R.string.widget_auto), style = Ink.meta)
-                                Spacer(Modifier.width(6.dp))
-                                HelpMark { model.help = Help.WidgetAuto }
+                        StreamlinedPill(sizeLabel, icon = Glyphs.widget, inverted = true)
+                        slots.forEachIndexed { idx, slot ->
+                            if (idx > 0) Hair()
+                            val manual = if (slot == 0) choice.manual else choice.manualB
+                            val picked = if (slot == 0) choice.route else choice.routeB
+                            val stopName = if (slot == 0) choice.stopName else choice.stopNameB
+                            val route = if (manual && picked != null) {
+                                picked
+                            } else {
+                                EtaWidgets.activeRoute(context, item.id, slot)
                             }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(Glyphs.stopPole, null, Ink.mute, 14.dp)
-                            Spacer(Modifier.width(6.dp))
+                            val key = "${item.id}:$slot"
+                            if (item.size == "2x2") {
+                                BasicText(
+                                    stringResource(if (slot == 0) R.string.widget_upper else R.string.widget_lower),
+                                    style = Ink.meta,
+                                )
+                            }
                             BasicText(
-                                stopName.ifBlank { stringResource(R.string.widget_nearest) },
-                                style = Ink.body,
+                                route?.let { it.title.ifBlank { it.route.ifBlank { it.line } } }
+                                    ?: stringResource(R.string.widget_auto),
+                                style = Ink.route,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        InkButton(Glyphs.routeCol, stringResource(R.string.col_route), selected = openKey == key, label = stringResource(R.string.col_route)) {
-                            openKey = if (openKey == key) "" else key
-                            stops = emptyList()
-                        }
-                        if (openKey == key) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                StreamlinedRowButton(Glyphs.all, stringResource(R.string.widget_auto), selected = !manual, trailing = null) {
-                                    writeSlot(context, item.id, slot, manual = false, route = null, stopId = "", stopName = "")
-                                    refresh(context, item.id, item.size, item.cls)
-                                    revision += 1
+                            if (!manual) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    BasicText(stringResource(R.string.widget_auto), style = Ink.meta)
+                                    Spacer(Modifier.width(6.dp))
+                                    HelpMark { model.help = Help.WidgetAuto }
                                 }
-                                options(favorites, usage).forEach { candidate ->
-                                    val label = candidate.title.ifBlank { candidate.route.ifBlank { candidate.line } }
-                                    StreamlinedRowButton(
-                                        icon = if (candidate.line.isNotBlank()) Glyphs.mtr else Glyphs.routeCol,
-                                        label = label,
-                                        selected = manual && picked?.id == candidate.id,
-                                        trailing = null,
-                                    ) {
-                                        writeSlot(context, item.id, slot, manual = true, route = candidate, stopId = "", stopName = "")
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(Glyphs.stopPole, null, Ink.mute, 14.dp)
+                                Spacer(Modifier.width(6.dp))
+                                BasicText(
+                                    stopName.ifBlank { stringResource(R.string.widget_nearest) },
+                                    style = Ink.body,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            WidgetInlineButton(
+                                icon = Glyphs.routeCol,
+                                label = stringResource(R.string.col_route),
+                                selected = openKey == key,
+                            ) {
+                                openKey = if (openKey == key) "" else key
+                                stops = emptyList()
+                            }
+                            if (openKey == key) {
+                                Column(verticalArrangement = Arrangement.spacedBy(if (isGlass) 2.dp else 6.dp)) {
+                                    if (isGlass) Hair()
+                                    StreamlinedRowButton(Glyphs.all, stringResource(R.string.widget_auto), selected = !manual, trailing = null, grouped = isGlass) {
+                                        writeSlot(context, item.id, slot, manual = false, route = null, stopId = "", stopName = "")
                                         refresh(context, item.id, item.size, item.cls)
                                         revision += 1
                                     }
-                                }
-                                StreamlinedRowButton(Glyphs.locate, stringResource(R.string.widget_nearest), trailing = null) {
-                                    val current = WidgetPrefs.choice(context, item.id)
-                                    writeSlot(
-                                        context,
-                                        item.id,
-                                        slot,
-                                        manual = if (slot == 0) current.manual else current.manualB,
-                                        route = if (slot == 0) current.route else current.routeB,
-                                        stopId = "",
-                                        stopName = "",
-                                    )
-                                    refresh(context, item.id, item.size, item.cls)
-                                    revision += 1
-                                }
-                                if (route != null) {
-                                    InkButton(Glyphs.stopPole, stringResource(R.string.sec_stops), label = stringResource(R.string.sec_stops)) {
-                                        scope.launch {
-                                            val loaded = withContext(Dispatchers.IO) { loadStops(context, route) }
-                                            if (openKey == key) stops = loaded
-                                        }
-                                    }
-                                    stops.forEach { (stopId, name) ->
-                                        StreamlinedRowButton(Glyphs.stopPole, name, trailing = null) {
-                                            val current = WidgetPrefs.choice(context, item.id)
-                                            writeSlot(
-                                                context,
-                                                item.id,
-                                                slot,
-                                                manual = if (slot == 0) current.manual else current.manualB,
-                                                route = if (slot == 0) current.route else current.routeB,
-                                                stopId = stopId,
-                                                stopName = name,
-                                            )
+                                    options(favorites, usage).forEach { candidate ->
+                                        if (isGlass) Hair()
+                                        val label = candidate.title.ifBlank { candidate.route.ifBlank { candidate.line } }
+                                        StreamlinedRowButton(
+                                            icon = if (candidate.line.isNotBlank()) Glyphs.mtr else Glyphs.routeCol,
+                                            label = label,
+                                            selected = manual && picked?.id == candidate.id,
+                                            trailing = null,
+                                            grouped = isGlass,
+                                        ) {
+                                            writeSlot(context, item.id, slot, manual = true, route = candidate, stopId = "", stopName = "")
                                             refresh(context, item.id, item.size, item.cls)
                                             revision += 1
                                         }
                                     }
+                                    if (isGlass) Hair()
+                                    StreamlinedRowButton(Glyphs.locate, stringResource(R.string.widget_nearest), trailing = null, grouped = isGlass) {
+                                        val current = WidgetPrefs.choice(context, item.id)
+                                        writeSlot(
+                                            context,
+                                            item.id,
+                                            slot,
+                                            manual = if (slot == 0) current.manual else current.manualB,
+                                            route = if (slot == 0) current.route else current.routeB,
+                                            stopId = "",
+                                            stopName = "",
+                                        )
+                                        refresh(context, item.id, item.size, item.cls)
+                                        revision += 1
+                                    }
+                                    if (route != null) {
+                                        if (isGlass) Spacer(Modifier.height(6.dp))
+                                        WidgetInlineButton(
+                                            icon = Glyphs.stopPole,
+                                            label = stringResource(R.string.sec_stops),
+                                            selected = false,
+                                        ) {
+                                            scope.launch {
+                                                val loaded = withContext(Dispatchers.IO) { loadStops(context, route) }
+                                                if (openKey == key) stops = loaded
+                                            }
+                                        }
+                                        stops.forEach { (stopId, name) ->
+                                            if (isGlass) Hair()
+                                            StreamlinedRowButton(Glyphs.stopPole, name, trailing = null, grouped = isGlass) {
+                                                val current = WidgetPrefs.choice(context, item.id)
+                                                writeSlot(
+                                                    context,
+                                                    item.id,
+                                                    slot,
+                                                    manual = if (slot == 0) current.manual else current.manualB,
+                                                    route = if (slot == 0) current.route else current.routeB,
+                                                    stopId = stopId,
+                                                    stopName = name,
+                                                )
+                                                refresh(context, item.id, item.size, item.cls)
+                                                revision += 1
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    }
                 }
-                if (Ink.isLiquidGlass) {
+                if (isGlass) {
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 24.dp,
@@ -290,6 +312,41 @@ fun WidgetAdminPane(model: AppModel) {
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+private fun WidgetInlineButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        val bg = if (selected) palette.brandSolid else palette.well
+        val borderCol = if (selected) palette.brand else palette.border
+        val fg = if (selected) Color.White else palette.foreground
+        Row(
+            Modifier
+                .clip(PillShape)
+                .background(bg)
+                .border(0.75.dp, borderCol, PillShape)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(icon, label, fg, 15.dp)
+            Spacer(Modifier.width(6.dp))
+            BasicText(
+                label,
+                style = Ink.small.copy(color = fg, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+    InkButton(icon, label, selected = selected, label = label, onClick = onClick)
 }
 
 private fun writeSlot(

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,6 +31,12 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
+import com.onemorethink.liquidglass.components.GlassButtonGroup
+import com.onemorethink.liquidglass.components.GlassButtonGroupItem
+import com.onemorethink.liquidglass.components.GlassButtonGroupOrientation
+import com.onemorethink.liquidglass.components.GlassButtonGroupSeparator
+import com.onemorethink.liquidglass.components.GlassButtonGroupSize
+import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 
@@ -74,19 +81,53 @@ fun GoogleMapPane(model: AppModel) {
     }
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = stringResource(R.string.cd_zoom_in)) {
-                map?.animateCamera(CameraUpdateFactory.zoomIn())
+        if (Ink.isLiquidGlass) {
+            val palette = LocalLiquidGlassPalette.current
+            GlassButtonGroup(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 14.dp, bottom = LiquidBottomOverlayPadding),
+                orientation = GlassButtonGroupOrientation.Vertical,
+                size = GlassButtonGroupSize.Md,
+                material = GlassMaterial.Clear,
+                contentColor = palette.foreground,
+                tint = if (palette.isDark) 0.34f else 0.30f,
+                blur = 0f,
+                optics = LiquidGlassOpticalPresets.ControlPill,
+            ) {
+                GlassButtonGroupItem(
+                    onClick = { map?.animateCamera(CameraUpdateFactory.zoomIn()) },
+                    icon = { Glyph(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), palette.foreground, 18.dp) },
+                )
+                GlassButtonGroupSeparator()
+                GlassButtonGroupItem(
+                    onClick = { map?.animateCamera(CameraUpdateFactory.zoomOut()) },
+                    icon = { Glyph(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), palette.foreground, 18.dp) },
+                )
+                GlassButtonGroupSeparator()
+                GlassButtonGroupItem(
+                    onClick = {
+                        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(model.lat, model.lng), 16f))
+                    },
+                    icon = { Glyph(Glyphs.center, stringResource(R.string.cd_center), palette.foreground, 18.dp) },
+                )
             }
-            InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = stringResource(R.string.cd_zoom_out)) {
-                map?.animateCamera(CameraUpdateFactory.zoomOut())
-            }
-            InkButton(Glyphs.center, stringResource(R.string.cd_center), label = stringResource(R.string.cd_center)) {
-                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(model.lat, model.lng), 16f))
+        } else {
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = stringResource(R.string.cd_zoom_in)) {
+                    map?.animateCamera(CameraUpdateFactory.zoomIn())
+                }
+                InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = stringResource(R.string.cd_zoom_out)) {
+                    map?.animateCamera(CameraUpdateFactory.zoomOut())
+                }
+                InkButton(Glyphs.center, stringResource(R.string.cd_center), label = stringResource(R.string.cd_center)) {
+                    map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(model.lat, model.lng), 16f))
+                }
             }
         }
     }

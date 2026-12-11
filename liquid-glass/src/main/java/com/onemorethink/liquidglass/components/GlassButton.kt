@@ -70,7 +70,7 @@ fun GlassButton(
     icon: (@Composable () -> Unit)? = null,
     iconPosition: GlassIconPosition = GlassIconPosition.End,
     tint: Float = preset?.tint ?: 0.6f,
-    blur: Float = 0f,
+    blur: Float = preset?.blur ?: 0f,
     cornerRadius: Dp? = null,
     pull: Boolean = true,
     swell: Boolean = true,

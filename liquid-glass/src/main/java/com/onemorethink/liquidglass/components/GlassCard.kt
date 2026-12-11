@@ -30,9 +30,11 @@ fun GlassCard(
     material: GlassMaterial = preset?.material ?: GlassMaterial.Clear,
     tintedColor: Color = preset?.tintedColor ?: Color(0xFF282828),
     tint: Float? = preset?.tint,
-    blur: Float = 3f,
+    blur: Float = preset?.blur ?: 3f,
     cornerRadius: Dp = 28.dp,
     live: Boolean = false,
+    mirrorEnabled: Boolean = true,
+    elevation: Dp = 24.dp,
     optics: GlassOptics = preset?.optics ?: GlassOptics.Card,
     state: GlassLayerState = rememberGlassLayerState(),
     contentAlignment: Alignment = Alignment.TopStart,
@@ -46,12 +48,18 @@ fun GlassCard(
     }
 
     GlassLayerBox(
-        modifier = modifier.shadow(
-            elevation = 24.dp,
-            shape = RoundedCornerShape(cornerRadius),
-            ambientColor = Color.Black.copy(alpha = 0.08f),
-            spotColor = Color.Black.copy(alpha = 0.12f),
-            clip = false,
+        modifier = modifier.then(
+            if (elevation > 0.dp) {
+                Modifier.shadow(
+                    elevation = elevation,
+                    shape = RoundedCornerShape(cornerRadius),
+                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                    spotColor = Color.Black.copy(alpha = 0.12f),
+                    clip = false,
+                )
+            } else {
+                Modifier
+            },
         ),
         material = material,
         tintedColor = tintedColor,
@@ -62,6 +70,7 @@ fun GlassCard(
         pull = false,
         isButton = false,
         live = live,
+        mirrorEnabled = mirrorEnabled,
         optics = mergedOptics,
         state = state,
         contentAlignment = contentAlignment,

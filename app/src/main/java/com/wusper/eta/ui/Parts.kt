@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -97,6 +98,7 @@ import com.onemorethink.liquidglass.components.GlassInput
 import com.onemorethink.liquidglass.components.GlassInputSize
 import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassStyles
+import com.onemorethink.liquidglass.engine.LocalGlassBackdrop
 import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.LiquidBgMode
@@ -116,6 +118,7 @@ internal val FieldShape14 = RoundedCornerShape(14.dp)
 
 object Ink {
     var night by mutableStateOf(false)
+    var liquidDark by mutableStateOf(false)
     var textScale by mutableStateOf(1f)
     var highContrast by mutableStateOf(false)
     var reduceMotion by mutableStateOf(false)
@@ -154,7 +157,7 @@ object Ink {
             ColorTheme.GoogleAiEra -> if (night) Color(0xFFF2F3F5) else Color(0xFF1F1F1F)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFE6E8FF) else Color(0xFF272A57)
         }
-        val accent: Color = if (isGlass) LiquidGlassTokens.accent else when (theme) {
+        val accent: Color = if (isGlass) LiquidGlassPalettes.forTheme(night).brand else when (theme) {
             ColorTheme.Mono -> black
             ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF5623A8)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
@@ -166,7 +169,7 @@ object Ink {
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF07152E) else Color(0xFFFFFFFF)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF10132A) else Color(0xFFFFFFFF)
         }
-        val accentSoft: Color = if (isGlass) LiquidGlassTokens.accent.copy(alpha = if (night) 0.24f else 0.16f) else when (theme) {
+        val accentSoft: Color = if (isGlass) LiquidGlassPalettes.forTheme(night).brand.copy(alpha = if (night) 0.24f else 0.16f) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFF222228) else Color(0xFFECECF1)
             ColorTheme.YellowPurple -> if (night) Color(0xFF382661) else Color(0xFFFFF0B8)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
@@ -249,11 +252,11 @@ object Ink {
     private var cached = Type(false, false, 1f, ColorTheme.Mono, DesignStyle.Standard)
 
     private fun type(): Type {
-        val mode = night
+        val style = designStyle
+        val mode = if (style == DesignStyle.LiquidGlass) liquidDark else night
         val contrast = highContrast
         val scale = textScale
         val theme = colorTheme
-        val style = designStyle
         val current = cached
         if (current.night != mode || current.contrast != contrast || current.scale != scale || current.theme != theme || current.style != style) {
             cached = Type(mode, contrast, scale, theme, style)
@@ -386,8 +389,9 @@ fun LivePulseDot(active: Boolean = true, size: Dp = 7.dp, color: Color = Ink.bla
 
 @Composable
 fun ShimmerBox(width: Dp, height: Dp, radius: Dp = 8.dp, modifier: Modifier = Modifier) {
+    val isDark = if (Ink.isLiquidGlass) Ink.liquidDark else Ink.night
     val base = Ink.surface
-    val highlight = Ink.paper.copy(alpha = if (Ink.night) 0.14f else 0.75f)
+    val highlight = Ink.paper.copy(alpha = if (isDark) 0.14f else 0.75f)
     if (Ink.reduceMotion) {
         Box(modifier.width(width).height(height).clip(RoundedCornerShape(radius)).background(base))
         return
@@ -422,6 +426,7 @@ fun LiveStatusBar(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -465,12 +470,7 @@ fun LiveStatusBar(
         }
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
-            GlassButton(
-                onClick = onRefresh,
-                preset = GlassStyles.GlisseBezel,
-                contentColor = palette.foreground,
-                size = GlassButtonSize.Sm,
-            ) {
+            val pillInner: @Composable () -> Unit = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LivePulseDot(active = !refreshing, size = 6.dp, color = palette.brand)
                     Spacer(Modifier.width(6.dp))
@@ -491,6 +491,33 @@ fun LiveStatusBar(
                     ) {
                         Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), palette.foreground, 13.dp)
                     }
+                }
+            }
+            if (embedded) {
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(PillShape)
+                        .background(palette.well)
+                        .border(0.75.dp, palette.border, PillShape)
+                        .clickable(source, indication = null, onClick = onRefresh)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                ) {
+                    pillInner()
+                }
+            } else {
+                GlassButton(
+                    onClick = onRefresh,
+                    tint = if (palette.isDark) 0.28f else 0.22f,
+                    blur = 0f,
+                    optics = LiquidGlassOpticalPresets.ControlPill,
+                    contentColor = palette.foreground,
+                    size = GlassButtonSize.Sm,
+                ) {
+                    pillInner()
                 }
             }
         } else {
@@ -735,7 +762,10 @@ fun InkButton(
         GlassButton(
             onClick = onClick,
             text = text.ifEmpty { null },
-            preset = if (selected) GlassStyles.Sapphire else GlassStyles.GlisseBezel,
+            preset = if (selected) GlassStyles.Sapphire else null,
+            tint = if (selected) 0.62f else (if (palette.isDark) 0.28f else 0.22f),
+            blur = 0f,
+            optics = if (selected) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
             contentColor = fg,
             size = if (Ink.isElder) GlassButtonSize.Md else GlassButtonSize.Sm,
             icon = { Glyph(icon, cd, fg, 15.dp) },
@@ -836,30 +866,28 @@ fun StreamlinedRowButton(
     subtitle: String? = null,
     enabled: Boolean = true,
     toggle: Boolean = false,
+    grouped: Boolean = false,
     onClick: () -> Unit,
 ) {
     if (Ink.isLiquidGlass) {
         val palette = LocalLiquidGlassPalette.current
         val source = remember { MutableInteractionSource() }
         val pressed by source.collectIsPressedAsState()
-        val scale = rememberLiquidPress(pressed && enabled, 0.985f)
         val activeChoice = selected && enabled && trailing == null
-        val iconBg = if (activeChoice) palette.brand.copy(alpha = 0.14f) else palette.well
+        val iconBg = if (activeChoice) palette.brand.copy(alpha = if (palette.isDark) 0.22f else 0.14f) else palette.well
         val iconTint = if (activeChoice) palette.brand else palette.foreground
-        LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = if (enabled) 1f else 0.44f
-                },
-            cornerRadius = 22.dp,
-        ) {
+        val rowContent: @Composable () -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 54.dp)
+                    .then(
+                        if (grouped && pressed && enabled) {
+                            Modifier.background(palette.well)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .then(
                         if (trailing != null) {
                             Modifier.clickable(
@@ -951,6 +979,29 @@ fun StreamlinedRowButton(
                         }
                     }
                 }
+            }
+        }
+        if (grouped) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (enabled) 1f else 0.44f },
+            ) {
+                rowContent()
+            }
+        } else {
+            val scale = rememberLiquidPress(pressed && enabled, 0.985f)
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (enabled) 1f else 0.44f
+                    },
+                cornerRadius = 22.dp,
+            ) {
+                rowContent()
             }
         }
         return
@@ -1262,13 +1313,21 @@ fun HkClock() {
 @Composable
 fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
     if (Ink.isLiquidGlass) {
-        GlassInput(
-            value = value,
-            onValueChange = onValue,
-            placeholder = hint,
-            size = GlassInputSize.Lg,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        val palette = LocalLiquidGlassPalette.current
+        val frostedBackdrop = LocalLiquidFrostedBackdrop.current ?: LocalGlassBackdrop.current
+        CompositionLocalProvider(LocalGlassBackdrop provides frostedBackdrop) {
+            GlassInput(
+                value = value,
+                onValueChange = onValue,
+                placeholder = hint,
+                size = GlassInputSize.Lg,
+                maxWidth = Dp.Unspecified,
+                tint = if (palette.isDark) 0.38f else 0.44f,
+                blur = 0f,
+                optics = LiquidGlassOpticalPresets.Field,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         return
     }
     if (Ink.isMaterial) {

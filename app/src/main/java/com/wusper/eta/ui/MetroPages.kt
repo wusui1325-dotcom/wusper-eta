@@ -11,14 +11,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -57,6 +63,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.MetroBounds
@@ -84,32 +92,87 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
         val local = withContext(Dispatchers.IO) { MetroStore.bundledCities(context) }
         cities = local.filter { it.id in allowed }
     }
+    val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
-                model.closeRail()
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
+        if (Ink.isLiquidGlass) {
+            val palette = LocalLiquidGlassPalette.current
+            Row(
                 Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Ink.black),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Glyph(Glyphs.globe, null, Ink.paper, 14.dp)
+                GlassButton(
+                    onClick = { model.closeRail() },
+                    tint = if (palette.isDark) 0.28f else 0.22f,
+                    blur = 0f,
+                    optics = LiquidGlassOpticalPresets.ControlPill,
+                    contentColor = palette.foreground,
+                    size = GlassButtonSize.Md,
+                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, 18.dp) },
+                )
+                LiquidGlassChromeSurface(
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    cornerRadius = 999.dp,
+                    elevation = 14.dp,
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(palette.brandSolid),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(Glyphs.globe, null, Color.White, 14.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        BasicText(stringResource(R.string.rail_nation), style = Ink.title.copy(color = palette.foreground), maxLines = 1)
+                    }
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            BasicText(stringResource(R.string.rail_nation), style = Ink.title, maxLines = 1)
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                    model.closeRail()
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Ink.black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(Glyphs.globe, null, Ink.paper, 14.dp)
+                }
+                Spacer(Modifier.width(8.dp))
+                BasicText(stringResource(R.string.rail_nation), style = Ink.title, maxLines = 1)
+            }
+            Hair()
         }
-        Hair()
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 20.dp, vertical = 6.dp)) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = if (Ink.isLiquidGlass) 16.dp else 20.dp),
+                contentPadding = PaddingValues(
+                    top = 6.dp,
+                    bottom = if (Ink.isLiquidGlass) navBottom + 24.dp else 6.dp,
+                ),
+            ) {
                 items(cities, key = { it.id }, contentType = { "city" }) { city ->
                     val shape = RoundedCornerShape(16.dp)
                     val rowContent: @Composable () -> Unit = {
@@ -127,7 +190,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                                     .size(30.dp)
                                     .clip(CircleShape)
                                     .background(if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.paper)
-                                    .border(Ink.lineWidth, Ink.line, CircleShape),
+                                    .border(if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.border else Ink.line, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Glyph(Glyphs.city, null, Ink.black, 15.dp)
@@ -219,6 +282,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
         Row(
             Modifier
                 .fillMaxWidth()
+                .then(if (Ink.isLiquidGlass) Modifier.statusBarsPadding() else Modifier)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -251,7 +315,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                 emphasis = null
             }
         }
-        Hair()
+        if (!Ink.isLiquidGlass) Hair()
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFFF4F6F8))) {
             val art = poster
             if (art != null) {
@@ -600,7 +664,11 @@ private fun PosterArt(image: ImageBitmap, modifier: Modifier) {
                 }
             }
         }
-        MapGestureHints(Modifier.align(Alignment.BottomStart))
+        MapGestureHints(
+            Modifier
+                .align(Alignment.BottomStart)
+                .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier),
+        )
     }
 }
 
@@ -638,6 +706,7 @@ private fun StationCard(
     Column(
         Modifier
             .fillMaxWidth()
+            .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier)
             .heightIn(max = 240.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -707,6 +776,7 @@ private fun RideCard(network: MetroNetwork, lang: String, ride: MetroRide) {
     Column(
         Modifier
             .fillMaxWidth()
+            .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier)
             .heightIn(max = 240.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 10.dp),

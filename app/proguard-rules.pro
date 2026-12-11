@@ -13,3 +13,8 @@
 -keep class com.google.android.gms.maps.MapFragment { *; }
 -keep class com.google.android.gms.maps.SupportMapFragment { *; }
 -dontwarn com.google.android.gms.**
+
+-keep class com.onemorethink.liquidglass.** { *; }
+-keep class androidx.compose.ui.graphics.layer.** { *; }
+-dontwarn android.graphics.RenderEffect
+-dontwarn android.graphics.RuntimeShader

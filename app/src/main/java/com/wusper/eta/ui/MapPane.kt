@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -37,6 +38,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.wusper.eta.BuildConfig
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
@@ -84,14 +87,15 @@ fun MapPane(model: AppModel) {
 private fun RowBar(model: AppModel, help: Help?) {
     if (Ink.isLiquidGlass) {
         val palette = LocalLiquidGlassPalette.current
-        Box(
+        Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LiquidGlassChromeSurface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
                 cornerRadius = 999.dp,
                 elevation = 12.dp,
                 contentAlignment = Alignment.CenterStart,
@@ -111,12 +115,17 @@ private fun RowBar(model: AppModel, help: Help?) {
                         width = 48.dp,
                         height = 20.dp,
                     )
-                    Spacer(Modifier.weight(1f))
-                    InkButton(Glyphs.close, stringResource(R.string.cd_close), label = stringResource(R.string.cd_close)) {
-                        model.closeMap()
-                    }
                 }
             }
+            GlassButton(
+                onClick = { model.closeMap() },
+                tint = if (palette.isDark) 0.28f else 0.22f,
+                blur = 0f,
+                optics = LiquidGlassOpticalPresets.ControlPill,
+                contentColor = palette.foreground,
+                size = GlassButtonSize.Md,
+                icon = { Glyph(Glyphs.close, stringResource(R.string.cd_close), palette.foreground, 18.dp) },
+            )
         }
         return
     }
@@ -195,12 +204,15 @@ private fun Schematic(model: AppModel) {
             GlassButtonGroup(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
                     .padding(end = 14.dp, bottom = LiquidBottomOverlayPadding),
                 orientation = GlassButtonGroupOrientation.Vertical,
                 size = GlassButtonGroupSize.Md,
                 material = GlassMaterial.Clear,
                 contentColor = palette.foreground,
-                tint = if (palette.isDark) 0.26f else 0.18f,
+                tint = if (palette.isDark) 0.30f else 0.24f,
+                blur = 0f,
+                optics = LiquidGlassOpticalPresets.ControlPill,
             ) {
                 GlassButtonGroupItem(
                     onClick = { scale = (scale * 1.25f).coerceAtMost(6f) },

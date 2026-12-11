@@ -308,7 +308,13 @@ fun GlassLayerBox(
     val cohesionId = remember(cohesion) { cohesion?.allocateId() ?: 0 }
 
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
-    val originHolder = remember { object { var offset: Offset = Offset.Zero } }
+    val originHolder = remember {
+        object {
+            var offset: Offset = Offset.Zero
+            var notified: Offset = Offset.Unspecified
+        }
+    }
+    var originTick by remember { mutableLongStateOf(0L) }
     var lastDroplet by remember { mutableStateOf(droplet) }
 
     // Trigger nod when droplet transitions between Apart and Merged
@@ -601,7 +607,13 @@ fun GlassLayerBox(
             .onSizeChanged { sizePx = it }
             .onGloballyPositioned { coords ->
                 if (!coords.isAttached) return@onGloballyPositioned
-                originHolder.offset = coords.positionInRoot()
+                val pos = coords.positionInRoot()
+                originHolder.offset = pos
+                val prev = originHolder.notified
+                if (prev == Offset.Unspecified || abs(pos.x - prev.x) >= 1f || abs(pos.y - prev.y) >= 1f) {
+                    originHolder.notified = pos
+                    originTick++
+                }
             }
             .graphicsLayer {
                 translationX = state.hostTranslateX
@@ -640,9 +652,9 @@ fun GlassLayerBox(
                 }
             }
             .drawBehind {
-                // Touch reactive states so draw phase stays synced every animation frame
+                // Touch reactive states (including draw-only scroll originTick) so draw phase stays synced
                 @Suppress("UNUSED_VARIABLE")
-                val tick = state.frameCounter + (backdrop?.frameTick ?: 0L)
+                val tick = state.frameCounter + (backdrop?.frameTick ?: 0L) + originTick
 
                 val w = size.width / density
                 val h = size.height / density

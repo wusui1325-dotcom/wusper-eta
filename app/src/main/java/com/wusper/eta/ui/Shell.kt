@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -86,9 +87,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import com.onemorethink.liquidglass.components.GlassButton
-import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.engine.GlassStyles
+import com.onemorethink.liquidglass.popup.rememberGlassPopupOverlayController
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.PlayUpdate
@@ -116,8 +116,9 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
     val theme = Ink.colorTheme
     val scheme = when {
         Ink.designStyle == DesignStyle.LiquidGlass -> {
-            val lp = LiquidGlassPalettes.forTheme(dark)
-            if (dark) {
+            val lgDark = Ink.liquidDark
+            val lp = LiquidGlassPalettes.forTheme(lgDark)
+            if (lgDark) {
                 darkColorScheme(
                     primary = lp.brand,
                     onPrimary = Color.White,
@@ -235,11 +236,12 @@ fun Root(model: AppModel) {
 @Composable
 private fun RootInner(model: AppModel, dark: Boolean) {
     val context = LocalContext.current
+    val barDark = if (Ink.isLiquidGlass) Ink.liquidDark else dark
     SideEffect {
         val window = (context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            isAppearanceLightStatusBars = !barDark
+            isAppearanceLightNavigationBars = !barDark
         }
     }
     if (!model.onboardingDone) {
@@ -247,7 +249,6 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         return
     }
 
-    val activity = context as? Activity
     LaunchedEffect(Unit) {
         PlayUpdate.check(context)
     }
@@ -265,14 +266,20 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         model.rail != null -> RootStage.Rail
         else -> RootStage.Main
     }
-    LiquidGlassRootScene(Modifier.fillMaxSize()) {
+    val popupOverlay = rememberGlassPopupOverlayController()
+    LiquidGlassRootScene(Modifier.fillMaxSize(), popupController = popupOverlay) {
         GaiEnergyField()
-        Column(
+        val rootColMod = if (Ink.isLiquidGlass) {
+            Modifier.fillMaxSize()
+        } else {
             Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars),
-        ) {
-            UpdateBanner()
+                .windowInsetsPadding(WindowInsets.statusBars)
+        }
+        Column(rootColMod) {
+            if (!Ink.isLiquidGlass) {
+                UpdateBanner()
+            }
             AnimatedContent(
                 targetState = stage,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -307,13 +314,17 @@ private fun RootInner(model: AppModel, dark: Boolean) {
                     RootStage.Main -> MainShell(model)
                 }
             }
-            Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+            if (!Ink.isLiquidGlass) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+            }
         }
         val help = model.help
         if (help != null) HelpSheet(help) { model.help = null }
     }
-    BackHandler(enabled = model.help != null || model.detail != null || model.stopPage != null || model.rail != null || model.widgetSizes || model.widgetPage || model.showSettings || model.showMap) {
+    val hasGlassPopup = Ink.isLiquidGlass && popupOverlay.hasOpenPopups
+    BackHandler(enabled = hasGlassPopup || model.help != null || model.detail != null || model.stopPage != null || model.rail != null || model.widgetSizes || model.widgetPage || model.showSettings || model.showMap) {
         when {
+            hasGlassPopup -> popupOverlay.dismissTop()
             model.help != null -> model.help = null
             model.detail != null -> model.closeDetail()
             model.stopPage != null -> model.closeStopPage()
@@ -338,6 +349,7 @@ private fun MainShell(model: AppModel) {
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     LiquidGlassTopBar(model)
+                    UpdateBanner()
                     AnimatedVisibility(
                         visible = model.widgetSizes,
                         enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
@@ -357,55 +369,50 @@ private fun MainShell(model: AppModel) {
             }
             return
         }
-        LiquidGlassLiveChromeHost(
-            refreshKey = Triple(bodyStage, model.tab, model.lastUpdatedAt),
-            modifier = Modifier.fillMaxSize(),
-            pageContent = {
-                AnimatedContent(
-                    targetState = bodyStage,
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        if (Ink.reduceMotion) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.985f))
-                                .togetherWith(fadeOut(tween(150)))
-                        }
-                    },
-                    label = "mainBodyGlass",
-                ) { current ->
-                    when (current) {
-                        MainBodyStage.Settings -> SettingsPane(model)
-                        MainBodyStage.Tabs -> SectionBody(model)
-                        MainBodyStage.Map -> MapPane(model)
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = bodyStage,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    if (Ink.reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.985f))
+                            .togetherWith(fadeOut(tween(150)))
                     }
+                },
+                label = "mainBodyGlass",
+            ) { current ->
+                when (current) {
+                    MainBodyStage.Settings -> SettingsPane(model)
+                    MainBodyStage.Tabs -> SectionBody(model)
+                    MainBodyStage.Map -> MapPane(model)
                 }
-            },
-            floatingChrome = {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth(),
-                ) {
-                    LiquidGlassTopBar(model)
-                    AnimatedVisibility(
-                        visible = model.widgetSizes,
-                        enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                        exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
-                    ) {
-                        WidgetSizeRow { model.widgetSizes = false }
-                    }
-                }
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+            ) {
+                LiquidGlassTopBar(model)
+                UpdateBanner()
                 AnimatedVisibility(
-                    visible = !model.showSettings,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = if (Ink.reduceMotion) EnterTransition.None else slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
-                    exit = if (Ink.reduceMotion) ExitTransition.None else slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+                    visible = model.widgetSizes,
+                    enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                    exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
                 ) {
-                    LiquidGlassDock(tab = model.tab, onSelect = { model.select(it) })
+                    WidgetSizeRow { model.widgetSizes = false }
                 }
-            },
-        )
+            }
+            AnimatedVisibility(
+                visible = !model.showSettings,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = if (Ink.reduceMotion) EnterTransition.None else slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
+                exit = if (Ink.reduceMotion) ExitTransition.None else slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+            ) {
+                LiquidGlassDock(tab = model.tab, onSelect = { model.select(it) })
+            }
+        }
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -675,11 +682,12 @@ private fun UpdateBanner() {
     val context = LocalContext.current
     val activity = context as? Activity
     if (Ink.isLiquidGlass) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
             LiquidGlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
                 preset = GlassStyles.Sapphire,
+                elevation = 10.dp,
             ) {
                 Row(
                     Modifier
@@ -694,13 +702,17 @@ private fun UpdateBanner() {
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    GlassButton(
-                        onClick = { PlayUpdate.dismiss() },
-                        preset = GlassStyles.AppleDefault,
-                        contentColor = Color.White,
-                        size = GlassButtonSize.Sm,
-                        icon = { Glyph(Glyphs.close, stringResource(R.string.update_dismiss), Color.White, 14.dp) },
-                    )
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                            .clickable(remember { MutableInteractionSource() }, null) { PlayUpdate.dismiss() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.close, stringResource(R.string.update_dismiss), Color.White, 14.dp)
+                    }
                 }
             }
         }

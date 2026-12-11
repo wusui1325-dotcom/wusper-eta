@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -238,6 +240,14 @@ fun GlassBackdropHost(
         if (state.isDark != isDark) state.isDark = isDark
     }
 
+    LaunchedEffect(state, backdropKey, isDark, surfaceColor) {
+        withFrameNanos { }
+        if (!state.hasContent) {
+            withFrameNanos { }
+        }
+        state.frameTick++
+    }
+
     DisposableEffect(state) {
         onDispose {
             state.hasContent = false
@@ -319,6 +329,9 @@ private fun computeGlassLensCacheHash(
     h = mixHash(h, relYHalfPx.toLong())
     h = mixHash(h, if (hasBackdropContent) 1L else 0L)
     h = mixFloat(h, density)
+    h = mixFloat(h, spec.unitDp)
+    h = mixFloat(h, spec.cxDp)
+    h = mixFloat(h, spec.cyDp)
     h = mixFloat(h, spec.hxDp)
     h = mixFloat(h, spec.hyDp)
     h = mixFloat(h, spec.bodyXDp)
@@ -340,6 +353,8 @@ private fun computeGlassLensCacheHash(
     h = mixFloat(h, spec.blurDp)
     h = mixFloat(h, spec.blurMix)
     h = mixFloat(h, spec.radialFraction)
+    h = mixFloat(h, spec.viewportWidthDp)
+    h = mixFloat(h, spec.viewportHeightDp)
     h = mixFloat(h, spec.mirrorHeightDp)
     h = mixFloat(h, spec.borderAlpha)
     h = mixFloat(h, spec.borderWidthDp)

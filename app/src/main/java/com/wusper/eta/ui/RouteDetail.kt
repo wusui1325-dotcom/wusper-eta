@@ -30,19 +30,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -82,6 +86,8 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PolylineOptions
 import com.google.android.gms.maps.model.RoundCap
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.DetailStop
@@ -128,7 +134,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
     ) {
         val header = (maxHeight * 0.07f).coerceAtLeast(52.dp)
         val tools = (maxHeight * 0.10f).coerceAtLeast(62.dp)
-        val map = maxHeight * 0.34f
+        val map = if (Ink.isLiquidGlass) (maxHeight * 0.28f).coerceIn(170.dp, 260.dp) else maxHeight * 0.34f
         val list = (maxHeight - header - tools - map).coerceAtLeast(120.dp)
         fun jump(index: Int) {
             if (model.detailStops.isEmpty()) return
@@ -147,15 +153,27 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
             }
             if (Ink.isLiquidGlass) {
                 val palette = LocalLiquidGlassPalette.current
-                Box(
+                Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    GlassButton(
+                        onClick = { model.closeDetail() },
+                        tint = if (palette.isDark) 0.28f else 0.22f,
+                        blur = 0f,
+                        optics = LiquidGlassOpticalPresets.ControlPill,
+                        contentColor = palette.foreground,
+                        size = GlassButtonSize.Md,
+                        icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, 18.dp) },
+                    )
                     LiquidGlassChromeSurface(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(header),
+                            .weight(1f)
+                            .height(44.dp),
                         cornerRadius = 999.dp,
                         elevation = 14.dp,
                         contentAlignment = Alignment.CenterStart,
@@ -163,24 +181,17 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
-                                model.closeDetail()
-                            }
-                            Row(
-                                Modifier.weight(1f).padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.brandSolid),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.brandSolid),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when (focus) {
+                                when (focus) {
                                     is RouteFocus.Bus -> if (focus.route.co != "LRT") {
                                         OperatorMark(focus.route.co, Color.White, 14.dp)
                                     } else {
@@ -188,25 +199,24 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                                     }
                                     else -> Glyph(focusIcon, null, Color.White, 14.dp)
                                 }
-                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            BasicText(
+                                routeLabel,
+                                style = Ink.detailTitle.copy(color = palette.foreground),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (nearestFare != null) {
                                 Spacer(Modifier.width(8.dp))
-                                BasicText(
-                                    routeLabel,
-                                    style = Ink.detailTitle.copy(color = palette.foreground),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                GlassBadge(
+                                    text = nearestFare,
+                                    color = palette.brandSolid,
+                                    speed = 0f,
+                                    width = (nearestFare.length * 8 + 20).coerceIn(52, 92).dp,
+                                    height = 22.dp,
                                 )
-                                if (nearestFare != null) {
-                                    Spacer(Modifier.width(8.dp))
-                                    GlassBadge(
-                                        text = nearestFare,
-                                        color = palette.brandSolid,
-                                        speed = 0f,
-                                        width = (nearestFare.length * 8 + 20).coerceIn(52, 92).dp,
-                                        height = 22.dp,
-                                    )
-                                }
                             }
                         }
                     }
@@ -234,13 +244,13 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                             contentAlignment = Alignment.Center,
                         ) {
                             when (focus) {
-                                    is RouteFocus.Bus -> if (focus.route.co != "LRT") {
-                                        OperatorMark(focus.route.co, Ink.onAccent, 14.dp)
-                                    } else {
-                                        Glyph(focusIcon, null, Ink.onAccent, 14.dp)
-                                    }
-                                    else -> Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                                is RouteFocus.Bus -> if (focus.route.co != "LRT") {
+                                    OperatorMark(focus.route.co, Ink.onAccent, 14.dp)
+                                } else {
+                                    Glyph(focusIcon, null, Ink.onAccent, 14.dp)
                                 }
+                                else -> Glyph(focusIcon, null, Ink.onAccent, 14.dp)
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         BasicText(
@@ -258,34 +268,65 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 }
                 Hair()
             }
-            RouteStopMap(
-                model.detailStops,
-                hereLat = model.lat,
-                hereLng = model.lng,
-                focusStopId = focus.focusStopId,
-                pathPoints = model.detailPathPoints,
-                onStop = { key ->
-                    val index = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
-                    if (index >= 0) jump(index)
-                },
-                modifier = Modifier.fillMaxWidth().height(map),
-            )
-            Hair()
-            Box(Modifier.fillMaxWidth().height(list)) {
+            if (Ink.isLiquidGlass) {
+                val palette = LocalLiquidGlassPalette.current
+                val mapShape = RoundedCornerShape(24.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .height(map)
+                        .clip(mapShape)
+                        .border(0.85.dp, palette.border, mapShape),
+                ) {
+                    RouteStopMap(
+                        model.detailStops,
+                        hereLat = model.lat,
+                        hereLng = model.lng,
+                        focusStopId = focus.focusStopId,
+                        pathPoints = model.detailPathPoints,
+                        onStop = { key ->
+                            val index = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
+                            if (index >= 0) jump(index)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                RouteStopMap(
+                    model.detailStops,
+                    hereLat = model.lat,
+                    hereLng = model.lng,
+                    focusStopId = focus.focusStopId,
+                    pathPoints = model.detailPathPoints,
+                    onStop = { key ->
+                        val index = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
+                        if (index >= 0) jump(index)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(map),
+                )
+                Hair()
+            }
+            val listContent: @Composable () -> Unit = {
                 if (model.detailReady && model.detailStops.isEmpty()) {
-                    Box(Modifier.padding(horizontal = 20.dp)) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         FailLine { model.openDetail(focus) }
                     }
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            horizontal = if (Ink.isLiquidGlass) 14.dp else 18.dp,
+                            vertical = if (Ink.isLiquidGlass) 4.dp else 0.dp,
+                        ),
                     ) {
                         item(key = "detail-live") {
                             LiveStatusBar(
                                 lastUpdatedAt = model.lastUpdatedAt,
                                 refreshing = model.refreshing,
                                 onRefresh = { model.refresh() },
+                                embedded = Ink.isLiquidGlass,
                                 leading = {
                                     val destLabel = when (focus) {
                                         is RouteFocus.Bus -> if (focus.route.dest.isNotBlank()) stringResource(R.string.bound_to, focus.route.dest) else ""
@@ -344,7 +385,27 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            Hair()
+            if (Ink.isLiquidGlass) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                ) {
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxSize(),
+                        cornerRadius = 26.dp,
+                        elevation = 8.dp,
+                    ) {
+                        listContent()
+                    }
+                }
+            } else {
+                Box(Modifier.fillMaxWidth().height(list)) {
+                    listContent()
+                }
+                Hair()
+            }
             val onNearAction = {
                 val hereLat = model.lat
                 val hereLng = model.lng
@@ -358,31 +419,37 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
             if (Ink.isLiquidGlass) {
                 val flipLabel = stringResource(R.string.tool_flip)
                 val nearLabel = stringResource(R.string.tool_near)
-                LiquidGlassChromeSurface(
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .height(tools),
-                    cornerRadius = 999.dp,
-                    elevation = 16.dp,
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
-                    DetailTools(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                        codesOn = showCodes,
-                        onFlip = {
-                            model.switchDetailDirection()
-                            toast?.show(title = flipLabel, durationMs = 1500L, gather = false)
-                        },
-                        onTop = { jump(0) },
-                        onEnd = { jump(model.detailStops.lastIndex) },
-                        onNear = {
-                            onNearAction()
-                            toast?.show(title = nearLabel, durationMs = 1500L, gather = false)
-                        },
-                        onCodes = { showCodes = !showCodes },
-                    )
+                    LiquidGlassChromeSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(tools),
+                        cornerRadius = 999.dp,
+                        elevation = 16.dp,
+                    ) {
+                        DetailTools(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                            codesOn = showCodes,
+                            onFlip = {
+                                model.switchDetailDirection()
+                                toast?.show(title = flipLabel, durationMs = 1500L, gather = false)
+                            },
+                            onTop = { jump(0) },
+                            onEnd = { jump(model.detailStops.lastIndex) },
+                            onNear = {
+                                onNearAction()
+                                toast?.show(title = nearLabel, durationMs = 1500L, gather = false)
+                            },
+                            onCodes = { showCodes = !showCodes },
+                        )
+                    }
                 }
             } else {
                 DetailTools(
@@ -548,18 +615,24 @@ private fun StopEtaRow(
             favPop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
         }
     }
+    val glassPalette = LocalLiquidGlassPalette.current
     val nodeSolid = open || isFirst || isLast || isNearest
     val nodeBg by animateColorAsState(
-        targetValue = if (nodeSolid) Ink.accent else Ink.wash,
+        targetValue = when {
+            nodeSolid && Ink.isLiquidGlass -> glassPalette.brandSolid
+            nodeSolid -> Ink.accent
+            Ink.isLiquidGlass -> glassPalette.well
+            else -> Ink.wash
+        },
         animationSpec = tween(if (Ink.reduceMotion) 0 else 160),
         label = "nodeBg",
     )
     val nodeFg by animateColorAsState(
-        targetValue = if (nodeSolid) Ink.onAccent else Ink.black,
+        targetValue = if (nodeSolid) Color.White else if (Ink.isLiquidGlass) glassPalette.foreground else Ink.black,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 160),
         label = "nodeFg",
     )
-    val trackColor = if (Ink.lineWidth > 0.dp) Ink.line else Ink.mute.copy(alpha = 0.25f)
+    val trackColor = if (Ink.isLiquidGlass) glassPalette.rail else if (Ink.lineWidth > 0.dp) Ink.line else Ink.mute.copy(alpha = 0.25f)
     Column(
         Modifier
             .fillMaxWidth()
@@ -582,21 +655,32 @@ private fun StopEtaRow(
                         Modifier
                             .width(2.dp)
                             .weight(1f)
-                            .background(if (isFirst) Ink.paper.copy(alpha = 0f) else trackColor),
+                            .background(if (isFirst) Color.Transparent else trackColor),
                     )
                     Box(
                         Modifier
                             .width(2.dp)
                             .weight(1f)
-                            .background(if (isLast && !open) Ink.paper.copy(alpha = 0f) else trackColor),
+                            .background(if (isLast && !open) Color.Transparent else trackColor),
                     )
+                }
+                val outerRingBg = when {
+                    isNearest && Ink.isLiquidGlass -> glassPalette.well
+                    isNearest -> Ink.paper
+                    else -> nodeBg
+                }
+                val outerBorderColor = when {
+                    nodeSolid && Ink.isLiquidGlass -> glassPalette.brand
+                    nodeSolid -> Ink.accent
+                    Ink.isLiquidGlass -> glassPalette.border
+                    else -> Ink.line
                 }
                 Box(
                     Modifier
                         .size(if (isNearest) 32.dp else 28.dp)
                         .clip(CircleShape)
-                        .background(if (isNearest) Ink.paper else nodeBg)
-                        .border(if (isNearest) 2.dp else Ink.lineWidth, if (nodeSolid) Ink.accent else Ink.line, CircleShape),
+                        .background(outerRingBg)
+                        .border(if (isNearest) 2.dp else if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, outerBorderColor, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -661,6 +745,18 @@ private fun StopEtaRow(
                 Spacer(Modifier.width(8.dp))
                 // Per-stop 1-tap bookmark toggle
                 val favSource = remember(stop.seq, stop.id) { MutableInteractionSource() }
+                val favBg = when {
+                    saved && Ink.isLiquidGlass -> glassPalette.brandSolid
+                    saved -> Ink.accent
+                    Ink.isLiquidGlass -> glassPalette.well
+                    else -> Ink.wash
+                }
+                val favBorder = when {
+                    saved && Ink.isLiquidGlass -> glassPalette.brand
+                    saved -> Ink.accent
+                    Ink.isLiquidGlass -> glassPalette.border
+                    else -> Ink.line
+                }
                 Box(
                     Modifier
                         .size(32.dp)
@@ -669,8 +765,8 @@ private fun StopEtaRow(
                             scaleY = favPop.value
                         }
                         .clip(CircleShape)
-                        .background(if (saved) Ink.accent else Ink.wash)
-                        .border(Ink.lineWidth, if (saved) Ink.accent else Ink.line, CircleShape)
+                        .background(favBg)
+                        .border(if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, favBorder, CircleShape)
                         .semantics {
                             contentDescription = favCd
                             role = Role.Button
@@ -687,12 +783,24 @@ private fun StopEtaRow(
                 }
                 Spacer(Modifier.width(6.dp))
                 val source = remember(stop.seq, stop.id) { MutableInteractionSource() }
+                val openBg = when {
+                    open && Ink.isLiquidGlass -> glassPalette.brandSolid
+                    open -> Ink.accent
+                    Ink.isLiquidGlass -> glassPalette.well
+                    else -> Ink.wash
+                }
+                val openBorder = when {
+                    open && Ink.isLiquidGlass -> glassPalette.brand
+                    open -> Ink.accent
+                    Ink.isLiquidGlass -> glassPalette.border
+                    else -> Ink.line
+                }
                 Box(
                     Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(if (open) Ink.accent else Ink.wash)
-                        .border(Ink.lineWidth, if (open) Ink.accent else Ink.line, CircleShape)
+                        .background(openBg)
+                        .border(if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, openBorder, CircleShape)
                         .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle }
                         .semantics {
                             contentDescription = more
@@ -759,11 +867,14 @@ private fun StopEtaRow(
                     }
                 }
                 if (Ink.isLiquidGlass) {
-                    LiquidGlassCard(
-                        modifier = Modifier
+                    val innerShape = RoundedCornerShape(18.dp)
+                    Box(
+                        Modifier
                             .weight(1f)
-                            .padding(bottom = 12.dp),
-                        cornerRadius = 20.dp,
+                            .padding(bottom = 12.dp)
+                            .clip(innerShape)
+                            .background(glassPalette.well)
+                            .border(0.75.dp, glassPalette.border, innerShape),
                     ) { expandInner() }
                 } else {
                     Box(

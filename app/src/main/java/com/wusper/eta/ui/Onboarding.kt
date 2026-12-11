@@ -72,8 +72,8 @@ import androidx.compose.ui.unit.sp
 import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassIconPosition
-import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassStyles
+import com.onemorethink.liquidglass.popup.rememberGlassPopupOverlayController
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.ColorTheme
@@ -86,9 +86,7 @@ import kotlin.math.sin
 @Composable
 fun OnboardingWizard(model: AppModel) {
     val step = model.onboardingStep.coerceIn(0, 4)
-    BackHandler(enabled = step > 0) {
-        model.onboardingStep = (step - 1).coerceAtLeast(0)
-    }
+    val popupOverlay = rememberGlassPopupOverlayController()
 
     val bgColor by animateColorAsState(
         targetValue = Ink.paper,
@@ -196,7 +194,7 @@ fun OnboardingWizard(model: AppModel) {
     }
 
     if (Ink.isLiquidGlass) {
-        LiquidGlassRootScene(Modifier.fillMaxSize()) { wizardContent() }
+        LiquidGlassRootScene(Modifier.fillMaxSize(), popupController = popupOverlay) { wizardContent() }
     } else {
         Box(
             Modifier
@@ -204,6 +202,14 @@ fun OnboardingWizard(model: AppModel) {
                 .background(bgColor),
             contentAlignment = Alignment.TopCenter,
         ) { wizardContent() }
+    }
+    val hasGlassPopup = Ink.isLiquidGlass && popupOverlay.hasOpenPopups
+    BackHandler(enabled = hasGlassPopup || step > 0) {
+        if (hasGlassPopup) {
+            popupOverlay.dismissTop()
+        } else {
+            model.onboardingStep = (step - 1).coerceAtLeast(0)
+        }
     }
 }
 
@@ -904,11 +910,12 @@ private fun WizardPrimaryButton(
     onClick: () -> Unit,
 ) {
     if (Ink.isLiquidGlass) {
-        val palette = LocalLiquidGlassPalette.current
         GlassButton(
             onClick = onClick,
             text = label,
             preset = GlassStyles.Sapphire,
+            tint = 0.62f,
+            blur = 0f,
             contentColor = Color.White,
             size = GlassButtonSize.Lg,
             icon = { Glyph(icon, null, Color.White, 18.dp) },
@@ -954,7 +961,9 @@ private fun WizardSecondaryButton(
         GlassButton(
             onClick = onClick,
             text = label,
-            preset = GlassStyles.GlisseBezel,
+            tint = if (palette.isDark) 0.28f else 0.22f,
+            blur = 0f,
+            optics = LiquidGlassOpticalPresets.ControlPill,
             contentColor = palette.foreground,
             size = GlassButtonSize.Lg,
             modifier = modifier.height(54.dp),

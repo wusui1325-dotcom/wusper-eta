@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * Curated Liquid Glass visual finish preset combining [material], [tint], [optics], and
+ * Curated Liquid Glass visual finish preset combining [material], [tint], [blur], [optics], and
  * optional [tintedColor] / [contentColor] so any component (`GlassButton`, `GlassCard`,
  * `GlassLayerBox`) can adopt rich optical styles in a single line.
  */
@@ -15,6 +15,7 @@ data class GlassStylePreset(
     val subtitle: String,
     val material: GlassMaterial = GlassMaterial.Clear,
     val tint: Float = 0.6f,
+    val blur: Float = 0f,
     val optics: GlassOptics = GlassOptics.Default,
     val tintedColor: Color = Color(0xFF0A6CFF),
     val contentColor: Color? = null,
@@ -33,6 +34,7 @@ object GlassStyles {
         subtitle = "Signature balanced edge bend & soft frost",
         material = GlassMaterial.Clear,
         tint = 0.35f,
+        blur = 0f,
         optics = GlassOptics.Default,
         swatch = Color(0xFFE5E7EB),
     )
@@ -44,10 +46,10 @@ object GlassStyles {
         subtitle = "Zero tint, vivid prism dispersion & clear lens",
         material = GlassMaterial.Clear,
         tint = 0.04f,
+        blur = 0.8f,
         optics = GlassOptics.Default.copy(
             refraction = 1.18f,
             dispersion = 1.35f,
-            clearBlur = 0.8f,
             frostMix = 0.25f,
             saturation = 1.35f,
             rim = 1.2f,
@@ -63,6 +65,7 @@ object GlassStyles {
         subtitle = "Curved optical bezel with diagonal rim glint",
         material = GlassMaterial.Clear,
         tint = 0.14f,
+        blur = 0.6f,
         optics = GlassOptics.Default.copy(
             bendMode = GlassBendMode.Bezel,
             bendDepth = 0.32f,
@@ -70,7 +73,6 @@ object GlassStyles {
             dispersion = 1.35f,
             zoom = 1.06f,
             rimShine = 0.92f,
-            clearBlur = 0.6f,
             frostMix = 0.2f,
             saturation = 1.3f,
         ),
@@ -84,8 +86,8 @@ object GlassStyles {
         subtitle = "Silky 14dp Gaussian diffusion & soft rim",
         material = GlassMaterial.Clear,
         tint = 0.68f,
+        blur = 14f,
         optics = GlassOptics.Surface.copy(
-            clearBlur = 14f,
             frostMix = 0.94f,
             saturation = 1.35f,
             borderAlpha = 0.14f,
@@ -100,12 +102,12 @@ object GlassStyles {
         subtitle = "Deep smoked lens with crisp rim highlight",
         material = GlassMaterial.Clear,
         tint = 0.72f,
+        blur = 8f,
         optics = GlassOptics.Default.copy(
             tintColor = Color(0xFF0D0E12),
             borderColor = Color.White,
             borderAlpha = 0.28f,
             borderWidth = 0.6f,
-            clearBlur = 8f,
             frostMix = 0.85f,
             saturation = 1.4f,
             rim = 1.15f,
@@ -121,12 +123,12 @@ object GlassStyles {
         subtitle = "Translucent cobalt glass with bright edge",
         material = GlassMaterial.Clear,
         tint = 0.56f,
+        blur = 6f,
         optics = GlassOptics.Default.copy(
             tintColor = Color(0xFF0A6CFF),
             borderColor = Color(0xFF93C5FD),
             borderAlpha = 0.42f,
             borderWidth = 0.6f,
-            clearBlur = 6f,
             frostMix = 0.78f,
             saturation = 1.45f,
             dispersion = 1.15f,
@@ -143,12 +145,12 @@ object GlassStyles {
         subtitle = "Botanical translucent green optical finish",
         material = GlassMaterial.Clear,
         tint = 0.54f,
+        blur = 6f,
         optics = GlassOptics.Default.copy(
             tintColor = Color(0xFF059669),
             borderColor = Color(0xFF6EE7B7),
             borderAlpha = 0.4f,
             borderWidth = 0.6f,
-            clearBlur = 6f,
             frostMix = 0.76f,
             saturation = 1.4f,
         ),
@@ -164,12 +166,12 @@ object GlassStyles {
         subtitle = "Warm solar glass with golden rim sheen",
         material = GlassMaterial.Clear,
         tint = 0.52f,
+        blur = 5.5f,
         optics = GlassOptics.Default.copy(
             tintColor = Color(0xFFD97706),
             borderColor = Color(0xFFFDE68A),
             borderAlpha = 0.45f,
             borderWidth = 0.6f,
-            clearBlur = 5.5f,
             frostMix = 0.72f,
             saturation = 1.5f,
             caustic = 1.4f,
@@ -186,12 +188,12 @@ object GlassStyles {
         subtitle = "Soft coral-pink glass with prism dispersion",
         material = GlassMaterial.Clear,
         tint = 0.50f,
+        blur = 6f,
         optics = GlassOptics.Default.copy(
             tintColor = Color(0xFFDB2777),
             borderColor = Color(0xFFFBCFE8),
             borderAlpha = 0.42f,
             borderWidth = 0.6f,
-            clearBlur = 6f,
             frostMix = 0.75f,
             saturation = 1.45f,
             dispersion = 1.25f,
@@ -208,6 +210,7 @@ object GlassStyles {
         subtitle = "Iridescent violet with curved bezel refraction",
         material = GlassMaterial.Clear,
         tint = 0.52f,
+        blur = 5f,
         optics = GlassOptics.Default.copy(
             bendMode = GlassBendMode.Bezel,
             bendDepth = 0.28f,
@@ -216,7 +219,6 @@ object GlassStyles {
             borderAlpha = 0.44f,
             borderWidth = 0.6f,
             rimShine = 0.75f,
-            clearBlur = 5f,
             frostMix = 0.72f,
             saturation = 1.5f,
             dispersion = 1.3f,

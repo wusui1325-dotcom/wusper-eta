@@ -97,6 +97,10 @@ fun GlassInput(
     enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    maxWidth: Dp = 288.dp,
+    tint: Float = 0.74f,
+    blur: Float = 3.5f,
+    optics: GlassOptics = GlassOptics.Field,
 ) {
     val isDark = LocalGlassIsDark.current
     val layerState = rememberGlassLayerState()
@@ -145,7 +149,7 @@ fun GlassInput(
 
     Column(
         modifier = modifier
-            .widthIn(max = 288.dp)
+            .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
             .fillMaxWidth()
             .graphicsLayer { translationX = shakeX.value.dp.toPx() },
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -156,13 +160,13 @@ fun GlassInput(
                 .height(size.heightDp)
                 .alpha(if (enabled) 1f else 0.4f),
             material = GlassMaterial.Clear,
-            tint = 0.74f,
-            blur = 3.5f,
+            tint = tint,
+            blur = blur,
             droplet = if (hasText) GlassDroplet.Apart else GlassDroplet.Merged,
             swell = false,
             pull = false,
             isButton = false,
-            optics = GlassOptics.Field,
+            optics = optics,
             enabled = enabled,
             state = layerState,
             contentAlignment = Alignment.CenterStart,
