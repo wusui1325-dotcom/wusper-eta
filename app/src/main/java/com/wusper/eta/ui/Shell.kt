@@ -111,20 +111,33 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
     val dark = Ink.night
     val theme = Ink.colorTheme
     val scheme = when {
-        Ink.designStyle == DesignStyle.LiquidGlass -> if (dark) {
-            darkColorScheme(
-                primary = LiquidGlassTokens.accent,
-                onPrimary = Color.White,
-                background = LiquidGlassTokens.paper(true),
-                surface = LiquidGlassTokens.bar(true),
-            )
-        } else {
-            lightColorScheme(
-                primary = LiquidGlassTokens.accent,
-                onPrimary = Color.White,
-                background = LiquidGlassTokens.paper(false),
-                surface = LiquidGlassTokens.bar(false),
-            )
+        Ink.designStyle == DesignStyle.LiquidGlass -> {
+            val lp = LiquidGlassPalettes.forTheme(dark)
+            if (dark) {
+                darkColorScheme(
+                    primary = lp.brand,
+                    onPrimary = Color.White,
+                    background = lp.stage,
+                    onBackground = lp.foreground,
+                    surface = lp.surface,
+                    onSurface = lp.foreground,
+                    surfaceVariant = lp.muted,
+                    onSurfaceVariant = lp.mutedForeground,
+                    outlineVariant = lp.border,
+                )
+            } else {
+                lightColorScheme(
+                    primary = lp.brand,
+                    onPrimary = Color.White,
+                    background = lp.stage,
+                    onBackground = lp.foreground,
+                    surface = lp.surface,
+                    onSurface = lp.foreground,
+                    surfaceVariant = lp.muted,
+                    onSurfaceVariant = lp.mutedForeground,
+                    outlineVariant = lp.border,
+                )
+            }
         }
         Ink.designStyle == DesignStyle.Material && theme == ColorTheme.Mono && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -208,8 +221,10 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
 fun Root(model: AppModel) {
     val dark = isSystemInDarkTheme()
     if (Ink.night != dark) Ink.night = dark
-    WusperMaterialTheme {
-        RootInner(model, dark)
+    LiquidGlassThemeHost(dark = dark) {
+        WusperMaterialTheme {
+            RootInner(model, dark)
+        }
     }
 }
 
@@ -239,8 +254,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         model.rail != null -> RootStage.Rail
         else -> RootStage.Main
     }
-    Box(Modifier.fillMaxSize().background(Ink.paper)) {
-        LiquidGlassBackdrop()
+    LiquidGlassRootScene(Modifier.fillMaxSize()) {
         GaiEnergyField()
         Column(
             Modifier
@@ -306,19 +320,36 @@ private fun MainShell(model: AppModel) {
         else -> MainBodyStage.Tabs
     }
     if (Ink.isLiquidGlass) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                LiquidGlassTopBar(model)
-                AnimatedVisibility(
-                    visible = model.widgetSizes,
-                    enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                    exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
-                ) {
-                    WidgetSizeRow { model.widgetSizes = false }
+        if (bodyStage == MainBodyStage.Map) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    LiquidGlassTopBar(model)
+                    AnimatedVisibility(
+                        visible = model.widgetSizes,
+                        enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                        exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+                    ) {
+                        WidgetSizeRow { model.widgetSizes = false }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        MapPane(model)
+                    }
                 }
+                LiquidGlassDock(
+                    tab = model.tab,
+                    onSelect = { model.select(it) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            return
+        }
+        LiquidGlassLiveChromeHost(
+            refreshKey = Triple(bodyStage, model.tab, model.lastUpdatedAt),
+            modifier = Modifier.fillMaxSize(),
+            pageContent = {
                 AnimatedContent(
                     targetState = bodyStage,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
                         if (Ink.reduceMotion) {
                             EnterTransition.None togetherWith ExitTransition.None
@@ -331,20 +362,36 @@ private fun MainShell(model: AppModel) {
                 ) { current ->
                     when (current) {
                         MainBodyStage.Settings -> SettingsPane(model)
-                        MainBodyStage.Map -> MapPane(model)
                         MainBodyStage.Tabs -> SectionBody(model)
+                        MainBodyStage.Map -> MapPane(model)
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = !model.showSettings,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = if (Ink.reduceMotion) EnterTransition.None else slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
-                exit = if (Ink.reduceMotion) ExitTransition.None else slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
-            ) {
-                LiquidGlassDock(tab = model.tab, onSelect = { model.select(it) })
-            }
-        }
+            },
+            floatingChrome = {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
+                ) {
+                    LiquidGlassTopBar(model)
+                    AnimatedVisibility(
+                        visible = model.widgetSizes,
+                        enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                        exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+                    ) {
+                        WidgetSizeRow { model.widgetSizes = false }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = !model.showSettings,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = if (Ink.reduceMotion) EnterTransition.None else slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
+                    exit = if (Ink.reduceMotion) ExitTransition.None else slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+                ) {
+                    LiquidGlassDock(tab = model.tab, onSelect = { model.select(it) })
+                }
+            },
+        )
         return
     }
     Column(Modifier.fillMaxSize()) {

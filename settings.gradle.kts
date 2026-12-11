@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "wusper-eta"
-include(":app", ":liquid-glass-ui")
+include(":app", ":liquid-glass")

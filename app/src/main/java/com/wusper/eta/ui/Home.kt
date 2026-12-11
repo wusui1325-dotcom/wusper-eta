@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -208,7 +209,12 @@ fun MtrHome(model: AppModel) {
                 Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = if (Ink.isLiquidGlass) LiquidTopOverlayPadding + 4.dp else 10.dp,
+                        bottom = 10.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InkButton(Glyphs.map, stringResource(R.string.rail_pair), label = stringResource(R.string.rail_pair)) {
@@ -223,7 +229,7 @@ fun MtrHome(model: AppModel) {
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            ArrivalColumn {
+            ArrivalColumn(topOverlayInset = false) {
                 item(key = "mtr-live") {
                     LiveStatusBar(
                         lastUpdatedAt = model.lastUpdatedAt,
@@ -441,11 +447,21 @@ private val Arrival.noDeparture: Boolean
     get() = state == EtaState.Ready && etas.none { it.minutes != null }
 
 @Composable
-private fun ArrivalColumn(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun ArrivalColumn(
+    topOverlayInset: Boolean = true,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (Ink.isLiquidGlass) {
+        LiquidGlassScrollSync(listState)
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            state = androidx.compose.foundation.lazy.rememberLazyListState(),
-            contentPadding = PaddingValues(bottom = if (Ink.isLiquidGlass) 104.dp else 14.dp),
+            state = listState,
+            contentPadding = PaddingValues(
+                top = if (Ink.isLiquidGlass && topOverlayInset) LiquidTopOverlayPadding else 0.dp,
+                bottom = if (Ink.isLiquidGlass) LiquidBottomOverlayPadding else 14.dp,
+            ),
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
@@ -457,26 +473,40 @@ private fun ArrivalColumn(content: androidx.compose.foundation.lazy.LazyListScop
 
 @Composable
 private fun ArrivalSkeleton() {
-    Row(
+    val body: @Composable () -> Unit = {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ShimmerBox(width = 64.dp, height = 26.dp, radius = 999.dp)
+                    Spacer(Modifier.width(10.dp))
+                    ShimmerBox(width = 110.dp, height = 16.dp, radius = 6.dp)
+                }
+                ShimmerBox(width = 148.dp, height = 13.dp, radius = 6.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            ShimmerBox(width = 48.dp, height = 26.dp, radius = 8.dp)
+        }
+    }
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) { body() }
+        }
+        return
+    }
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(Ink.cardShape)
             .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .border(Ink.lineWidth, Ink.line, Ink.cardShape),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShimmerBox(width = 64.dp, height = 26.dp, radius = 999.dp)
-                Spacer(Modifier.width(10.dp))
-                ShimmerBox(width = 110.dp, height = 16.dp, radius = 6.dp)
-            }
-            ShimmerBox(width = 148.dp, height = 13.dp, radius = 6.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        ShimmerBox(width = 48.dp, height = 26.dp, radius = 8.dp)
+        body()
     }
 }
 
@@ -498,48 +528,33 @@ private fun ArrivalLine(
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "cardBg",
     )
-    val vPad = if (Ink.isElder) 15.dp else if (Ink.isLiquidGlass) 14.dp else 12.dp
-    val cardScale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.978f) else scale
-    val cardMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 24.dp, pressed = pressed)
-    } else {
-        Modifier
-            .clip(Ink.cardShape)
-            .background(cardBg)
-            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
-    }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(vertical = if (Ink.isLiquidGlass) 6.dp else if (Ink.isFrameless) 5.dp else 4.dp)
-            .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
-            }
-            .then(cardMod)
-            .clickable(open, indication = null, onClick = onOpen)
-            .padding(horizontal = if (Ink.isLiquidGlass) 15.dp else 14.dp, vertical = vPad),
-    ) {
+    val vPad = if (Ink.isElder) 15.dp else if (Ink.isLiquidGlass) 15.dp else 12.dp
+    val cardScale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.982f) else scale
+
+    val innerContent: @Composable () -> Unit = {
+        val routePillBg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brandSolid else Ink.accent
+        val routePillFg = if (Ink.isLiquidGlass) androidx.compose.ui.graphics.Color.White else Ink.onAccent
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .clickable(open, indication = null, onClick = onOpen)
+                .padding(horizontal = if (Ink.isLiquidGlass) 16.dp else 14.dp, vertical = vPad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val routePillMod = if (Ink.isLiquidGlass) {
-                        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true)
-                    } else {
-                        Modifier.clip(PillShape).background(Ink.accent)
-                    }
                     Row(
-                        routePillMod.padding(horizontal = 10.dp, vertical = 4.dp),
+                        Modifier
+                            .clip(PillShape)
+                            .background(routePillBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Glyph(row.icon, null, Ink.onAccent, 14.dp)
+                        Glyph(row.icon, null, routePillFg, 14.dp)
                         Spacer(Modifier.width(5.dp))
                         BasicText(
                             row.route,
-                            style = Ink.route.copy(color = Ink.onAccent, fontSize = (16.5f * Ink.effectiveScale).sp),
+                            style = Ink.route.copy(color = routePillFg, fontSize = (16.5f * Ink.effectiveScale).sp),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -604,6 +619,41 @@ private fun ArrivalLine(
             MinuteCluster(row.state, row.etas, onHelp)
         }
     }
+
+    if (Ink.isLiquidGlass) {
+        Box(
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .graphicsLayer {
+                    scaleX = cardScale
+                    scaleY = cardScale
+                },
+        ) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 26.dp,
+            ) {
+                innerContent()
+            }
+        }
+        return
+    }
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = if (Ink.isFrameless) 5.dp else 4.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .clip(Ink.cardShape)
+            .background(cardBg)
+            .border(Ink.lineWidth, Ink.line, Ink.cardShape),
+    ) {
+        innerContent()
+    }
 }
 
 @Composable
@@ -620,7 +670,12 @@ private fun BoundButton(onClick: () -> Unit) {
         label = "flipSpin",
     )
     val fill by animateColorAsState(
-        targetValue = if (pressed) Ink.accent else Ink.paper,
+        targetValue = when {
+            Ink.isLiquidGlass && pressed -> LocalLiquidGlassPalette.current.brandSolid
+            Ink.isLiquidGlass -> LocalLiquidGlassPalette.current.well
+            pressed -> Ink.accent
+            else -> Ink.paper
+        },
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "flipFill",
     )
@@ -630,7 +685,9 @@ private fun BoundButton(onClick: () -> Unit) {
         label = "flipGlyph",
     )
     val flipMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = pressed, pressed = pressed)
+        Modifier
+            .clip(CircleShape)
+            .background(fill)
     } else {
         Modifier
             .clip(CircleShape)
@@ -678,13 +735,12 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
                     val secondary = mins.getOrNull(1)
                     Row(verticalAlignment = Alignment.Bottom) {
                         if (primary <= 1) {
-                            val beaconMod = if (Ink.isLiquidGlass) {
-                                Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true)
-                            } else {
-                                Modifier.clip(PillShape).background(Ink.accent)
-                            }
+                            val beaconBg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brandSolid else Ink.accent
                             Row(
-                                beaconMod.padding(horizontal = 10.dp, vertical = 4.dp),
+                                Modifier
+                                    .clip(PillShape)
+                                    .background(beaconBg)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 LivePulseDot(active = true, size = 5.dp, color = Ink.onAccent)
@@ -729,22 +785,35 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
 
 @Composable
 internal fun FailLine(onRetry: () -> Unit) {
-    val failMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 22.dp)
-    } else {
-        Modifier.clip(Ink.cardShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, Ink.cardShape)
+    val content: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Glyph(Glyphs.info, null, Ink.black, 16.dp)
+            Spacer(Modifier.width(8.dp))
+            BasicText(stringResource(R.string.fail), style = Ink.body, modifier = Modifier.weight(1f))
+            InkButton(Glyphs.retry, stringResource(R.string.cd_retry), label = stringResource(R.string.label_retry), onClick = onRetry)
+        }
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                content()
+            }
+        }
+        return
+    }
+    Box(
+        Modifier
             .fillMaxWidth()
             .padding(top = 12.dp)
-            .then(failMod)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(Ink.cardShape)
+            .background(Ink.wash)
+            .border(Ink.lineWidth, Ink.line, Ink.cardShape),
     ) {
-        Glyph(Glyphs.info, null, Ink.black, 16.dp)
-        Spacer(Modifier.width(8.dp))
-        BasicText(stringResource(R.string.fail), style = Ink.body, modifier = Modifier.weight(1f))
-        InkButton(Glyphs.retry, stringResource(R.string.cd_retry), label = stringResource(R.string.label_retry), onClick = onRetry)
+        content()
     }
 }

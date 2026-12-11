@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -68,6 +69,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
+import com.onemorethink.liquidglass.components.GlassIconPosition
+import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.ColorTheme
@@ -89,13 +94,7 @@ fun OnboardingWizard(model: AppModel) {
         label = "obBg",
     )
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(bgColor),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        LiquidGlassBackdrop()
+    val wizardContent: @Composable () -> Unit = {
         GaiEnergyField()
         Box(
             Modifier
@@ -126,7 +125,7 @@ fun OnboardingWizard(model: AppModel) {
                         Glyph(Glyphs.bus, null, Ink.onAccent, 16.dp)
                     }
                     Spacer(Modifier.width(9.dp))
-                    BasicText("Wusper ETA", style = if (Ink.isLiquidGlass) Ink.title.copy(color = Color.White) else Ink.title)
+                    BasicText("Wusper ETA", style = Ink.title)
                 }
                 Spacer(Modifier.weight(1f))
                 StepDots(current = step, total = 4)
@@ -192,6 +191,17 @@ fun OnboardingWizard(model: AppModel) {
         }
         }
     }
+
+    if (Ink.isLiquidGlass) {
+        LiquidGlassRootScene(Modifier.fillMaxSize()) { wizardContent() }
+    } else {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(bgColor),
+            contentAlignment = Alignment.TopCenter,
+        ) { wizardContent() }
+    }
 }
 
 @Composable
@@ -238,7 +248,7 @@ private fun StepHeading(icon: ImageVector, stepTag: String, title: String, subti
         BasicText(
             title,
             style = Ink.display.copy(
-                color = if (Ink.isLiquidGlass) Color.White else Ink.black,
+                color = Ink.black,
                 fontSize = 27.sp,
                 lineHeight = 34.sp,
             ),
@@ -247,7 +257,7 @@ private fun StepHeading(icon: ImageVector, stepTag: String, title: String, subti
         BasicText(
             subtitle,
             style = Ink.body.copy(
-                color = if (Ink.isLiquidGlass) Color.White.copy(alpha = 0.82f) else Ink.mute,
+                color = Ink.mute,
                 lineHeight = 22.sp,
             ),
         )
@@ -471,54 +481,61 @@ private fun DesignIconBadge(icon: ImageVector, selected: Boolean) {
 
 @Composable
 private fun LiveMiniPreviewCard() {
-    val previewMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 24.dp, elevated = true)
-    } else {
-        Modifier
-            .clip(Ink.cardShape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(previewMod)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val rowInner: @Composable () -> Unit = {
         Row(
             Modifier
-                .clip(PillShape)
-                .background(Ink.accent)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(Glyphs.bus, null, Ink.onAccent, 14.dp)
-            Spacer(Modifier.width(5.dp))
+            Row(
+                Modifier
+                    .clip(PillShape)
+                    .background(Ink.accent)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(Glyphs.bus, null, Ink.onAccent, 14.dp)
+                Spacer(Modifier.width(5.dp))
+                BasicText(
+                    "101",
+                    style = Ink.route.copy(color = Ink.onAccent, fontSize = (15.5f * Ink.effectiveScale).sp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    stringResource(R.string.ob_preview_dest),
+                    style = Ink.arrivalBound,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
+                BasicText(
+                    stringResource(R.string.ob_preview_stop),
+                    style = Ink.arrivalStop,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             BasicText(
-                "101",
-                style = Ink.route.copy(color = Ink.onAccent, fontSize = (15.5f * Ink.effectiveScale).sp),
+                "2′",
+                style = Ink.arrivalEta.copy(color = Ink.accent),
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            BasicText(
-                stringResource(R.string.ob_preview_dest),
-                style = Ink.arrivalBound,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            BasicText(
-                stringResource(R.string.ob_preview_stop),
-                style = Ink.arrivalStop,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        BasicText(
-            "2′",
-            style = Ink.arrivalEta.copy(color = Ink.accent),
-        )
+    }
+    if (Ink.isLiquidGlass) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+        ) { rowInner() }
+    } else {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(Ink.cardShape)
+                .background(Ink.wash)
+                .border(Ink.lineWidth, Ink.line, Ink.cardShape),
+        ) { rowInner() }
     }
 }
 
@@ -683,18 +700,31 @@ private fun CompletionStep() {
         Spacer(Modifier.height(24.dp))
 
         // Chosen setup summary card
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(Ink.cardShape)
-                .background(Ink.wash)
-                .border(Ink.lineWidth, Ink.line, Ink.cardShape)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SummaryRow(Glyphs.language, stringResource(R.string.language), langLabel)
-            SummaryRow(Glyphs.palette, stringResource(R.string.theme_section), themeLabel)
-            SummaryRow(Glyphs.design, stringResource(R.string.design_section), designLabel)
+        val summaryContent: @Composable () -> Unit = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SummaryRow(Glyphs.language, stringResource(R.string.language), langLabel)
+                SummaryRow(Glyphs.palette, stringResource(R.string.theme_section), themeLabel)
+                SummaryRow(Glyphs.design, stringResource(R.string.design_section), designLabel)
+            }
+        }
+        if (Ink.isLiquidGlass) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+            ) { summaryContent() }
+        } else {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(Ink.cardShape)
+                    .background(Ink.wash)
+                    .border(Ink.lineWidth, Ink.line, Ink.cardShape),
+            ) { summaryContent() }
         }
     }
 }
@@ -723,45 +753,56 @@ private fun WizardOptionCard(
     val pressed by source.collectIsPressedAsState()
     val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed && enabled, 0.975f) else rememberPressScale(pressed && enabled, 0.975f)
     if (Ink.isLiquidGlass) {
-        Row(
-            Modifier
+        val palette = LocalLiquidGlassPalette.current
+        LiquidGlassCard(
+            modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    alpha = if (enabled) 1f else 0.42f
                 }
-                .liquidGlassSurface(
-                    cornerRadius = 22.dp,
-                    tinted = selected && enabled,
-                    pressed = pressed && enabled,
-                    disabled = !enabled,
-                )
-                .clickable(source, indication = null, enabled = enabled, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .alpha(if (enabled) 1f else 0.44f),
+            cornerRadius = 22.dp,
         ) {
-            leading()
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                BasicText(
-                    title,
-                    style = Ink.title.copy(
-                        color = if (selected && enabled) Color.White else Ink.black,
-                        fontWeight = if (selected && enabled) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                )
-                Spacer(Modifier.height(3.dp))
-                BasicText(
-                    subtitle,
-                    style = Ink.meta.copy(
-                        color = if (selected && enabled) Color.White.copy(alpha = 0.84f) else Ink.mute,
-                        fontSize = 13.sp,
-                    ),
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clickable(source, indication = null, enabled = enabled, onClick = onClick),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    leading()
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        BasicText(
+                            title,
+                            style = Ink.title.copy(
+                                color = palette.foreground,
+                                fontWeight = if (selected && enabled) FontWeight.Bold else FontWeight.SemiBold,
+                            ),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        BasicText(
+                            subtitle,
+                            style = Ink.meta.copy(
+                                color = palette.mutedForeground,
+                                fontSize = 13.sp,
+                            ),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                LiquidGlassCapBadge(
+                    selected = selected,
+                    enabled = enabled,
+                    onCheckedChange = { if (enabled) onClick() },
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            LiquidGlassCapBadge(selected = selected, enabled = enabled)
         }
         return
     }
@@ -828,14 +869,24 @@ private fun WizardPrimaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        GlassButton(
+            onClick = onClick,
+            text = label,
+            material = GlassMaterial.Tinted,
+            tintedColor = palette.brandSolid,
+            contentColor = Color.White,
+            size = GlassButtonSize.Lg,
+            icon = { Glyph(icon, null, Color.White, 18.dp) },
+            iconPosition = GlassIconPosition.End,
+            modifier = modifier.height(54.dp),
+        )
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.96f)
-    val primaryBg = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true, pressed = pressed)
-    } else {
-        Modifier.clip(PillShape).background(Ink.accent)
-    }
     Row(
         modifier
             .height(54.dp)
@@ -843,7 +894,8 @@ private fun WizardPrimaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .then(primaryBg)
+            .clip(PillShape)
+            .background(Ink.accent)
             .clickable(source, indication = null, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
@@ -864,14 +916,22 @@ private fun WizardSecondaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        GlassButton(
+            onClick = onClick,
+            text = label,
+            material = GlassMaterial.Clear,
+            contentColor = palette.foreground,
+            size = GlassButtonSize.Lg,
+            tint = 0.55f,
+            modifier = modifier.height(54.dp),
+        )
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.96f)
-    val secBg = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 999.dp, pressed = pressed)
-    } else {
-        Modifier.clip(PillShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, PillShape)
-    }
     Box(
         modifier
             .height(54.dp)
@@ -879,7 +939,9 @@ private fun WizardSecondaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .then(secBg)
+            .clip(PillShape)
+            .background(Ink.wash)
+            .border(Ink.lineWidth, Ink.line, PillShape)
             .clickable(source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

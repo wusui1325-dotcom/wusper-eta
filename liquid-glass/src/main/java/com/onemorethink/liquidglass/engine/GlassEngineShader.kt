@@ -1,0 +1,992 @@
+package com.onemorethink.liquidglass.engine
+
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Exact 1:1 Android AGSL (`RuntimeShader`) port of the core WebGL2 fragment shader
+ * from `engine.ts` (lines 935-1661) in https://github.com/bilalgursen/liquid-glass.
+ *
+ * Key AGSL adaptations preserving pixel-identical optics:
+ * - Top-left origin `fragCoord` (matching Android HWUI / Skia `uBack.eval(px)`).
+ * - Analytical `aa = max(uDevicePx, 1e-4)` replacing WebGL `fwidth(dist)` (forbidden in AGSL).
+ * - Expanded backdrop `uBack` covers both interior refraction AND `uReach` surroundings for
+ *   zero-copy live 120fps rim mirroring without a separate `uAround` texture!
+ * - Explicit unrolled 4-slot droplet & cohesion uniforms for 100% SkSL compatibility across
+ *   Android 13 / 14 / 15 / 16 GPUs.
+ * - Premultiplied alpha output clamped to `[0, col.a]`.
+ */
+object GlassEngineShader {
+
+    const val AGSL: String = """
+uniform shader uBack;
+
+uniform float2 uSize;
+uniform float2 uCenter;
+uniform float2 uHalf;
+uniform float2 uLightDir;
+uniform float uUnit;
+uniform float uDevicePx;
+uniform float uCssPx;
+uniform float uRadius;
+uniform float uBevel;
+uniform float uBodyX;
+uniform float uBand;
+uniform float uFieldRadius;
+
+uniform float4 uCorners;
+uniform float4 uFieldCorners;
+uniform float3 uDrop;
+
+uniform float uDropCount;
+uniform float4 uDrop0;
+uniform float4 uDrop1;
+uniform float4 uDrop2;
+uniform float4 uDrop3;
+
+uniform float4 uBlob;
+uniform float2 uBlobShape;
+uniform float2 uBlobNeck;
+uniform float2 uBlobFade;
+uniform float4 uBlobMat;
+uniform float4 uBlobLine;
+uniform float4 uBlobLook;
+
+uniform float uRim;
+uniform float uCaustic;
+uniform float uInner;
+uniform float uTopRefl;
+uniform float uTopBase;
+uniform float uRimWidth;
+uniform float uFresnel;
+
+uniform float uShadow;
+uniform float uShadowSoft;
+uniform float uShadowOffset;
+uniform float uShadowFlush;
+
+uniform float uLightMix;
+uniform float uEdgeClear;
+uniform float3 uSurface;
+uniform float3 uColor;
+uniform float3 uBorder;
+uniform float uBorderWidth;
+uniform float uBorderAlpha;
+uniform float4 uOutline;
+uniform float uOutlineWidth;
+
+uniform float uTextured;
+uniform float uRefract;
+uniform float uMag;
+uniform float uDisp;
+uniform float uFrost;
+uniform float uFrostBlur;
+uniform float uFrostMix;
+uniform float uFrostEdge;
+uniform float uSaturation;
+uniform float uBendCurve;
+uniform float uEdgeBand;
+uniform float2 uRadial;
+uniform float4 uBezel;
+uniform float uBezelShine;
+
+uniform float4 uGlow;
+uniform float2 uGlowHalo;
+uniform float uGlowBlob;
+uniform float4 uLight;
+
+uniform float uReach;
+uniform float4 uMirror;
+uniform float4 uSeen;
+uniform float2 uBounce;
+uniform float uFall;
+uniform float uSoft;
+uniform float2 uUnder;
+
+// Neighbor cohesion (COHESION), up to 2 nearest melted buttons (unrolled for SkSL safety).
+uniform float uNearCount;
+uniform float4 uNear0;
+uniform float4 uNearShape0;
+uniform float4 uNearTint0;
+uniform float4 uNearLine0;
+uniform float4 uNearLook0;
+uniform float4 uNearShade0;
+uniform float4 uNearMirror0;
+uniform float4 uNearGlow0;
+uniform float4 uNearLight0;
+uniform float2 uNearPair0;
+
+uniform float4 uNear1;
+uniform float4 uNearShape1;
+uniform float4 uNearTint1;
+uniform float4 uNearLine1;
+uniform float4 uNearLook1;
+uniform float4 uNearShade1;
+uniform float4 uNearMirror1;
+uniform float4 uNearGlow1;
+uniform float4 uNearLight1;
+uniform float2 uNearPair1;
+uniform float uNearFade;
+
+float3 backdropPx(float2 px) {
+    float2 q = clamp(px, float2(0.5), uSize - 0.5);
+    half4 c = uBack.eval(q);
+    return float3(c.rgb) + (1.0 - float(c.a)) * uSurface;
+}
+
+float3 backdrop(float2 d) {
+    return backdropPx(d * uUnit);
+}
+
+// Surrounding scene sampled directly from the padded backdrop texture, blurred via 5-tap patch.
+float3 around(float2 d, float spread) {
+    float2 px = d * uUnit;
+    float s = max(spread * uUnit * 0.45, 0.0);
+    if (s < 0.75) {
+        return backdropPx(px);
+    }
+    float3 acc = backdropPx(px) * 0.36;
+    acc += backdropPx(px + float2(s, 0.0)) * 0.16;
+    acc += backdropPx(px - float2(s, 0.0)) * 0.16;
+    acc += backdropPx(px + float2(0.0, s)) * 0.16;
+    acc += backdropPx(px - float2(0.0, s)) * 0.16;
+    return acc;
+}
+
+// Frosted glass: 32-tap golden-angle spiral Gaussian blur out to 2.5 sigma (`engine.ts` line 1023).
+float3 frosted(float2 p, float sigma) {
+    float sig = max(sigma, 0.05);
+    float inv2s2 = -0.5 / (sig * sig);
+    float3 sum = float3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 32; i++) {
+        float f = float(i) + 0.5;
+        float r = sqrt(f / 32.0) * 2.5 * sig;
+        float a = f * 2.39996323;
+        float w = exp(r * r * inv2s2);
+        sum += backdrop(p + r * float2(cos(a), sin(a))) * w;
+        total += w;
+    }
+    return sum / max(total, 1e-4);
+}
+
+// Sharp chromatic bend (`bent` in `engine.ts` line 1038).
+float3 bent(float2 p, float2 bend, float split) {
+    if (split < 1e-4) {
+        return backdrop(p + bend);
+    }
+    return float3(
+        backdrop(p + bend * (1.0 + split)).r,
+        backdrop(p + bend).g,
+        backdrop(p + bend * (1.0 - split)).b
+    );
+}
+
+float roundRect(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float bodyRect(float2 p, float4 r) {
+    float cr = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
+    return roundRect(p, uHalf, cr);
+}
+
+float melt(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
+    return mix(a, b, h) - k * h * (1.0 - h);
+}
+
+float bodyShape(float2 p) {
+    float body = bodyRect(p - float2(uBodyX, 0.0), uCorners);
+    if (uDrop.y > 0.0) {
+        float d = length(p - float2(uDrop.x, 0.0)) - uDrop.y;
+        float k = max(uDrop.z, 1e-3);
+        float h = clamp(0.5 + 0.5 * (d - body) / k, 0.0, 1.0);
+        body = mix(d, body, h) - k * h * (1.0 - h);
+    }
+    if (uDropCount > 0.5) {
+        body = melt(length(p - uDrop0.xy) - uDrop0.z, body, max(uDrop0.w, 1e-3));
+    }
+    if (uDropCount > 1.5) {
+        body = melt(length(p - uDrop1.xy) - uDrop1.z, body, max(uDrop1.w, 1e-3));
+    }
+    if (uDropCount > 2.5) {
+        body = melt(length(p - uDrop2.xy) - uDrop2.z, body, max(uDrop2.w, 1e-3));
+    }
+    if (uDropCount > 3.5) {
+        body = melt(length(p - uDrop3.xy) - uDrop3.z, body, max(uDrop3.w, 1e-3));
+    }
+    return body;
+}
+
+float blobSoft(float2 p) {
+    float k = uBlobShape.y;
+    if (uBlobNeck.y > 0.0) {
+        float n = (p.x - uBlobNeck.x) / uBlobNeck.y;
+        k *= exp(0.2 - sqrt(n * n + 0.04));
+    }
+    if (uBlobFade.x > 0.0) {
+        float sy = uBlob.y >= 0.0 ? 1.0 : -1.0;
+        float back = smoothstep(-uHalf.y, -uHalf.y + 2.0 * uHalf.y * max(uBlobFade.y, 0.01), p.y * sy);
+        k *= mix(1.0, back, uBlobFade.x);
+    }
+    return max(k, 1e-3);
+}
+
+float selfShape(float2 p) {
+    float s = bodyShape(p);
+    if (uBlobShape.y <= 0.0) return s;
+    return melt(roundRect(p - uBlob.xy, uBlob.zw, uBlobShape.x), s, blobSoft(p));
+}
+
+float shape(float2 p) {
+    float s = selfShape(p);
+    if (uNearCount > 0.5) {
+        s = melt(roundRect(p - uNear0.xy, uNear0.zw, uNearShape0.x), s, max(uNearShape0.z, 1e-3));
+    }
+    if (uNearCount > 1.5) {
+        s = melt(roundRect(p - uNear1.xy, uNear1.zw, uNearShape1.x), s, max(uNearShape1.z, 1e-3));
+    }
+    return s;
+}
+
+float caster(float2 p) {
+    return (uBlobShape.y > 0.0 && uBlobLine.z > 0.5) ? bodyShape(p) : shape(p);
+}
+
+float field(float2 p) {
+    float f = bodyRect(p - float2(uBodyX, 0.0), uFieldCorners);
+    if (uBlobShape.y > 0.0) {
+        f = melt(roundRect(p - uBlob.xy, uBlob.zw, uBlobShape.x), f, blobSoft(p));
+    }
+    if (uNearCount > 0.5) {
+        f = melt(roundRect(p - uNear0.xy, uNear0.zw, uNearShape0.y), f, max(uNearShape0.z, 1e-3));
+    }
+    if (uNearCount > 1.5) {
+        f = melt(roundRect(p - uNear1.xy, uNear1.zw, uNearShape1.y), f, max(uNearShape1.z, 1e-3));
+    }
+    return f;
+}
+
+float dim1(float k) { return pow(max(clamp(k, 0.0, 1.0), 1e-5), 0.45454545); }
+float3 dim3(float3 k) { return pow(max(clamp(k, 0.0, 1.0), float3(1e-5)), float3(0.45454545)); }
+
+float heightAt(float2 p, float bevel) {
+    float t = pow(max(clamp(-shape(p) / max(bevel, 1e-3), 0.0, 1.0), 1e-5), 0.71428571);
+    float u = 1.0 - t;
+    return sqrt(max(1.0 - u * u, 0.0));
+}
+
+float radialRatio(float d) {
+    return clamp(1.0 - abs(d) / max(min(uHalf.x, uHalf.y) * uEdgeBand / 0.35, 1e-3), 0.0, 1.0);
+}
+
+float2 radialBend(float2 q, float d) {
+    float2 c = q - float2(uBodyX, 0.0);
+    float k = pow(max(radialRatio(d), 1e-5), uBendCurve) * smoothstep(1.5 * uCssPx, -0.5 * uCssPx, d);
+    return -c / max(length(c), 1e-4) * k * uRadial;
+}
+
+float3 frostedRadial(float2 q, float dq, float sigma) {
+    float sig = max(sigma, 0.05);
+    float inv2s2 = -0.5 / (sig * sig);
+    float3 sum = float3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 32; i++) {
+        float f = float(i) + 0.5;
+        float r = sqrt(f / 32.0) * 2.5 * sig;
+        float a = f * 2.39996323;
+        float2 t = q + r * float2(cos(a), sin(a));
+        float dt = shape(t);
+        float w = exp(r * r * inv2s2) * step(dt, 0.0);
+        sum += backdrop(uCenter + t + radialBend(t, dt)) * w;
+        total += w;
+    }
+    return total > 1e-4 ? sum / total : backdrop(uCenter + q + radialBend(q, dq));
+}
+
+half4 main(float2 fragCoord) {
+    float2 px = fragCoord;
+    float2 local = px / uUnit - uCenter;
+    float dist = shape(local);
+
+    // Cohesion blending across melted buttons.
+    float side = -1.0;
+    float share = 1.0;
+    float mine = dist;
+    float nearTotal = 1.0;
+    float nearT0 = 0.0;
+    float nearT1 = 0.0;
+    float nearD0 = 1e6;
+    float nearD1 = 1e6;
+    float scale = 1.0;
+    float bevel = uBevel;
+    float refract = uRefract;
+    float shadowAmount = uShadow;
+    float shadowSoft = uShadowSoft;
+    float shadowOffset = uShadowOffset;
+    float ny = local.y / max(uHalf.y, 1e-3);
+    float nx = (local.x - uBodyX) / max(uHalf.x, 1e-3);
+    float ly = local.y;
+    float2 lightDir = uLightDir;
+    float3 lineColor = uBorder;
+    float lineAlpha = step(1e-4, uBorderWidth) * uBorderAlpha;
+    float lineWidth = uBorderWidth;
+    float3 mirrorShape = float3(uMirror.z, uReach, uSoft);
+    float glowNear = 0.0;
+    float lightNear = 0.0;
+    float ownLight = 1.0;
+
+    if (uNearCount > 0.5) {
+        mine = selfShape(local);
+        float nearest = 1e9;
+        float sumScale = 1.0;
+        float sumBevel = uBevel;
+        float sumRefract = uRefract;
+        float3 sumShadow = float3(uShadow, uShadowSoft, uShadowOffset);
+        float3 sumPlace = float3(ny, nx, ly);
+        float2 sumDir = uLightDir;
+        float3 sumLine = uBorder * lineAlpha;
+        float sumAlpha = lineAlpha;
+        float sumWidth = uBorderWidth * lineAlpha;
+        float3 sumMirror = mirrorShape;
+        float apartAll = 0.0;
+        float glowJoined = 0.0;
+        float lightJoined = 0.0;
+
+        // Neighbor 0
+        {
+            float d = roundRect(local - uNear0.xy, uNear0.zw, uNearShape0.x);
+            nearD0 = d;
+            nearest = min(nearest, d);
+            float t = clamp(0.5 + (mine - d) / max(uNearShape0.z, 1e-3), 0.0, 1.0);
+            nearT0 = t;
+            float r = t / max(1.0 - t, 1e-4);
+            nearTotal += r;
+            sumScale += r * uNearShade0.w;
+            sumBevel += r * uNearShape0.w;
+            sumRefract += r * uNearLook0.x;
+            sumShadow += r * uNearShade0.xyz;
+            sumPlace += r * float3((local.y - uNear0.y) / max(uNear0.w, 1e-3), (local.x - uNear0.x) / max(uNear0.z, 1e-3), local.y - uNear0.y);
+            sumDir += r * float2(cos(uNearLook0.w), sin(uNearLook0.w));
+            float a = uNearLine0.w;
+            sumLine += r * a * uNearLine0.rgb;
+            sumAlpha += r * a;
+            sumWidth += r * a * uNearLook0.z;
+            sumMirror += r * uNearMirror0.xyz;
+            float join = uNearPair0.y * exp(-max(d - mine, 0.0) / max(uHalf.y * uNearFade, 0.5));
+            float apart = r * (1.0 - join);
+            apartAll += apart;
+            float2 gd = (local - uNearGlow0.xy) / max(uNearGlow0.z, 1.0);
+            float gVal = uNearGlow0.w * exp(-dot(gd, gd));
+            float lVal = uNearLight0.w * max(1.0 - length(local - uNearLight0.xy) / max(uNearLight0.z, 1e-3), 0.0);
+            glowNear += apart * gVal;
+            lightNear += apart * lVal;
+            glowJoined += join * gVal;
+            lightJoined += join * lVal;
+        }
+        // Neighbor 1
+        if (uNearCount > 1.5) {
+            float d = roundRect(local - uNear1.xy, uNear1.zw, uNearShape1.x);
+            nearD1 = d;
+            nearest = min(nearest, d);
+            float t = clamp(0.5 + (mine - d) / max(uNearShape1.z, 1e-3), 0.0, 1.0);
+            nearT1 = t;
+            float r = t / max(1.0 - t, 1e-4);
+            nearTotal += r;
+            sumScale += r * uNearShade1.w;
+            sumBevel += r * uNearShape1.w;
+            sumRefract += r * uNearLook1.x;
+            sumShadow += r * uNearShade1.xyz;
+            sumPlace += r * float3((local.y - uNear1.y) / max(uNear1.w, 1e-3), (local.x - uNear1.x) / max(uNear1.z, 1e-3), local.y - uNear1.y);
+            sumDir += r * float2(cos(uNearLook1.w), sin(uNearLook1.w));
+            float a = uNearLine1.w;
+            sumLine += r * a * uNearLine1.rgb;
+            sumAlpha += r * a;
+            sumWidth += r * a * uNearLook1.z;
+            sumMirror += r * uNearMirror1.xyz;
+            float join = uNearPair1.y * exp(-max(d - mine, 0.0) / max(uHalf.y * uNearFade, 0.5));
+            float apart = r * (1.0 - join);
+            apartAll += apart;
+            float2 gd = (local - uNearGlow1.xy) / max(uNearGlow1.z, 1.0);
+            float gVal = uNearGlow1.w * exp(-dot(gd, gd));
+            float lVal = uNearLight1.w * max(1.0 - length(local - uNearLight1.xy) / max(uNearLight1.z, 1e-3), 0.0);
+            glowNear += apart * gVal;
+            lightNear += apart * lVal;
+            glowJoined += join * gVal;
+            lightJoined += join * lVal;
+        }
+
+        side = mine - nearest;
+        share = clamp(0.5 - side / max(4.0 * uDevicePx, 1e-4), 0.0, 1.0);
+        scale = sumScale / nearTotal;
+        bevel = sumBevel / nearTotal;
+        refract = sumRefract / nearTotal;
+        shadowAmount = sumShadow.x / nearTotal;
+        shadowSoft = sumShadow.y / nearTotal;
+        shadowOffset = sumShadow.z / nearTotal;
+        ny = sumPlace.x / nearTotal;
+        nx = sumPlace.y / nearTotal;
+        ly = sumPlace.z / nearTotal;
+        if (dot(sumDir, sumDir) > 1e-6) lightDir = normalize(sumDir);
+        lineAlpha = sumAlpha / nearTotal;
+        if (sumAlpha > 1e-4) {
+            lineColor = sumLine / sumAlpha;
+            lineWidth = sumWidth / sumAlpha;
+        }
+        mirrorShape = sumMirror / nearTotal;
+        glowNear = glowNear / nearTotal + glowJoined;
+        lightNear = lightNear / nearTotal + lightJoined;
+        ownLight = 1.0 - apartAll / nearTotal;
+    }
+
+    // Drop shadow: tight + ambient, faded cleanly before canvas edge.
+    float vFade = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
+    float outside = mix(smoothstep(-4.0 * scale, 14.0 * scale, dist), 1.0, uShadowFlush);
+    float nearSh = 1.0 - smoothstep(-6.0 * scale, max(shadowSoft, 1e-3), caster(local - float2(0.0, shadowOffset)));
+    float farSh = 1.0 - smoothstep(-10.0 * scale, max(shadowSoft * 1.5, 1e-3), caster(local - float2(0.0, shadowOffset * 1.6)));
+    float borderPx = min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y));
+    float sh = clamp((nearSh + farSh) * shadowAmount * vFade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, borderPx);
+
+    float stacked = 0.0;
+    if (uNearCount > 0.5) {
+        float gapX0 = abs(uNear0.x - uBodyX) - uHalf.x - uNear0.z;
+        float gapY0 = abs(uNear0.y) - uHalf.y - uNear0.w;
+        stacked = max(stacked, smoothstep(0.0, 1.0, (gapY0 - gapX0) / max(min(uHalf.y, uNear0.w), 1e-3)));
+        if (uNearCount > 1.5) {
+            float gapX1 = abs(uNear1.x - uBodyX) - uHalf.x - uNear1.z;
+            float gapY1 = abs(uNear1.y) - uHalf.y - uNear1.w;
+            stacked = max(stacked, smoothstep(0.0, 1.0, (gapY1 - gapX1) / max(min(uHalf.y, uNear1.w), 1e-3)));
+        }
+        if (stacked > 0.0) {
+            bool alone = uBlobShape.y > 0.0 && uBlobLine.z > 0.5;
+            float2 nearAt = local - float2(0.0, uShadowOffset);
+            float2 farAt = local - float2(0.0, uShadowOffset * 1.6);
+            float ownNear = 1.0 - smoothstep(-6.0, max(uShadowSoft, 1e-3), alone ? bodyShape(nearAt) : selfShape(nearAt));
+            float ownFar = 1.0 - smoothstep(-10.0, max(uShadowSoft * 1.5, 1e-3), alone ? bodyShape(farAt) : selfShape(farAt));
+            float ownFade = smoothstep(-0.1, 0.9, local.y / max(uHalf.y, 1e-3)) * 0.92 + 0.08;
+            float ownOutside = mix(smoothstep(-4.0, 14.0, mine), 1.0, uShadowFlush);
+            float ownSh = clamp((ownNear + ownFar) * uShadow * ownFade * ownOutside, 0.0, 0.85) * smoothstep(0.0, 14.0, borderPx);
+            sh = mix(sh, ownSh, stacked);
+        }
+    }
+    float4 outsideCol = float4(0.0, 0.0, 0.0, 1.0 - dim1(1.0 - sh));
+
+    // Press glow + optional halo spilling outside the edge.
+    float glowAt = 0.0;
+    if (uGlow.w > 0.0) {
+        float2 gd = (local - uGlow.xy) / max(uGlow.z, 1.0);
+        glowAt = uGlow.w * exp(-dot(gd, gd));
+        if (uGlowHalo.x > 0.5) {
+            float edgeDist = uGlowHalo.x > 1.5
+                ? roundRect(local - uBlob.xy, uBlob.zw, uBlobShape.x)
+                : bodyRect(local - float2(uBodyX, 0.0), uCorners);
+            float halo = glowAt * uGlowHalo.y * exp(-max(edgeDist, 0.0) / 28.0) * smoothstep(0.0, 14.0, borderPx);
+            float pageL = max(dot(uSurface, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+            float pageMax = max(max(uSurface.r, uSurface.g), uSurface.b);
+            float coverH = clamp((pow(pageL, 1.0 / (1.0 + halo)) / pageL - 1.0) * pageMax / max(1.0 - pageMax, 1e-3), 0.0, 1.0);
+            outsideCol = float4(uSurface / max(pageMax, 1e-3) * coverH, coverH + outsideCol.a * (1.0 - coverH));
+        }
+    }
+
+    float aa = max(uDevicePx, 1e-4);
+    float mask = 1.0 - smoothstep(-aa, aa, dist);
+    float cover = 1.0;
+    if (uNearCount > 0.5) {
+        outsideCol *= stacked > 0.0 ? mix(share, 1.0, stacked) : share;
+        float fade = 4.0 * uCssPx;
+        float s0 = mine - nearD0;
+        cover *= uNearPair0.x > 0.5 ? step(s0, fade + 2.0 * uDevicePx) : smoothstep(fade, -fade, s0);
+        if (uNearCount > 1.5) {
+            float s1 = mine - nearD1;
+            cover *= uNearPair1.x > 0.5 ? step(s1, fade + 2.0 * uDevicePx) : smoothstep(fade, -fade, s1);
+        }
+        if (cover <= 0.0) {
+            float4 out0 = outsideCol * (1.0 - mask);
+            return half4(clamp(out0.rgb, 0.0, out0.a), clamp(out0.a, 0.0, 1.0));
+        }
+    }
+    if (mask <= 0.0) {
+        return half4(clamp(outsideCol.rgb, 0.0, outsideCol.a), clamp(outsideCol.a, 0.0, 1.0));
+    }
+
+    float lit = 1.0;
+    if (uBlobShape.y > 0.0) {
+        lit = 1.0 - smoothstep(-2.0, 8.0, bodyRect(local - float2(uBodyX, 0.0), uCorners));
+    }
+    float own = (1.0 - lit) * uBlobLine.z;
+    float frostCover = mix(uFrost, uBlobMat.x, own);
+    float frostBlur = mix(uFrostBlur, uBlobMat.y, own);
+    float bendCurve = mix(uBendCurve, uBlobMat.z, own);
+    float edgeBand = mix(uEdgeBand, uBlobMat.w, own);
+
+    // Surface normal from bevel height field.
+    float e = 1.25 * scale;
+    float h = heightAt(local, bevel);
+    float2 grad = float2(heightAt(local + float2(e, 0.0), bevel) - h, heightAt(local + float2(0.0, e), bevel) - h) / max(e, 1e-4);
+    float3 normal = normalize(float3(-grad * 42.0 * scale, 1.0));
+    float depth = clamp(1.0 - h, 0.0, 1.0);
+    float edge = 1.0 - smoothstep(0.0, max(bevel * edgeBand, 1e-3), -dist);
+    float2 rawDir = float2(shape(local + float2(e, 0.0)) - dist, shape(local + float2(0.0, e)) - dist);
+    float2 dir = dot(rawDir, rawDir) > 1e-10 ? normalize(rawDir) : float2(0.0, -1.0);
+
+    float3 glass;
+    if (uTextured > 0.5 && uBezel.x > 0.0) {
+        // Bezel bend (Glisse optics, MIT).
+        float fd = field(local);
+        float2 fw = float2(field(local + float2(e, 0.0)) - fd, field(local + float2(0.0, e)) - fd);
+        float2 way = dot(fw, fw) > 1e-10 ? normalize(fw) : dir;
+        float x = clamp(-dist / max(uBezel.x, 1e-3), 0.0, 1.0);
+        float pull = uBezel.y * (1.0 - sqrt(max((2.0 - x) * x, 0.0)));
+        float2 middle = uCenter + float2(uBodyX, 0.0);
+        float2 base = middle + (local - float2(uBodyX, 0.0)) / max(uBezel.z, 0.25) - way * pull;
+        float2 spread = way * pull * uBezel.w;
+        bool split = dot(spread, spread) * uUnit * uUnit >= 0.04;
+        if (frostBlur > 0.0) {
+            glass = split
+                ? float3(
+                    frosted(base + spread * 0.7778, frostBlur).r,
+                    frosted(base, frostBlur).g,
+                    frosted(base - spread * 0.7778, frostBlur).b
+                )
+                : frosted(base, frostBlur);
+        } else if (split) {
+            float3 a = backdrop(base + spread);
+            float3 b = backdrop(base + spread * 0.6667);
+            float3 c = backdrop(base + spread * 0.3333);
+            float3 d = backdrop(base);
+            float3 f = backdrop(base - spread * 0.3333);
+            float3 g = backdrop(base - spread * 0.6667);
+            float3 k = backdrop(base - spread);
+            glass = float3(
+                (a.r + b.r * 0.6667 + c.r * 0.3333) * 0.5,
+                (b.g * 0.3333 + c.g * 0.6667 + d.g + f.g * 0.6667 + g.g * 0.3333) / 3.0,
+                (f.b * 0.3333 + g.b * 0.6667 + k.b) * 0.5
+            );
+        } else {
+            glass = backdrop(base);
+        }
+        if (uSaturation != 1.0) {
+            glass = max(mix(float3(dot(glass, float3(0.2126, 0.7152, 0.0722))), glass, uSaturation), 0.0);
+        }
+    } else if (uTextured > 0.5 && (uRadial.x > 0.0 || uRadial.y > 0.0)) {
+        // Radial bend + frost (Cards, Dialogs, Popups, Accordions, Toasts).
+        float ratio = radialRatio(dist);
+        if (uFrostBlur > 0.0) {
+            float3 fr = frostedRadial(local, dist, uFrostBlur * mix(1.0, uFrostEdge, pow(max(ratio, 1e-5), 1.3)));
+            glass = uFrostMix < 1.0 ? mix(bent(uCenter + local, radialBend(local, dist), uDisp * 0.35), fr, uFrostMix) : fr;
+        } else {
+            glass = bent(uCenter + local, radialBend(local, dist), uDisp * 0.35);
+        }
+        if (uSaturation != 1.0) {
+            glass = max(mix(float3(dot(glass, float3(0.2126, 0.7152, 0.0722))), glass, uSaturation), 0.0);
+        }
+    } else if (uTextured > 0.5) {
+        // Edge refraction + center magnification + chromatic dispersion.
+        float bendEdge = edge;
+        float2 bendDir = dir;
+        if (uBand > 0.0) {
+            float fd = field(local);
+            float2 bd = float2(field(local + float2(e, 0.0)) - fd, field(local + float2(0.0, e)) - fd);
+            bendDir = dot(bd, bd) > 1e-10 ? normalize(bd) : dir;
+            bendEdge = 1.0 - smoothstep(0.0, max(uBand, 1e-3), -fd);
+        }
+        float2 magnified = local / (uMag * h + 1.0);
+        float2 bend = -bendDir * refract * pow(max(bendEdge, 1e-5), bendCurve);
+        float split = uDisp * 0.35 * (1.0 - own);
+        float2 at = uCenter + magnified;
+        if (frostBlur > 0.0) {
+            float3 fr = frosted(at + bend, frostBlur * mix(1.0, uFrostEdge, pow(max(bendEdge, 1e-5), 1.3)));
+            glass = uFrostMix < 1.0 ? mix(bent(at, bend, split), fr, uFrostMix) : fr;
+        } else {
+            glass = bent(at, bend, split);
+        }
+        float vivid = mix(uSaturation, uBlobLook.w, own);
+        if (vivid != 1.0) {
+            glass = max(mix(float3(dot(glass, float3(0.2126, 0.7152, 0.0722))), glass, vivid), 0.0);
+        }
+    } else {
+        // Tinted glass: host color in middle, thinning toward surface at rim.
+        glass = mix(uSurface, uColor, 1.0 - edge * uEdgeClear);
+    }
+
+    // Top reflection.
+    float top = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uTopRefl * 0.6 + uTopBase) * lit;
+    float3 topDim = dim3(1.0 - float3(1.0, 1.0, 0.72) * top);
+    glass *= topDim;
+    float3 seenThrough = glass;
+
+    // Frosted / tint cover over clear glass.
+    glass = mix(glass, mix(uColor, uBlobLook.rgb, own), frostCover * step(0.5, uTextured));
+
+    // Shared look across cohesion bridge.
+    float mirrorShare = 1.0;
+    if (uNearCount > 0.5) {
+        float3 sumLook = glass;
+        float sumW = 1.0;
+        float sumMirrors = 1.0;
+        {
+            bool clearNear = uNearLook0.y > 0.5;
+            float t = (clearNear == (uTextured > 0.5)) ? nearT0 : (clearNear ? 0.0 : min(1.0, 2.0 * nearT0));
+            float w = t / max(1.0 - t, 1e-4);
+            float3 look = clearNear
+                ? mix(seenThrough, uNearTint0.rgb, uNearTint0.a)
+                : mix(uSurface, uNearTint0.rgb, 1.0 - edge * uEdgeClear) * topDim;
+            sumLook += w * look;
+            sumW += w;
+            sumMirrors += w * uNearMirror0.w;
+        }
+        if (uNearCount > 1.5) {
+            bool clearNear = uNearLook1.y > 0.5;
+            float t = (clearNear == (uTextured > 0.5)) ? nearT1 : (clearNear ? 0.0 : min(1.0, 2.0 * nearT1));
+            float w = t / max(1.0 - t, 1e-4);
+            float3 look = clearNear
+                ? mix(seenThrough, uNearTint1.rgb, uNearTint1.a)
+                : mix(uSurface, uNearTint1.rgb, 1.0 - edge * uEdgeClear) * topDim;
+            sumLook += w * look;
+            sumW += w;
+            sumMirrors += w * uNearMirror1.w;
+        }
+        glass = sumLook / sumW;
+        mirrorShare = (sumMirrors / sumW) * (1.0 - 4.0 * nearT0 * (1.0 - nearT0));
+        if (uNearCount > 1.5) {
+            mirrorShare *= 1.0 - 4.0 * nearT1 * (1.0 - nearT1);
+        }
+    }
+
+    // Inner shading (3 darkening bands inside rim).
+    float up = clamp(-dir.y, 0.0, 1.0);
+    float right = clamp(dir.x, 0.0, 1.0);
+    float left = clamp(-dir.x, 0.0, 1.0);
+    float down = clamp(dir.y, 0.0, 1.0);
+    float inner = uInner * lit;
+    float innerBand = smoothstep(bevel * -0.19, bevel * -0.024, dist);
+    glass *= dim1(1.0 - innerBand * (up + left * 0.6 + right * 0.3 + down * 0.15) * inner * 2.2);
+    float deepBand = smoothstep(bevel * -0.73, bevel * -0.13, dist);
+    glass *= dim1(1.0 - deepBand * left * inner * 2.0);
+    float hx = (dist + bevel * 0.45) / max(bevel * 0.26, 1e-3);
+    float ring = exp(-hx * hx);
+    glass *= dim1(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * inner * 1.5);
+
+    // Rim light + Fresnel + live environmental rim mirroring!
+    float fresnel = pow(max(clamp(1.0 - normal.z, 0.0, 1.0), 1e-5), 6.0);
+    float rimW = max(uDevicePx * 1.1, scale) * uRimWidth;
+    float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dist + rimW * 1.8));
+    float lyNorm = ly / max(30.0 * scale, 1e-3);
+    float fall = exp(-(lyNorm * lyNorm));
+    float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
+    float lightCos = dot(dir, lightDir);
+    float facing = clamp(lightCos, 0.0, 1.0);
+    float away = clamp(-lightCos, 0.0, 1.0);
+    float aimed = facing * facing * 0.9 + away * away * 0.55;
+    float lean = uLightMix * 0.4;
+    float rimDir = mix(studio, aimed, lean);
+    float front = mix(right, facing, lean);
+    float back = mix(left, away, lean);
+
+    float into = clamp(-dist / max(mirrorShape.x, 1e-3), 0.0, 1.0);
+    float look = mirrorShape.y * (1.0 - into);
+    float2 rimAt = uCenter + local - dir * dist;
+    float2 across = float2(-dir.y, dir.x) * mirrorShape.z * 0.7;
+    bool mirrors = (uMirror.x + uMirror.y) > 0.0 && into < 1.0 && look > 0.0;
+    float inside = min(uHalf.x, uHalf.y);
+    float3 seen = uSurface;
+    float3 under = uSurface;
+    if (mirrors) {
+        seen = float3(0.0);
+        under = float3(0.0);
+        for (int i = 0; i < 3; i++) {
+            float ahead = look * (0.4 + 0.3 * float(i));
+            float wSeen = i == 0 ? uSeen.x : (i == 1 ? uSeen.y : uSeen.z);
+            float2 at = rimAt + dir * ahead;
+            seen += (around(at, mirrorShape.z) * 0.4 + around(at + across, mirrorShape.z) * 0.3 + around(at - across, mirrorShape.z) * 0.3) * wSeen;
+            float2 below = rimAt - dir * min(ahead, inside);
+            under += (around(below, mirrorShape.z) * 0.4 + around(below + across, mirrorShape.z) * 0.3 + around(below - across, mirrorShape.z) * 0.3) * wSeen;
+        }
+    }
+    float3 lies = abs(under - uSurface);
+    under = mix(uSurface, under, smoothstep(uUnder.x, uUnder.y, max(max(lies.r, lies.g), lies.b)));
+
+    float seenMax = max(max(seen.r, seen.g), seen.b);
+    float3 bounce = mix(float3(1.0), seen / max(seenMax, 1e-3), smoothstep(0.08, 0.5, seenMax) * uBounce.y);
+    float3 rimCol = mix(float3(1.0), bounce, down * 0.6);
+    rimCol = mix(rimCol, bounce * uBounce.x, back * 0.85);
+    glass += rimCol * (rimLine * rimDir * uRim + fresnel * front * uFresnel * step(0.001, uRim)) * lit;
+
+    if (mirrors) {
+        float3 differs = (seen - under) * uSeen.w;
+        float much = max(max(abs(differs.r), abs(differs.g)), abs(differs.b));
+        float3 hue = differs / max(much, 1e-4);
+        much = min(much, 1.0);
+        float band = pow(max(1.0 - into, 1e-5), uFall) * uMirror.y * smoothstep(0.0, rimW * 1.8, -dist);
+        float mirrorAmt = min(lit * max(rimLine * uMirror.x, band), 1.0) * much * mirrorShare;
+        glass *= 1.0 - max(-hue, 0.0) * mirrorAmt * uMirror.w;
+        glass += max(clamp(under + hue, 0.0, 1.0) - glass, 0.0) * mirrorAmt;
+    }
+
+    // Press GLOW: luminance-preserving lift L^(1/(1+glow)).
+    float glassL = max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+    float glowHere = glowAt * mix(uGlowBlob, 1.0, lit);
+    if (uNearCount > 0.5) glowHere = glowHere * ownLight + glowNear;
+    if (glowHere > 1e-4) {
+        glass *= pow(glassL, 1.0 / (1.0 + glowHere)) / glassL;
+    }
+
+    // Pointer LIGHT: soft white overlay centered at press point.
+    float white = uLight.w > 0.0 ? uLight.w * max(1.0 - length(local - uLight.xy) / max(uLight.z, 1e-3), 0.0) : 0.0;
+    if (uNearCount > 0.5) white = white * ownLight + lightNear;
+    if (white > 0.0) glass = mix(glass, float3(1.0), min(white, 1.0));
+
+    // Caustic: warm light gathering inside the bottom edge.
+    glass += float3(1.0, 0.92, 0.86) * smoothstep(0.72, 0.98, depth) * down * uCaustic * lit;
+
+    // Bordered body & outline.
+    glass = mix(glass, lineColor, smoothstep(-lineWidth - aa, -lineWidth + aa, dist) * lineAlpha);
+    if (uOutlineWidth > 0.0) {
+        glass = mix(glass, uOutline.rgb, smoothstep(-uOutlineWidth - aa, -uOutlineWidth + aa, dist) * uOutline.a);
+    }
+
+    // Bezel shine (iOS Glisse rim glint).
+    if (uBezelShine > 0.0) {
+        float toLight = abs(dir.x + dir.y);
+        float along = max(-dist, 0.0) / (1.22 * uCssPx * sqrt(max(1.0, toLight)));
+        if (along < 1.0) {
+            glass = mix(glass, float3(1.0), uBezelShine * pow(max(min(1.0, toLight), 1e-5), 1.5) * (1.0 - pow(max(along, 1e-5), 1.5)));
+        }
+    }
+
+    // Blob's own rim line.
+    glass = mix(glass, float3(uBlobLine.w), smoothstep(-uBlobLine.x - aa, -uBlobLine.x + aa, dist) * uBlobLine.y * own);
+
+    float4 col = mix(outsideCol, float4(clamp(glass, 0.0, 1.0), 1.0), mask * cover);
+    float aOut = clamp(col.a, 0.0, 1.0);
+    return half4(clamp(col.rgb, 0.0, aOut), aOut);
+}
+"""
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun create(): RuntimeShader = RuntimeShader(AGSL)
+
+    /**
+     * Populates every uniform on [shader] with exact 1:1 values from `engine.ts` lines 2824-2960.
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun bindUniforms(
+        shader: RuntimeShader,
+        spec: GlassLensSpec,
+        density: Float,
+    ) {
+        val unit = max(spec.unitDp, 1e-3f)
+        val unitPx = unit * density
+        val devW = max(2f, spec.canvasWidthDp * density)
+        val devH = max(2f, spec.canvasHeightDp * density)
+        val o = spec.optics
+
+        val clearFactor = if (spec.textured) clamp((1f - spec.frost) / 0.4f) else 0f
+        val mirrorStrength = spec.strength * max(0f, o.mirror) * clearFactor
+        val reachedDp = if (spec.mirrorHeightDp > 0f && mirrorStrength > 1e-3f) {
+            clamp(spec.mirrorHeightDp * GlassMirror.REACH, GlassMirror.REACH_MIN, GlassMirror.REACH_MAX)
+        } else {
+            0f
+        }
+        val deepDu = (max(0.01f, GlassMirror.DEPTH) * max(1f, min(min(spec.hxDp, spec.hyDp), if (reachedDp > 0f) reachedDp else Float.POSITIVE_INFINITY))) / unit
+
+        shader.setFloatUniform("uSize", devW, devH)
+        shader.setFloatUniform("uUnit", unitPx)
+        shader.setFloatUniform("uDevicePx", 1f / max(unitPx, 1e-3f))
+        shader.setFloatUniform("uCssPx", 1f / unit)
+        shader.setFloatUniform("uCenter", spec.cxDp / unit, spec.cyDp / unit)
+
+        val hxDu = max(spec.hxDp / unit, 0.5f)
+        val hyDu = max(spec.hyDp / unit, 0.5f)
+        shader.setFloatUniform("uHalf", hxDu, hyDu)
+
+        val radiusDu = max(0f, min(spec.radiusDp, min(spec.hxDp - 0.5f, spec.hyDp - 0.5f)) / unit)
+        shader.setFloatUniform("uRadius", radiusDu)
+
+        val bezel = spec.bezel?.takeIf { it.depth > 0f }
+        val band = if (spec.textured) {
+            bezel?.let { it.depth / unit } ?: (spec.band ?: 0f)
+        } else {
+            0f
+        }
+        shader.setFloatUniform("uBand", band)
+
+        val maxCornerDu = max(0f, (min(spec.hxDp, spec.hyDp) - 0.5f) / unit)
+        fun fieldOf(c: Float): Float = min(max(c, band), maxCornerDu)
+        shader.setFloatUniform("uFieldRadius", fieldOf(radiusDu))
+
+        val corners = spec.cornersDp
+        val tl: Float
+        val tr: Float
+        val br: Float
+        val bl: Float
+        if (corners != null && corners.size == 4) {
+            tl = max(0f, min(corners[0], min(spec.hxDp - 0.5f, spec.hyDp - 0.5f)) / unit)
+            tr = max(0f, min(corners[1], min(spec.hxDp - 0.5f, spec.hyDp - 0.5f)) / unit)
+            br = max(0f, min(corners[2], min(spec.hxDp - 0.5f, spec.hyDp - 0.5f)) / unit)
+            bl = max(0f, min(corners[3], min(spec.hxDp - 0.5f, spec.hyDp - 0.5f)) / unit)
+        } else {
+            tl = radiusDu; tr = radiusDu; br = radiusDu; bl = radiusDu
+        }
+        shader.setFloatUniform("uCorners", tl, tr, br, bl)
+        shader.setFloatUniform("uFieldCorners", fieldOf(tl), fieldOf(tr), fieldOf(br), fieldOf(bl))
+        shader.setFloatUniform("uBodyX", spec.bodyXDp / unit)
+
+        // Single droplet
+        val d0 = spec.droplet
+        shader.setFloatUniform("uDrop", (d0?.x ?: 0f) / unit, (d0?.r ?: 0f) / unit, (d0?.k ?: 0f) / unit)
+
+        // Multi-droplet budding chain (4 slots)
+        val drops = spec.droplets
+        val dropCount = min(4, drops.size)
+        shader.setFloatUniform("uDropCount", dropCount.toFloat())
+        for (i in 0 until 4) {
+            val dr = drops.getOrNull(i)
+            shader.setFloatUniform(
+                "uDrop$i",
+                (dr?.x ?: 0f) / unit,
+                (dr?.y ?: 0f) / unit,
+                (dr?.r ?: 0f) / unit,
+                (dr?.k ?: 0f) / unit,
+            )
+        }
+
+        // Blob (popup / morphing second box)
+        val blob = spec.blob
+        shader.setFloatUniform("uBlob", (blob?.x ?: 0f) / unit, (blob?.y ?: 0f) / unit, (blob?.hx ?: 0f) / unit, (blob?.hy ?: 0f) / unit)
+        shader.setFloatUniform("uBlobShape", (blob?.r ?: 0f) / unit, (blob?.k ?: 0f) / unit)
+        shader.setFloatUniform("uBlobNeck", (blob?.neckX ?: 0f) / unit, (blob?.neckW ?: 0f) / unit)
+        shader.setFloatUniform("uBlobFade", blob?.fadeAmount ?: 0f, blob?.fadeReach ?: 0.5f)
+        val mat = blob?.material
+        shader.setFloatUniform(
+            "uBlobMat",
+            clamp(mat?.frost ?: 0f),
+            max(0f, mat?.blur ?: 0f) / unit,
+            max(0.05f, mat?.bendCurve ?: 1.6f),
+            0.35f * max(0.05f, mat?.bendDepth ?: 1f),
+        )
+        shader.setFloatUniform(
+            "uBlobLine",
+            max(0f, mat?.borderWidth ?: 0f) / unit,
+            clamp(mat?.borderAlpha ?: 0f),
+            if (mat != null) 1f else 0f,
+            clamp(mat?.borderShade ?: 1f),
+        )
+        val blobColor = mat?.color ?: spec.color
+        shader.setFloatUniform("uBlobLook", blobColor.r, blobColor.g, blobColor.b, max(0f, mat?.saturation ?: o.saturation))
+
+        // Optics & lighting
+        shader.setFloatUniform("uBevel", max(spec.bevel, 2f))
+        shader.setFloatUniform("uRim", 0.55f * spec.strength * o.rim)
+        shader.setFloatUniform("uCaustic", 0.08f * spec.strength * o.caustic)
+        shader.setFloatUniform("uInner", 0.1f * spec.strength * o.inner)
+        shader.setFloatUniform("uTopRefl", 0.3f * spec.strength * o.reflection)
+        shader.setFloatUniform("uTopBase", 0.02f * spec.strength * o.reflection)
+        shader.setFloatUniform("uRimWidth", max(0.05f, o.rimWidth))
+        shader.setFloatUniform("uFresnel", 0.02f * o.fresnel)
+
+        // Refraction & frost
+        shader.setFloatUniform("uTextured", if (spec.textured) 1f else 0f)
+        shader.setFloatUniform("uRefract", spec.refract)
+        shader.setFloatUniform("uMag", spec.magnify)
+        shader.setFloatUniform("uDisp", spec.dispersion)
+        shader.setFloatUniform("uFrost", clamp(spec.frost))
+        shader.setFloatUniform("uFrostBlur", max(0f, spec.blurDp) / unit)
+        shader.setFloatUniform("uFrostMix", clamp(spec.blurMix))
+        shader.setFloatUniform("uFrostEdge", max(0.05f, o.frostEdge))
+        shader.setFloatUniform("uSaturation", max(0f, o.saturation))
+        shader.setFloatUniform("uBendCurve", max(0.05f, o.bendCurve))
+        shader.setFloatUniform("uEdgeBand", 0.35f * max(0.05f, o.bendDepth ?: 1f))
+
+        val rad = max(0f, spec.radialFraction)
+        shader.setFloatUniform("uRadial", (rad * spec.viewportWidthDp) / unit, (rad * spec.viewportHeightDp) / unit)
+        shader.setFloatUniform(
+            "uBezel",
+            (bezel?.depth ?: 0f) / unit,
+            (bezel?.bend ?: 0f) / unit,
+            clamp(bezel?.zoom ?: 1f, 0.25f, 8f),
+            max(0f, bezel?.split ?: 0f),
+        )
+        shader.setFloatUniform("uBezelShine", clamp(bezel?.shine ?: 0f))
+
+        // Shadow & colors
+        shader.setFloatUniform("uShadow", spec.shadow * spec.strength)
+        shader.setFloatUniform("uShadowSoft", spec.shadowSoftness)
+        shader.setFloatUniform("uShadowOffset", spec.shadowOffset)
+        shader.setFloatUniform("uShadowFlush", if (spec.shadowFlush) 1f else 0f)
+        shader.setFloatUniform("uSurface", spec.surface.r, spec.surface.g, spec.surface.b)
+        shader.setFloatUniform("uColor", spec.color.r, spec.color.g, spec.color.b)
+        shader.setFloatUniform("uEdgeClear", spec.edgeClear)
+
+        val borderCol = spec.border ?: spec.color
+        shader.setFloatUniform("uBorder", borderCol.r, borderCol.g, borderCol.b)
+        val outlined = if (spec.outline != null && spec.outline.alpha > 0f) max(0f, spec.outline.width) else 0f
+        shader.setFloatUniform("uBorderWidth", if (spec.border != null) (max(0f, spec.borderWidthDp) + outlined) / unit else 0f)
+        shader.setFloatUniform("uBorderAlpha", clamp(spec.borderAlpha))
+        val outCol = spec.outline?.color ?: spec.color
+        shader.setFloatUniform("uOutline", outCol.r, outCol.g, outCol.b, if (outlined > 0f) clamp(spec.outline!!.alpha) else 0f)
+        shader.setFloatUniform("uOutlineWidth", outlined / unit)
+
+        // Cursor light, press glow, pointer light
+        shader.setFloatUniform("uLightDir", spec.lightDirX, spec.lightDirY)
+        shader.setFloatUniform("uLightMix", spec.lightMix)
+        val g = spec.glow
+        shader.setFloatUniform("uGlow", (g?.x ?: 0f) / unit, (g?.y ?: 0f) / unit, (g?.r ?: 1f) / unit, max(0f, g?.amount ?: 0f))
+        val haloMode = if (g != null && g.haloAmount > 0f) (if (g.haloAroundBlob && blob != null) 2f else 1f) else 0f
+        shader.setFloatUniform("uGlowHalo", haloMode, clamp(g?.haloAmount ?: 0f))
+        shader.setFloatUniform("uGlowBlob", clamp(g?.blob ?: 1f))
+
+        val l = spec.light
+        shader.setFloatUniform("uLight", (l?.x ?: 0f) / unit, (l?.y ?: 0f) / unit, max((l?.r ?: 1f) / unit, 1e-3f), max(0f, l?.amount ?: 0f))
+
+        // Environmental rim mirroring
+        shader.setFloatUniform("uReach", reachedDp / unit)
+        shader.setFloatUniform("uMirror", clamp(GlassMirror.LINE) * mirrorStrength, GlassMirror.BAND * mirrorStrength, deepDu, clamp(GlassMirror.DIM))
+        shader.setFloatUniform("uSoft", (max(0f, GlassMirror.SOFT) * reachedDp) / unit)
+        val shares = max(GlassMirror.NEAR + GlassMirror.MID + GlassMirror.FAR, 1e-3f)
+        shader.setFloatUniform("uSeen", GlassMirror.NEAR / shares, GlassMirror.MID / shares, GlassMirror.FAR / shares, max(0f, GlassMirror.GAIN))
+        shader.setFloatUniform("uBounce", max(0f, GlassMirror.BOUNCE), clamp(GlassMirror.TINT) * clearFactor)
+        shader.setFloatUniform("uFall", max(0.05f, GlassMirror.FALL))
+        shader.setFloatUniform("uUnder", max(0f, GlassMirror.UNDER), max(GlassMirror.UNDER + 1e-3f, GlassMirror.UNDER_FULL))
+
+        // Neighbor cohesion (2 slots)
+        val nears = spec.nears
+        val nearCount = min(2, nears.size)
+        shader.setFloatUniform("uNearCount", nearCount.toFloat())
+        shader.setFloatUniform("uNearFade", max(GlassCohesion.LIGHT_FADE, 0.05f))
+        for (i in 0 until 2) {
+            val n = nears.getOrNull(i)
+            if (n != null) {
+                shader.setFloatUniform("uNear$i", n.x, n.y, n.hx, n.hy)
+                shader.setFloatUniform("uNearShape$i", n.r, n.fieldR, max(n.softness, 1e-3f), n.bevel)
+                shader.setFloatUniform("uNearTint$i", n.tint.r, n.tint.g, n.tint.b, n.tintFrost)
+                shader.setFloatUniform("uNearLine$i", n.lineColor.r, n.lineColor.g, n.lineColor.b, n.lineAlpha)
+                shader.setFloatUniform("uNearLook$i", n.refract, if (n.isClear) 1f else 0f, n.lineWidth, n.lightAngle)
+                shader.setFloatUniform("uNearShade$i", n.shadow, n.shadowSoft, n.shadowOffset, n.unitScale)
+                shader.setFloatUniform("uNearMirror$i", n.mirrorDeep, n.mirrorReach, n.mirrorSoft, n.mirrorRatio)
+                shader.setFloatUniform("uNearGlow$i", n.glowX, n.glowY, max(n.glowR, 1f), n.glowAmount)
+                shader.setFloatUniform("uNearLight$i", n.lightX, n.lightY, max(n.lightR, 1e-3f), n.lightAmount)
+                shader.setFloatUniform("uNearPair$i", if (n.isOver) 1f else 0f, n.join)
+            } else {
+                shader.setFloatUniform("uNear$i", 0f, 0f, 1f, 1f)
+                shader.setFloatUniform("uNearShape$i", 0f, 0f, 1f, 2f)
+                shader.setFloatUniform("uNearTint$i", 1f, 1f, 1f, 0f)
+                shader.setFloatUniform("uNearLine$i", 1f, 1f, 1f, 0f)
+                shader.setFloatUniform("uNearLook$i", 0f, 1f, 0f, -1.5707964f)
+                shader.setFloatUniform("uNearShade$i", 0f, 1f, 0f, 1f)
+                shader.setFloatUniform("uNearMirror$i", 1f, 0f, 0f, 0f)
+                shader.setFloatUniform("uNearGlow$i", 0f, 0f, 1f, 0f)
+                shader.setFloatUniform("uNearLight$i", 0f, 0f, 1f, 0f)
+                shader.setFloatUniform("uNearPair$i", 0f, 0f)
+            }
+        }
+    }
+}

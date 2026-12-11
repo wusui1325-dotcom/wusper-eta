@@ -86,12 +86,15 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import com.wusper.eta.R
-import com.liquidglass.ui.components.GlassButton
-import com.liquidglass.ui.components.GlassDialog
-import com.liquidglass.ui.components.GlassInput
-import com.liquidglass.ui.engine.GlassMaterial
-import com.liquidglass.ui.engine.GlassOpticalSpec
-import com.liquidglass.ui.engine.GlassSurface
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
+import com.onemorethink.liquidglass.components.GlassDialog
+import com.onemorethink.liquidglass.components.GlassDialogAction
+import com.onemorethink.liquidglass.components.GlassDialogActionVariant
+import com.onemorethink.liquidglass.components.GlassIconPosition
+import com.onemorethink.liquidglass.components.GlassInput
+import com.onemorethink.liquidglass.components.GlassInputSize
+import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.EtaSlot
@@ -454,35 +457,56 @@ fun LiveStatusBar(
             leading()
             Spacer(Modifier.weight(1f))
         }
-        val pillMod = if (Ink.isLiquidGlass) {
-            Modifier.liquidGlassSurface(cornerRadius = 999.dp, pressed = pressed)
+        if (Ink.isLiquidGlass) {
+            val palette = LocalLiquidGlassPalette.current
+            GlassButton(
+                onClick = onRefresh,
+                material = GlassMaterial.Clear,
+                contentColor = palette.foreground,
+                size = GlassButtonSize.Sm,
+                tint = 0.55f,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LivePulseDot(active = !refreshing, size = 6.dp, color = palette.brand)
+                    Spacer(Modifier.width(6.dp))
+                    BasicText(statusText, style = Ink.meta.copy(color = palette.foreground))
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.graphicsLayer {
+                            rotationZ = if (refreshing && !Ink.reduceMotion) spinAngle else 0f
+                        },
+                    ) {
+                        Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), palette.foreground, 13.dp)
+                    }
+                }
+            }
         } else {
-            Modifier
+            val pillMod = Modifier
                 .clip(PillShape)
                 .background(Ink.wash)
                 .border(Ink.lineWidth, Ink.line, PillShape)
-        }
-        Row(
-            Modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .then(pillMod)
-                .clickable(source, indication = null, onClick = onRefresh)
-                .padding(horizontal = 11.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LivePulseDot(active = !refreshing, size = 6.dp, color = Ink.black)
-            Spacer(Modifier.width(5.dp))
-            BasicText(statusText, style = Ink.meta)
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier.graphicsLayer {
-                    rotationZ = if (refreshing && !Ink.reduceMotion) spinAngle else 0f
-                },
+            Row(
+                Modifier
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .then(pillMod)
+                    .clickable(source, indication = null, onClick = onRefresh)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), Ink.black, 13.dp)
+                LivePulseDot(active = !refreshing, size = 6.dp, color = Ink.black)
+                Spacer(Modifier.width(5.dp))
+                BasicText(statusText, style = Ink.meta)
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier.graphicsLayer {
+                        rotationZ = if (refreshing && !Ink.reduceMotion) spinAngle else 0f
+                    },
+                ) {
+                    Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), Ink.black, 13.dp)
+                }
             }
         }
     }
@@ -520,22 +544,47 @@ fun EmptyStateCard(
     subtitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val cardMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 24.dp, elevated = true)
-    } else {
-        Modifier
-            .clip(CardShape20)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, CardShape20)
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        Box(modifier.fillMaxWidth().padding(vertical = 20.dp)) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 28.dp,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(palette.well),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(icon, null, palette.foreground, 22.dp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    BasicText(title, style = Ink.title.copy(color = palette.foreground, textAlign = TextAlign.Center))
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        BasicText(subtitle, style = Ink.meta.copy(color = palette.mutedForeground, textAlign = TextAlign.Center))
+                    }
+                }
+            }
+        }
+        return
     }
-    val iconWellMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 999.dp, well = true)
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .background(Ink.paper)
-            .border(Ink.lineWidth, Ink.line, CircleShape)
-    }
+    val cardMod = Modifier
+        .clip(CardShape20)
+        .background(Ink.wash)
+        .border(Ink.lineWidth, Ink.line, CardShape20)
+    val iconWellMod = Modifier
+        .clip(CircleShape)
+        .background(Ink.paper)
+        .border(Ink.lineWidth, Ink.line, CircleShape)
     Column(
         modifier
             .fillMaxWidth()
@@ -567,6 +616,47 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed)
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        Box(modifier.padding(12.dp)) {
+            LiquidGlassChromeSurface(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+                cornerRadius = 18.dp,
+                blur = 8f,
+                tint = 0.68f,
+                elevation = 10.dp,
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Column(
+                    Modifier
+                        .clickable(source, indication = null) { expanded = !expanded }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(Glyphs.info, null, palette.foreground, 14.dp)
+                        Spacer(Modifier.width(5.dp))
+                        BasicText("點擊站點 / 縮放手勢", style = Ink.small.copy(color = palette.foreground))
+                    }
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220)) + fadeIn(tween(180)),
+                        exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(4.dp))
+                            BasicText("點擊任意站或線路查看", style = Ink.meta.copy(color = palette.mutedForeground))
+                            BasicText("雙指捏合或伸開以縮放", style = Ink.meta.copy(color = palette.mutedForeground), modifier = Modifier.padding(top = 2.dp))
+                            BasicText("單指按住並拖動以移動", style = Ink.meta.copy(color = palette.mutedForeground), modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     Column(
         modifier
             .padding(12.dp)
@@ -620,23 +710,19 @@ fun InkButton(
 ) {
     val text = label ?: cd
     if (Ink.isLiquidGlass) {
-        val fg = if (selected) Color.White else Color(0xFF0F172A)
+        val palette = LocalLiquidGlassPalette.current
+        val fg = if (selected) Color.White else palette.foreground
         GlassButton(
             onClick = onClick,
+            text = text.ifEmpty { null },
             material = if (selected) GlassMaterial.Tinted else GlassMaterial.Clear,
-            cornerRadius = 999.dp,
-            contentPadding = PaddingValues(horizontal = if (text.isEmpty()) 12.dp else 14.dp, vertical = 8.dp),
-        ) {
-            Glyph(icon, cd, fg, 16.dp)
-            if (text.isNotEmpty()) {
-                Text(
-                    text = text,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+            tintedColor = palette.brandSolid,
+            contentColor = fg,
+            size = if (Ink.isElder) GlassButtonSize.Md else GlassButtonSize.Sm,
+            icon = { Glyph(icon, cd, fg, 15.dp) },
+            iconPosition = GlassIconPosition.Start,
+            tint = 0.45f,
+        )
         return
     }
     if (Ink.isMaterial) {
@@ -731,72 +817,122 @@ fun StreamlinedRowButton(
     trailing: ImageVector? = Glyphs.chevronRight,
     subtitle: String? = null,
     enabled: Boolean = true,
+    toggle: Boolean = false,
     onClick: () -> Unit,
 ) {
     if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
         val source = remember { MutableInteractionSource() }
         val pressed by source.collectIsPressedAsState()
-        val scale = rememberLiquidPress(pressed && enabled, 0.975f)
-        val fg = if (selected && enabled) Color.White else Ink.black
-        val subFg = if (selected && enabled) Color.White.copy(alpha = 0.82f) else Ink.mute
-        Row(
+        val scale = rememberLiquidPress(pressed && enabled, 0.985f)
+        val activeChoice = selected && enabled && trailing == null
+        val iconBg = if (activeChoice) palette.brand.copy(alpha = 0.14f) else palette.well
+        val iconTint = if (activeChoice) palette.brand else palette.foreground
+        LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    alpha = if (enabled) 1f else 0.42f
-                }
-                .heightIn(min = 52.dp)
-                .liquidGlassSurface(
-                    cornerRadius = 20.dp,
-                    tinted = selected && enabled,
-                    pressed = pressed && enabled,
-                    disabled = !enabled,
-                )
-                .clickable(
-                    interactionSource = source,
-                    indication = null,
-                    enabled = enabled,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                    alpha = if (enabled) 1f else 0.44f
+                },
+            cornerRadius = 22.dp,
         ) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (selected && enabled) Color.White.copy(alpha = 0.22f)
-                        else LiquidGlassTokens.well(Ink.night),
-                    ),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .then(
+                        if (trailing != null) {
+                            Modifier.clickable(
+                                interactionSource = source,
+                                indication = null,
+                                enabled = enabled,
+                                onClick = onClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(icon, null, fg, 16.dp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                BasicText(
-                    label,
-                    style = Ink.body.copy(
-                        color = fg,
-                        fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    BasicText(subtitle, style = Ink.meta.copy(color = subFg), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (trailing == null) {
+                                Modifier.clickable(
+                                    interactionSource = source,
+                                    indication = null,
+                                    enabled = enabled,
+                                    onClick = onClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(iconBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(icon, null, iconTint, 16.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        BasicText(
+                            label,
+                            style = Ink.body.copy(
+                                color = palette.foreground,
+                                fontWeight = if (activeChoice) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            BasicText(
+                                subtitle,
+                                style = Ink.meta.copy(color = palette.mutedForeground),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
-            }
-            if (trailing == null) {
-                Spacer(Modifier.width(8.dp))
-                LiquidGlassCapBadge(selected = selected, enabled = enabled)
-            } else {
-                Spacer(Modifier.width(8.dp))
-                Glyph(if (selected && enabled) Glyphs.check else trailing, null, if (selected && enabled) fg else Ink.mute, 16.dp)
+                Spacer(Modifier.width(12.dp))
+                when {
+                    trailing == null && toggle -> {
+                        LiquidGlassToggleSwitch(
+                            checked = selected,
+                            enabled = enabled,
+                            onCheckedChange = { if (enabled) onClick() },
+                        )
+                    }
+                    trailing == null -> {
+                        LiquidGlassCapBadge(
+                            selected = selected,
+                            enabled = enabled,
+                            onCheckedChange = { if (enabled) onClick() },
+                        )
+                    }
+                    else -> {
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(palette.well),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(if (selected && enabled) Glyphs.check else trailing, null, palette.foreground, 15.dp)
+                        }
+                    }
+                }
             }
         }
         return
@@ -927,10 +1063,13 @@ fun StreamlinedPill(
     modifier: Modifier = Modifier,
 ) {
     if (Ink.isLiquidGlass) {
-        val fg = if (inverted) Color.White else Ink.black
+        val palette = LocalLiquidGlassPalette.current
+        val bg = if (inverted) palette.brandSolid else palette.foreground.copy(alpha = 0.08f)
+        val fg = if (inverted) Color.White else palette.foreground
         Row(
             modifier
-                .liquidGlassSurface(cornerRadius = 999.dp, tinted = inverted)
+                .clip(PillShape)
+                .background(bg)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1014,22 +1153,26 @@ fun HelpMark(onClick: () -> Unit) {
 @Composable
 fun SectionHead(icon: ImageVector, name: String, help: Help? = null, onHelp: (Help) -> Unit = {}) {
     if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GlassSurface(
-                modifier = Modifier.size(28.dp),
-                spec = GlassOpticalSpec.clear(tintColor = Color.White, tintAlpha = 0.20f),
-                cornerRadius = 999.dp,
-                elevation = 2.dp,
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(palette.surface)
+                    .border(1.dp, palette.border, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Glyph(icon, null, Color.White, 14.dp)
-                }
+                Glyph(icon, null, palette.foreground, 14.dp)
             }
             Spacer(Modifier.width(8.dp))
-            Text(
+            BasicText(
                 text = name,
-                color = Color.White.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = Ink.title.copy(
+                    color = palette.foreground,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp,
+                ),
             )
             if (help != null) {
                 Spacer(Modifier.width(6.dp))
@@ -1061,7 +1204,8 @@ fun SectionHead(icon: ImageVector, name: String, help: Help? = null, onHelp: (He
 @Composable
 fun Hair() {
     if (Ink.isLiquidGlass) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.24f)))
+        val palette = LocalLiquidGlassPalette.current
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rail))
         return
     }
     if (Ink.lineWidth > 0.dp) {
@@ -1098,6 +1242,8 @@ fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
             value = value,
             onValueChange = onValue,
             placeholder = hint,
+            size = GlassInputSize.Lg,
+            maxWidth = Dp.Unspecified,
             modifier = Modifier.fillMaxWidth(),
         )
         return
@@ -1233,22 +1379,22 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
         },
     )
     if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
         GlassDialog(
-            visible = true,
+            open = true,
             onDismissRequest = onClose,
             title = title,
-            actions = {
-                GlassButton(onClick = onClose, material = GlassMaterial.Tinted) {
-                    Text(stringResource(R.string.cd_close))
-                }
-            },
-        ) {
-            Text(
-                text = body,
-                color = Color(0xFF334155),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+            description = body,
+            inline = true,
+            icon = { Glyph(Glyphs.info, null, palette.brand, 22.dp) },
+            actions = listOf(
+                GlassDialogAction(
+                    label = stringResource(R.string.cd_close),
+                    variant = GlassDialogActionVariant.Solid,
+                    onClick = onClose,
+                ),
+            ),
+        )
         return
     }
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -1263,16 +1409,10 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
             .background(Color(0x73000000).copy(alpha = 0.45f * progress.value))
             .clickable(remember { MutableInteractionSource() }, null) { onClose() },
     ) {
-        val dialogMod = if (Ink.isLiquidGlass) {
-            Modifier
-                .padding(horizontal = 14.dp, vertical = 18.dp)
-                .liquidGlassSurface(cornerRadius = 28.dp, elevated = true)
-        } else {
-            Modifier
-                .clip(sheetShape)
-                .background(Ink.paper)
-                .border(Ink.lineWidth, Ink.line, sheetShape)
-        }
+        val dialogMod = Modifier
+            .clip(sheetShape)
+            .background(Ink.paper)
+            .border(Ink.lineWidth, Ink.line, sheetShape)
         Column(
             Modifier
                 .align(Alignment.BottomCenter)

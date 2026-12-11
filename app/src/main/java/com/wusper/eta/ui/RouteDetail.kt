@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -118,8 +119,11 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
             if (Ink.reduceMotion) listState.scrollToItem(idx + 1) else listState.animateScrollToItem(idx + 1)
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize().background(Ink.paper)) {
-        LiquidGlassBackdrop()
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper),
+    ) {
         val header = (maxHeight * 0.07f).coerceAtLeast(52.dp)
         val tools = (maxHeight * 0.10f).coerceAtLeast(62.dp)
         val map = maxHeight * 0.34f
@@ -261,34 +265,54 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 }
             }
             Hair()
-            val toolsMod = if (Ink.isLiquidGlass) {
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .height(tools)
-                    .liquidGlassSurface(cornerRadius = 999.dp, elevated = true)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            } else {
-                Modifier.fillMaxWidth().height(tools).background(Ink.bar).padding(horizontal = 8.dp, vertical = 6.dp)
+            val onNearAction = {
+                val hereLat = model.lat
+                val hereLng = model.lng
+                val index = model.detailStops.indices.minByOrNull { i ->
+                    val stop = model.detailStops[i]
+                    if (stop.lat == 0.0 || stop.lng == 0.0 || hereLat == 0.0) Double.MAX_VALUE
+                    else haversineMeters(hereLat, hereLng, stop.lat, stop.lng)
+                } ?: 0
+                jump(index)
             }
-            DetailTools(
-                toolsMod,
-                codesOn = showCodes,
-                onFlip = { model.switchDetailDirection() },
-                onTop = { jump(0) },
-                onEnd = { jump(model.detailStops.lastIndex) },
-                onNear = {
-                    val hereLat = model.lat
-                    val hereLng = model.lng
-                    val index = model.detailStops.indices.minByOrNull { i ->
-                        val stop = model.detailStops[i]
-                        if (stop.lat == 0.0 || stop.lng == 0.0 || hereLat == 0.0) Double.MAX_VALUE
-                        else haversineMeters(hereLat, hereLng, stop.lat, stop.lng)
-                    } ?: 0
-                    jump(index)
-                },
-                onCodes = { showCodes = !showCodes },
-            )
+            if (Ink.isLiquidGlass) {
+                LiquidGlassChromeSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .height(tools),
+                    cornerRadius = 999.dp,
+                    blur = 10f,
+                    tint = 0.64f,
+                    elevation = 16.dp,
+                ) {
+                    DetailTools(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        codesOn = showCodes,
+                        onFlip = { model.switchDetailDirection() },
+                        onTop = { jump(0) },
+                        onEnd = { jump(model.detailStops.lastIndex) },
+                        onNear = onNearAction,
+                        onCodes = { showCodes = !showCodes },
+                    )
+                }
+            } else {
+                DetailTools(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(tools)
+                        .background(Ink.bar)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    codesOn = showCodes,
+                    onFlip = { model.switchDetailDirection() },
+                    onTop = { jump(0) },
+                    onEnd = { jump(model.detailStops.lastIndex) },
+                    onNear = onNearAction,
+                    onCodes = { showCodes = !showCodes },
+                )
+            }
         }
     }
 }
@@ -324,6 +348,42 @@ private fun ToolAction(
     val pressed by source.collectIsPressedAsState()
     val on = selected || pressed
     val scale = rememberPressScale(pressed, 0.93f)
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        val bg by animateColorAsState(
+            targetValue = if (on) palette.brandSolid else Color.Transparent,
+            animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
+            label = "toolGlassBg",
+        )
+        val fg by animateColorAsState(
+            targetValue = if (on) Color.White else palette.foreground,
+            animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
+            label = "toolGlassFg",
+        )
+        Column(
+            modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(PillShape)
+                .background(bg)
+                .clickable(source, indication = null, onClick = onClick),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Glyph(icon, label, fg, 18.dp)
+            Spacer(Modifier.height(2.dp))
+            BasicText(
+                label,
+                style = Ink.toolLabel.copy(color = fg, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
     val bg by animateColorAsState(
         targetValue = if (on) Ink.accent else Ink.wash,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
@@ -339,11 +399,6 @@ private fun ToolAction(
         animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
         label = "toolBorder",
     )
-    val toolGlassMod = if (Ink.isLiquidGlass) {
-        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = on, pressed = pressed)
-    } else {
-        Modifier.clip(CardShape16).background(bg).border(Ink.lineWidth, borderColor, CardShape16)
-    }
     Column(
         modifier
             .fillMaxSize()
@@ -351,7 +406,9 @@ private fun ToolAction(
                 scaleX = scale
                 scaleY = scale
             }
-            .then(toolGlassMod)
+            .clip(CardShape16)
+            .background(bg)
+            .border(Ink.lineWidth, borderColor, CardShape16)
             .clickable(source, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -574,51 +631,63 @@ private fun StopEtaRow(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                val expandMod = if (Ink.isLiquidGlass) {
-                    Modifier.liquidGlassSurface(cornerRadius = 18.dp)
-                } else {
-                    Modifier.clip(FieldShape14).background(Ink.wash).border(Ink.lineWidth, Ink.line, FieldShape14)
+                val expandInner: @Composable () -> Unit = {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        val extra = when {
+                            next == null -> ""
+                            upcoming.isEmpty() -> none
+                            else -> upcoming.joinToString("   ") { "$it′" }
+                        }
+                        if (extra.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(Glyphs.clock, null, Ink.black, 15.dp)
+                                Spacer(Modifier.width(6.dp))
+                                AnimatedEtaText(extra, style = Ink.detailEta)
+                            }
+                        }
+                        if (fare != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(Glyphs.fare, null, Ink.mute, 14.dp)
+                                Spacer(Modifier.width(6.dp))
+                                BasicText(stringResource(R.string.fare_line, fare), style = Ink.detailMeta)
+                            }
+                        }
+                        if (!transfers.isNullOrEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.Top) {
+                                Glyph(Glyphs.transfer, null, Ink.mute, 14.dp)
+                                Spacer(Modifier.width(6.dp))
+                                BasicText(
+                                    transfers.joinToString("   "),
+                                    style = Ink.detailMeta,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .padding(bottom = 12.dp)
-                        .then(expandMod)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    val extra = when {
-                        next == null -> ""
-                        upcoming.isEmpty() -> none
-                        else -> upcoming.joinToString("   ") { "$it′" }
-                    }
-                    if (extra.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(Glyphs.clock, null, Ink.black, 15.dp)
-                            Spacer(Modifier.width(6.dp))
-                            AnimatedEtaText(extra, style = Ink.detailEta)
-                        }
-                    }
-                    if (fare != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(Glyphs.fare, null, Ink.mute, 14.dp)
-                            Spacer(Modifier.width(6.dp))
-                            BasicText(stringResource(R.string.fare_line, fare), style = Ink.detailMeta)
-                        }
-                    }
-                    if (!transfers.isNullOrEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.Top) {
-                            Glyph(Glyphs.transfer, null, Ink.mute, 14.dp)
-                            Spacer(Modifier.width(6.dp))
-                            BasicText(
-                                transfers.joinToString("   "),
-                                style = Ink.detailMeta,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                if (Ink.isLiquidGlass) {
+                    LiquidGlassCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = 12.dp),
+                        cornerRadius = 20.dp,
+                    ) { expandInner() }
+                } else {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .padding(bottom = 12.dp)
+                            .clip(FieldShape14)
+                            .background(Ink.wash)
+                            .border(Ink.lineWidth, Ink.line, FieldShape14),
+                    ) { expandInner() }
                 }
             }
         }

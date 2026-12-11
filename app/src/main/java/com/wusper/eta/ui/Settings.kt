@@ -46,29 +46,39 @@ fun SettingsPane(model: AppModel) {
         WidgetAdminPane(model)
         return
     }
+    val scrollState = rememberScrollState()
+    if (Ink.isLiquidGlass) {
+        LiquidGlassScrollSync(scrollState)
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .verticalScroll(scrollState)
+                .padding(
+                    start = if (Ink.isLiquidGlass) 16.dp else 20.dp,
+                    end = if (Ink.isLiquidGlass) 16.dp else 20.dp,
+                    top = if (Ink.isLiquidGlass) LiquidTopOverlayPadding + 4.dp else 12.dp,
+                    bottom = 24.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (Ink.isLiquidGlass) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(cornerRadius = 26.dp, elevated = true)
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                LiquidGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 28.dp,
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         painter = painterResource(R.drawable.ic_logo_lockup),
                         contentDescription = "Wusper ETA",
                         contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(Ink.black),
-                        modifier = Modifier.fillMaxWidth().height(72.dp),
+                        colorFilter = ColorFilter.tint(LocalLiquidGlassPalette.current.foreground),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .height(72.dp),
                     )
                 }
             } else {
@@ -172,18 +182,21 @@ fun SettingsPane(model: AppModel) {
                 label = stringResource(R.string.a11y_large),
                 selected = Ink.textScale > 1f,
                 trailing = null,
+                toggle = true,
             ) { UiPrefs.setLargeText(context, Ink.textScale <= 1f) }
             StreamlinedRowButton(
                 icon = Glyphs.contrast,
                 label = stringResource(R.string.a11y_contrast),
                 selected = Ink.highContrast,
                 trailing = null,
+                toggle = true,
             ) { UiPrefs.setHighContrast(context, !Ink.highContrast) }
             StreamlinedRowButton(
                 icon = Glyphs.still,
                 label = stringResource(R.string.a11y_motion),
                 selected = Ink.reduceMotion,
                 trailing = null,
+                toggle = true,
             ) { UiPrefs.setReduceMotion(context, !Ink.reduceMotion) }
             Spacer(Modifier.height(8.dp))
             Hair()

@@ -84,7 +84,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
         val local = withContext(Dispatchers.IO) { MetroStore.bundledCities(context) }
         cities = local.filter { it.id in allowed }
     }
-    Column(modifier.fillMaxSize().background(Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -112,32 +112,47 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
             LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 items(cities, key = { it.id }, contentType = { "city" }) { city ->
                     val shape = RoundedCornerShape(16.dp)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clip(shape)
-                            .background(Ink.wash)
-                            .border(Ink.lineWidth, Ink.line, shape)
-                            .clickable(remember { MutableInteractionSource() }, indication = null) {
-                                model.openMetro(city.id, city.key, city.name)
+                    val rowContent: @Composable () -> Unit = {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(remember { MutableInteractionSource() }, indication = null) {
+                                    model.openMetro(city.id, city.key, city.name)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.paper)
+                                    .border(Ink.lineWidth, Ink.line, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Glyph(Glyphs.city, null, Ink.black, 15.dp)
                             }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                            Spacer(Modifier.width(10.dp))
+                            BasicText(city.name, style = Ink.title, maxLines = 1, modifier = Modifier.weight(1f))
+                            Glyph(Glyphs.chevronRight, null, Ink.mute, 16.dp)
+                        }
+                    }
+                    if (Ink.isLiquidGlass) {
+                        LiquidGlassCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            cornerRadius = 22.dp,
+                        ) { rowContent() }
+                    } else {
                         Box(
                             Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Ink.paper)
-                                .border(Ink.lineWidth, Ink.line, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Glyph(Glyphs.city, null, Ink.black, 15.dp)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        BasicText(city.name, style = Ink.title, maxLines = 1, modifier = Modifier.weight(1f))
-                        Glyph(Glyphs.chevronRight, null, Ink.mute, 16.dp)
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(shape)
+                                .background(Ink.wash)
+                                .border(Ink.lineWidth, Ink.line, shape),
+                        ) { rowContent() }
                     }
                 }
             }
@@ -200,7 +215,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
         val to = end
         if (!planning || net == null || from == null || to == null) null else planMetro(net, from, to)
     }
-    Column(modifier.fillMaxSize().background(Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -637,27 +652,51 @@ private fun StationCard(
         rows.forEach { (line, index) ->
             val title = line.names.pick(lang)
             val shape = RoundedCornerShape(14.dp)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clip(shape)
-                    .background(Ink.wash)
-                    .border(Ink.lineWidth, if (emphasis == line.id) Ink.black else Ink.line, shape)
-                    .clickable(remember { MutableInteractionSource() }, indication = null) { onLine(line.id) }
-                    .padding(12.dp),
-            ) {
-                BasicText(title, style = if (emphasis == line.id) Ink.arrivalRoute else Ink.title, maxLines = 1)
-                val prev = line.stations.getOrNull(index - 1)
-                val next = line.stations.getOrNull(index + 1)
-                if (prev != null) {
-                    BasicText(stringResource(R.string.metro_towards, line.stations.first().names.pick(lang)), style = Ink.meta)
-                    BasicText(stringResource(R.string.metro_next, prev.names.pick(lang)), style = Ink.body)
+            val isHighlighted = emphasis == line.id
+            val lineBody: @Composable () -> Unit = {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(remember { MutableInteractionSource() }, indication = null) { onLine(line.id) }
+                        .padding(12.dp),
+                ) {
+                    BasicText(
+                        title,
+                        style = when {
+                            isHighlighted && Ink.isLiquidGlass -> Ink.arrivalRoute.copy(color = LocalLiquidGlassPalette.current.brand)
+                            isHighlighted -> Ink.arrivalRoute
+                            else -> Ink.title
+                        },
+                        maxLines = 1,
+                    )
+                    val prev = line.stations.getOrNull(index - 1)
+                    val next = line.stations.getOrNull(index + 1)
+                    if (prev != null) {
+                        BasicText(stringResource(R.string.metro_towards, line.stations.first().names.pick(lang)), style = Ink.meta)
+                        BasicText(stringResource(R.string.metro_next, prev.names.pick(lang)), style = Ink.body)
+                    }
+                    if (next != null) {
+                        BasicText(stringResource(R.string.metro_towards, line.stations.last().names.pick(lang)), style = Ink.meta)
+                        BasicText(stringResource(R.string.metro_next, next.names.pick(lang)), style = Ink.body)
+                    }
                 }
-                if (next != null) {
-                    BasicText(stringResource(R.string.metro_towards, line.stations.last().names.pick(lang)), style = Ink.meta)
-                    BasicText(stringResource(R.string.metro_next, next.names.pick(lang)), style = Ink.body)
-                }
+            }
+            if (Ink.isLiquidGlass) {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    cornerRadius = 20.dp,
+                ) { lineBody() }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(shape)
+                        .background(Ink.wash)
+                        .border(Ink.lineWidth, if (isHighlighted) Ink.black else Ink.line, shape),
+                ) { lineBody() }
             }
         }
     }
@@ -682,20 +721,35 @@ private fun RideCard(network: MetroNetwork, lang: String, ride: MetroRide) {
             val line = network.lines.firstOrNull { it.id == seg.lineId }
             val title = line?.names?.pick(lang) ?: seg.lineName
             val shape = RoundedCornerShape(14.dp)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clip(shape)
-                    .background(Ink.wash)
-                    .border(Ink.lineWidth, Ink.line, shape)
-                    .padding(12.dp),
-            ) {
-                BasicText(title, style = Ink.title, maxLines = 1)
-                val from = line?.stations?.firstOrNull { it.name == seg.from }?.names?.pick(lang) ?: seg.from
-                val to = line?.stations?.firstOrNull { it.name == seg.to }?.names?.pick(lang) ?: seg.to
-                BasicText("$from → $to", style = Ink.body, maxLines = 2)
-                BasicText(stringResource(R.string.metro_stops, seg.path.size), style = Ink.meta)
+            val segBody: @Composable () -> Unit = {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                ) {
+                    BasicText(title, style = Ink.title, maxLines = 1)
+                    val from = line?.stations?.firstOrNull { it.name == seg.from }?.names?.pick(lang) ?: seg.from
+                    val to = line?.stations?.firstOrNull { it.name == seg.to }?.names?.pick(lang) ?: seg.to
+                    BasicText("$from → $to", style = Ink.body, maxLines = 2)
+                    BasicText(stringResource(R.string.metro_stops, seg.path.size), style = Ink.meta)
+                }
+            }
+            if (Ink.isLiquidGlass) {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    cornerRadius = 20.dp,
+                ) { segBody() }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(shape)
+                        .background(Ink.wash)
+                        .border(Ink.lineWidth, Ink.line, shape),
+                ) { segBody() }
             }
         }
     }

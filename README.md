@@ -20,6 +20,11 @@
 
 沒有啟動動畫。第一幀先畫出分頁按鈕，以及上次記住的附近路線（第一次開啟是中環一帶的真實路線）。網路、定位、Google 地圖都在第一幀之後才開始。三分鐘內的到站分鐘會先顯示，並立刻向官方更新。
 
+## 模組結構
+
+- `:app`：香港公共交通實時到站主程式（Kotlin + Jetpack Compose）
+- `:liquid-glass`：`com.onemorethink.liquidglass` AGSL + Jetpack Compose 液態玻璃光學引擎與元件庫（僅於「液態玻璃」設計風格啟用）
+
 ## 建置
 
 需要 JDK 17+ 與 Android SDK（compileSdk 36）。

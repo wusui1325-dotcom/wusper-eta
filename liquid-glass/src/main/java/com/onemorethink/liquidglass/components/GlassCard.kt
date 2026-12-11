@@ -1,0 +1,67 @@
+package com.onemorethink.liquidglass.components
+
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.onemorethink.liquidglass.engine.GlassLayerBox
+import com.onemorethink.liquidglass.engine.GlassLayerState
+import com.onemorethink.liquidglass.engine.GlassMaterial
+import com.onemorethink.liquidglass.engine.GlassOptics
+import com.onemorethink.liquidglass.engine.rememberGlassLayerState
+
+/**
+ * Verb: **Hold** — 1:1 port of `glass-card.tsx`.
+ * Frosted glass card (`rounded-[28dp]`, radial rim bend, `blur = 3dp`, `saturation = 1.5`,
+ * light `tint = 0.85` / dark `tint = 0.62` of `#282828` with crisp `0.95dp` white inner rim)
+ * that holds content while its rim bends moving backdrops (`live = true`).
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    material: GlassMaterial = GlassMaterial.Clear,
+    tintedColor: Color = Color(0xFF282828),
+    tint: Float? = null,
+    blur: Float = 3f,
+    cornerRadius: Dp = 28.dp,
+    live: Boolean = false,
+    optics: GlassOptics = GlassOptics.Card,
+    state: GlassLayerState = rememberGlassLayerState(),
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val resolvedTint = tint ?: 0.85f
+    val mergedOptics = if (tint != null) {
+        optics.copy(dark = optics.dark?.copy(tint = tint))
+    } else {
+        optics
+    }
+
+    GlassLayerBox(
+        modifier = modifier.shadow(
+            elevation = 24.dp,
+            shape = RoundedCornerShape(cornerRadius),
+            ambientColor = Color.Black.copy(alpha = 0.08f),
+            spotColor = Color.Black.copy(alpha = 0.12f),
+            clip = false,
+        ),
+        material = material,
+        tintedColor = tintedColor,
+        tint = resolvedTint,
+        blur = blur,
+        cornerRadius = cornerRadius,
+        swell = false,
+        pull = false,
+        isButton = false,
+        live = live,
+        optics = mergedOptics,
+        state = state,
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}

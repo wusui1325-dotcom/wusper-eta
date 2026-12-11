@@ -75,11 +75,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material3.LocalContentColor
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
+import com.onemorethink.liquidglass.components.GlassTabOption
+import com.onemorethink.liquidglass.components.GlassTabs
+import com.onemorethink.liquidglass.components.GlassTabsSize
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.RailExit
@@ -103,7 +107,7 @@ fun RailPane(model: AppModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
-    Column(modifier.fillMaxSize().background(Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -142,30 +146,63 @@ private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            val dockShape = RoundedCornerShape(999.dp)
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
-                    .clip(dockShape)
-                    .background(Ink.paper.copy(alpha = 0.95f))
-                    .border(Ink.lineWidth, Ink.line, dockShape)
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                InkButton(
-                    Glyphs.mtr,
-                    stringResource(R.string.rail_mtr),
-                    selected = !light,
-                    label = stringResource(R.string.rail_mtr),
-                ) { model.showRailMap(false) }
-                InkButton(
-                    Glyphs.lightRail,
-                    stringResource(R.string.rail_lrt),
-                    selected = light,
-                    label = stringResource(R.string.rail_lrt),
-                ) { model.showRailMap(true) }
+            if (Ink.isLiquidGlass) {
+                val mtrLabel = stringResource(R.string.rail_mtr)
+                val lrtLabel = stringResource(R.string.rail_lrt)
+                LiquidGlassChromeSurface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp),
+                    cornerRadius = 999.dp,
+                    blur = 10f,
+                    tint = 0.64f,
+                    elevation = 16.dp,
+                ) {
+                    GlassTabs(
+                        options = listOf(
+                            GlassTabOption(
+                                value = false,
+                                label = mtrLabel,
+                                icon = { Glyph(Glyphs.mtr, null, LocalContentColor.current, 15.dp) },
+                            ),
+                            GlassTabOption(
+                                value = true,
+                                label = lrtLabel,
+                                icon = { Glyph(Glyphs.lightRail, null, LocalContentColor.current, 15.dp) },
+                            ),
+                        ),
+                        value = light,
+                        onValueChange = { model.showRailMap(it) },
+                        size = GlassTabsSize.Md,
+                        modifier = Modifier.padding(2.dp),
+                    )
+                }
+            } else {
+                val dockShape = RoundedCornerShape(999.dp)
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                        .clip(dockShape)
+                        .background(Ink.paper.copy(alpha = 0.95f))
+                        .border(Ink.lineWidth, Ink.line, dockShape)
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    InkButton(
+                        Glyphs.mtr,
+                        stringResource(R.string.rail_mtr),
+                        selected = !light,
+                        label = stringResource(R.string.rail_mtr),
+                    ) { model.showRailMap(false) }
+                    InkButton(
+                        Glyphs.lightRail,
+                        stringResource(R.string.rail_lrt),
+                        selected = light,
+                        label = stringResource(R.string.rail_lrt),
+                    ) { model.showRailMap(true) }
+                }
             }
         }
     }
@@ -182,7 +219,7 @@ private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modi
     val heavyStation = page.kind != "LRT"
     val exits = model.exitsOf(if (heavyStation) page.id else "")
     var exitsOpen by remember(page.id) { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().background(Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -255,58 +292,70 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "exitChevron",
     )
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 6.dp)
-            .clip(CardShape16)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, CardShape16),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onToggle)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Glyph(Glyphs.exit, null, Ink.black, 18.dp)
-            Spacer(Modifier.width(8.dp))
-            BasicText(stringResource(R.string.rail_exit), style = Ink.title, modifier = Modifier.weight(1f))
-            Box(
+    val blockBody: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
                 Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Ink.paper)
-                    .border(Ink.lineWidth, Ink.line, CircleShape)
-                    .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle },
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(Glyphs.chevron, null, Ink.black, 15.dp)
+                Glyph(Glyphs.exit, null, Ink.black, 18.dp)
+                Spacer(Modifier.width(8.dp))
+                BasicText(stringResource(R.string.rail_exit), style = Ink.title, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.paper)
+                        .border(Ink.lineWidth, Ink.line, CircleShape)
+                        .graphicsLayer { rotationZ = if (Ink.reduceMotion) (if (open) 180f else 0f) else chevronAngle },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(Glyphs.chevron, null, Ink.black, 15.dp)
+                }
             }
-        }
-        AnimatedVisibility(
-            visible = open,
-            enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-            exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130)),
-        ) {
-            Column {
-                Hair()
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    exits.forEachIndexed { idx, exit ->
-                        if (idx > 0) {
-                            Spacer(Modifier.height(10.dp))
-                            Hair()
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        StreamlinedPill(exit.exit, icon = Glyphs.exit, inverted = true)
-                        exit.places.forEach { place ->
-                            BasicText(place, style = Ink.meta, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
+            AnimatedVisibility(
+                visible = open,
+                enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130)),
+            ) {
+                Column {
+                    Hair()
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        exits.forEachIndexed { idx, exit ->
+                            if (idx > 0) {
+                                Spacer(Modifier.height(10.dp))
+                                Hair()
+                                Spacer(Modifier.height(10.dp))
+                            }
+                            StreamlinedPill(exit.exit, icon = Glyphs.exit, inverted = true)
+                            exit.places.forEach { place ->
+                                BasicText(place, style = Ink.meta, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    if (Ink.isLiquidGlass) {
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 6.dp),
+            cornerRadius = 22.dp,
+        ) { blockBody() }
+    } else {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 6.dp)
+                .clip(CardShape16)
+                .background(Ink.wash)
+                .border(Ink.lineWidth, Ink.line, CardShape16),
+        ) { blockBody() }
     }
 }
 
@@ -316,43 +365,59 @@ private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick:
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.98f)
     val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "servBg")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CardShape16)
-            .background(bg)
-            .border(Ink.lineWidth, Ink.line, CardShape16)
-            .clickable(source, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Ink.black)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .fillMaxWidth()
+                .clickable(source, indication = null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(icon, null, Ink.paper, 15.dp)
-            Spacer(Modifier.width(5.dp))
-            BasicText(title, style = Ink.route.copy(color = Ink.paper), maxLines = 1, softWrap = false)
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.black)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(icon, null, Ink.paper, 15.dp)
+                Spacer(Modifier.width(5.dp))
+                BasicText(title, style = Ink.route.copy(color = Ink.paper), maxLines = 1, softWrap = false)
+            }
+            if (bound.isNotEmpty()) {
+                Spacer(Modifier.width(10.dp))
+                BasicText(
+                    bound,
+                    style = Ink.arrivalBound,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.width(8.dp))
+            Glyph(Glyphs.chevronRight, null, Ink.mute, 16.dp)
         }
-        if (bound.isNotEmpty()) {
-            Spacer(Modifier.width(10.dp))
-            BasicText(
-                bound,
-                style = Ink.arrivalBound,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        Spacer(Modifier.width(8.dp))
-        Glyph(Glyphs.chevronRight, null, Ink.mute, 16.dp)
+    }
+    if (Ink.isLiquidGlass) {
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale },
+            cornerRadius = 22.dp,
+        ) { rowContent() }
+    } else {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(CardShape16)
+                .background(bg)
+                .border(Ink.lineWidth, Ink.line, CardShape16),
+        ) { rowContent() }
     }
 }
 
@@ -473,18 +538,36 @@ private fun OfficialArt(
     val image = loadedImage
     val art = loadedArt
     if (image == null || art == null) {
-        Box(modifier.fillMaxSize().background(Ink.paper), contentAlignment = Alignment.Center) {
-            Row(
-                Modifier
-                    .clip(PillShape)
-                    .background(Ink.wash)
-                    .border(Ink.lineWidth, Ink.line, PillShape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LivePulseDot(active = true, size = 6.dp, color = Ink.black)
-                Spacer(Modifier.width(8.dp))
-                BasicText(stringResource(R.string.map_loading), style = Ink.small)
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(if (Ink.isLiquidGlass) Color.Transparent else Ink.paper),
+            contentAlignment = Alignment.Center,
+        ) {
+            val pillInner: @Composable () -> Unit = {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LivePulseDot(active = true, size = 6.dp, color = Ink.black)
+                    Spacer(Modifier.width(8.dp))
+                    BasicText(stringResource(R.string.map_loading), style = Ink.small)
+                }
+            }
+            if (Ink.isLiquidGlass) {
+                LiquidGlassChromeSurface(
+                    cornerRadius = 999.dp,
+                    blur = 10f,
+                    tint = 0.64f,
+                    elevation = 14.dp,
+                ) { pillInner() }
+            } else {
+                Box(
+                    Modifier
+                        .clip(PillShape)
+                        .background(Ink.wash)
+                        .border(Ink.lineWidth, Ink.line, PillShape),
+                ) { pillInner() }
             }
         }
         return

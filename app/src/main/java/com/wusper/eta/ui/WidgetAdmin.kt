@@ -51,13 +51,41 @@ import kotlinx.coroutines.withContext
 fun WidgetSizeRow(onDone: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
+    if (Ink.isLiquidGlass) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LiquidGlassCard(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth(),
+                cornerRadius = 24.dp,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("1x1" to R.string.widget_1x1, "2x1" to R.string.widget_2x1, "2x2" to R.string.widget_2x2).forEach { (size, label) ->
+                        InkButton(Glyphs.widget, stringResource(label), label = stringResource(label)) {
+                            if (activity != null) EtaWidgets.pin(activity, size)
+                            onDone()
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .then(
-                if (Ink.isLiquidGlass) Modifier.padding(horizontal = 14.dp, vertical = 4.dp).liquidGlassSurface(cornerRadius = 22.dp)
-                else Modifier.background(Ink.paper),
-            ),
+            .background(Ink.paper),
     ) {
         Row(
             Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -85,13 +113,22 @@ fun WidgetAdminPane(model: AppModel) {
     val placed = remember(revision) { EtaWidgets.placed(context) }
     val favorites = remember(revision) { UiPrefs.savedRoutes(context) }
     val usage = remember(revision) { RouteUsage.read(context) }
+    val scrollState = rememberScrollState()
+    if (Ink.isLiquidGlass) {
+        LiquidGlassScrollSync(scrollState)
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .verticalScroll(scrollState)
+                .padding(
+                    start = if (Ink.isLiquidGlass) 16.dp else 20.dp,
+                    end = if (Ink.isLiquidGlass) 16.dp else 20.dp,
+                    top = if (Ink.isLiquidGlass) LiquidTopOverlayPadding + 4.dp else 10.dp,
+                    bottom = 24.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -110,18 +147,13 @@ fun WidgetAdminPane(model: AppModel) {
                 }
                 val slots = if (item.size == "2x2") listOf(0, 1) else listOf(0)
                 val cardShape = RoundedCornerShape(18.dp)
-                val wCardMod = if (Ink.isLiquidGlass) {
-                    Modifier.liquidGlassSurface(cornerRadius = 22.dp)
-                } else {
-                    Modifier.clip(cardShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, cardShape)
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(wCardMod)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                val cardInner: @Composable () -> Unit = {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                     StreamlinedPill(sizeLabel, icon = Glyphs.widget, inverted = true)
                     slots.forEachIndexed { idx, slot ->
                         if (idx > 0) Hair()
@@ -229,6 +261,21 @@ fun WidgetAdminPane(model: AppModel) {
                             }
                         }
                     }
+                    }
+                }
+                if (Ink.isLiquidGlass) {
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 24.dp,
+                    ) { cardInner() }
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(Ink.wash)
+                            .border(Ink.lineWidth, Ink.line, cardShape),
+                    ) { cardInner() }
                 }
             }
             Spacer(Modifier.height(16.dp))

@@ -1,0 +1,272 @@
+package com.onemorethink.liquidglass.controls
+
+import android.os.Build
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.engine.GlassLight
+import com.onemorethink.liquidglass.engine.GlassSprings
+import com.onemorethink.liquidglass.engine.LocalGlassIsDark
+import com.onemorethink.liquidglass.engine.LocalGlassSurfaceColor
+import com.onemorethink.liquidglass.engine.Spring
+import com.onemorethink.liquidglass.engine.clamp
+import com.onemorethink.liquidglass.engine.stepSpring
+import com.onemorethink.liquidglass.engine.toRgb
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.max
+
+enum class GlassSwitchSize(val heightDp: Float) {
+    Sm(22f),
+    Md(28f),
+    Lg(36f),
+}
+
+/**
+ * Verb: **Flip** — 1:1 port of `controls/Switch.tsx`.
+ * On/off switch (`TRACK = 137 × 60`, `KNOB = 81 × 51`) whose frosted knob swells into clear
+ * refracting glass (`lensScale = 1.55`) as it crosses the track, with flick velocity detection.
+ */
+@Composable
+fun GlassSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    description: String? = null,
+    size: GlassSwitchSize = GlassSwitchSize.Md,
+    accentColor: Color? = null,
+    disabled: Boolean = false,
+    lensScale: Float = 1.55f,
+    refraction: Float = 26f,
+    knobBounce: Float = 0.3f,
+) {
+    val isDark = LocalGlassIsDark.current
+    val surfaceColor = LocalGlassSurfaceColor.current
+    val tokens = ControlTokens.forTheme(isDark)
+    val density = LocalDensity.current.density
+
+    val trackW = 137f
+    val trackH = 60f
+    val knobW = 81f
+    val knobH = 51f
+    val pad = (trackH - knobH) / 2f // 4.5
+    val travel = trackW - knobW - 2f * pad // 47
+    val marginX = 60f
+    val marginTop = 50f
+    val marginBottom = 130f
+    val unitDp = size.heightDp / trackH
+
+    val posSpring = remember { Spring(if (checked) 1f else 0f, 0f) }
+    val pressSpring = remember { Spring(0f, 0f) }
+    val lightSpring = remember { Spring(0f, 0f) }
+    var pressed by remember { mutableStateOf(false) }
+    var dragPos by remember { mutableStateOf<Float?>(null) }
+    var frameTick by remember { mutableLongStateOf(0L) }
+
+    val layer = rememberGraphicsLayer()
+    val shader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ControlGlassShader.create() else null
+    }
+
+    val targetPos = dragPos ?: if (checked) 1f else 0f
+    val needsTick = pressed || dragPos != null ||
+        abs(posSpring.x - targetPos) > 5e-4f || abs(posSpring.v) > 0.005f ||
+        abs(pressSpring.x) > 5e-4f || abs(pressSpring.v) > 0.005f ||
+        abs(lightSpring.x) > 5e-4f
+
+    LaunchedEffect(needsTick, targetPos, pressed, dragPos, knobBounce) {
+        if (!needsTick) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = now
+
+                val isDragging = dragPos != null
+                val mPos = if (isDragging) {
+                    stepSpring(posSpring, dragPos ?: targetPos, 40f, 1f, dt)
+                } else {
+                    stepSpring(posSpring, if (checked) 1f else 0f, 15f, clamp(1f - knobBounce, 0.05f, 1f), dt)
+                }
+                val travelling = !isDragging && abs(posSpring.x - (if (checked) 1f else 0f)) > 0.08f
+                val mPress = stepSpring(pressSpring, if (pressed || travelling) 1f else 0f, GlassSprings.Press, dt)
+                val lOmega = (2f * PI.toFloat()) / if (pressed) GlassLight.RISE else GlassLight.FADE
+                val lZeta = if (pressed) clamp(1f - GlassLight.RISE_BOUNCE, 0.05f, 1f) else 1f
+                val mLight = stepSpring(lightSpring, if (pressed && GlassLight.on) 1f else 0f, lOmega, lZeta, dt)
+
+                frameTick++
+                if (!mPos && !mPress && !mLight && !pressed && dragPos == null) return@withFrameNanos
+            }
+            if (!pressed && dragPos == null &&
+                abs(posSpring.x - (if (checked) 1f else 0f)) <= 5e-4f && abs(posSpring.v) <= 0.005f &&
+                abs(pressSpring.x) <= 5e-4f && abs(pressSpring.v) <= 0.005f && abs(lightSpring.x) <= 5e-4f
+            ) break
+        }
+    }
+
+    Row(
+        modifier = modifier.alpha(if (disabled) 0.4f else 1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = (trackW * unitDp).dp, height = size.heightDp.dp)
+                .pointerInput(disabled, checked, unitDp) {
+                    if (disabled) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        val downX = down.position.x / density
+                        val startPos = posSpring.x
+                        var moved = false
+                        val samples = ArrayDeque<Pair<Long, Float>>()
+                        samples.addLast(System.currentTimeMillis() to downX)
+
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id }
+                            if (ch == null || !ch.pressed) {
+                                pressed = false
+                                val nowMs = System.currentTimeMillis()
+                                val finalDrag = dragPos
+                                dragPos = null
+                                if (!moved) {
+                                    onCheckedChange(!checked)
+                                } else {
+                                    // Flick detection (`FLICK = { speed: 0.11, window: 80 }`)
+                                    val oldest = samples.firstOrNull { nowMs - it.first <= 160L } ?: samples.firstOrNull()
+                                    val newest = samples.lastOrNull()
+                                    val dtMs = if (oldest != null && newest != null) newest.first - oldest.first else 0L
+                                    val speed = if (dtMs in 5L..160L && oldest != null && newest != null) {
+                                        (newest.second - oldest.second) / dtMs.toFloat()
+                                    } else {
+                                        0f
+                                    }
+                                    val next = if (abs(speed) >= 0.11f) speed > 0f else (finalDrag ?: 0f) > 0.5f
+                                    if (next != checked) onCheckedChange(next)
+                                }
+                                break
+                            }
+                            val curX = ch.position.x / density
+                            val dx = curX - downX
+                            if (!moved && abs(dx) > 3f) moved = true
+                            if (moved) {
+                                ch.consume()
+                                dragPos = clamp(startPos + dx / max(travel * unitDp, 1f))
+                                val nowMs = System.currentTimeMillis()
+                                samples.addLast(nowMs to curX)
+                                while (samples.size > 8 && nowMs - samples.first().first > 120L) samples.removeFirst()
+                            }
+                        }
+                    }
+                }
+                .drawBehind {
+                    @Suppress("UNUSED_VARIABLE")
+                    val t = frameTick
+                    val k = (knobH * lensScale) / 120f
+                    val opt = scaleControlOptics(ControlOptics.SliderDefaults, k).copy(
+                        refraction = refraction,
+                        cornerRadius = 999f,
+                    )
+                    val cx = marginX + pad + knobW / 2f + posSpring.x * travel
+                    val cy = marginTop + trackH / 2f
+                    val lens = pressedControlLens(
+                        press = pressSpring.x,
+                        restW = knobW,
+                        restH = knobH,
+                        lensW = knobW * lensScale,
+                        lensH = knobH * lensScale,
+                        frostAtRest = 1f,
+                        o = opt,
+                        x = cx,
+                        y = cy,
+                        frostCenter = ControlTokens.WhiteFrostCenter,
+                        frostEdge = ControlTokens.WhiteFrostEdge,
+                    )
+                    val canvasWDp = (trackW + 2f * marginX) * unitDp
+                    val canvasHDp = (trackH + marginTop + marginBottom) * unitDp
+                    val fillColor = accentColor ?: tokens.accent
+                    val lightSpanDu = clamp(GlassLight.SIZE * 2f * max(lens.hx, lens.hy) * unitDp, GlassLight.SIZE_MIN, GlassLight.SIZE_MAX) / unitDp
+                    val lightAmt = clamp(lightSpring.x) * (if (isDark) GlassLight.STRENGTH_DARK else GlassLight.STRENGTH)
+
+                    drawControlGlass(
+                        canvasWidthDp = canvasWDp,
+                        canvasHeightDp = canvasHDp,
+                        offsetXDp = -marginX * unitDp,
+                        offsetYDp = -marginTop * unitDp,
+                        unitDp = unitDp,
+                        lens = lens,
+                        tokens = tokens,
+                        surfaceRgb = surfaceColor.toRgb(),
+                        layer = layer,
+                        shader = shader,
+                        lightRDu = lightSpanDu,
+                        lightAmt = lightAmt,
+                    ) {
+                        val uPx = unitDp * density
+                        val tx = marginX * uPx
+                        val ty = marginTop * uPx
+                        val tw = trackW * uPx
+                        val th = trackH * uPx
+                        val rad = CornerRadius(th / 2f, th / 2f)
+
+                        drawRoundRect(
+                            color = tokens.track,
+                            topLeft = Offset(tx, ty),
+                            size = Size(tw, th),
+                            cornerRadius = rad,
+                        )
+                        val op = clamp(posSpring.x)
+                        if (op > 0.005f) {
+                            drawRoundRect(
+                                color = fillColor.copy(alpha = op),
+                                topLeft = Offset(tx, ty),
+                                size = Size(tw, th),
+                                cornerRadius = rad,
+                            )
+                        }
+                    }
+                },
+        )
+
+        if (label != null || description != null) {
+            Column {
+                if (label != null) {
+                    Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tokens.text)
+                }
+                if (description != null) {
+                    Text(text = description, fontSize = 12.sp, color = tokens.textMuted)
+                }
+            }
+        }
+    }
+}

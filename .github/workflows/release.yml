@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.25)'
+        description: 'Release tag (e.g. v1.0.26)'
         required: true
-        default: 'v1.0.25'
+        default: 'v1.0.26'
       version_code:
         description: 'Android versionCode'
         required: true
-        default: '24'
+        default: '26'
   push:
     tags:
       - 'v*'
@@ -90,9 +90,10 @@ jobs:
           body: |
             ## Wusper ETA ${{ env.TAG }}
 
-            - 新增「液態玻璃」介面設計（參考 liquidglass.onemorethink.dev）：全面重做光學折射玻璃元件、鏡面高光、流體懸浮頂欄與彈性折射透鏡底欄
-            - 切換至液態玻璃設計時自動停用色調主題，維持純淨光學玻璃視覺層次
-            - 同步支援首次引導精靈與設定頁即時預覽與切換
+            - 完全重做「液態玻璃」設計，引入原版 `:liquid-glass`（`com.onemorethink.liquidglass`）AGSL 即時背景折射渲染引擎，全面取代舊版仿製元件
+            - 嚴格採用 `SitePalettes` 淺色 / 深色建築網格舞台（`#ECECEE` / `#121315`、`FineArchitecturalGrid`）與高對比字色，徹底修正暗底暗字與背景外溢問題
+            - 全站升級真實光學玻璃元件：`GlassBackdropHost` 即時捲動折射頂欄與 5 格 `GlassLensContainer` 放大折射底欄、`GlassCard`、`GlassButton`、`GlassTabs`、`GlassInput`、`GlassDialog`、`GlassCheckbox` 與 `GlassSwitch`
+            - 僅於液態玻璃模式啟用玻璃舞台與著色器，其餘風格完全獨立無干擾
             - 包含正式簽名 APK 與 Android App Bundle (.aab)
           files: |
             ${{ env.APK_OUT }}

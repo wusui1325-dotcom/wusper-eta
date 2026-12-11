@@ -29,10 +29,10 @@ android {
         targetSdk = 36
         versionCode = (findProperty("versionCode") as String?)?.toIntOrNull()
             ?: System.getenv("VERSION_CODE")?.toIntOrNull()
-            ?: 25
+            ?: 26
         versionName = (findProperty("versionName") as String?)
             ?: System.getenv("VERSION_NAME")
-            ?: "1.0.25"
+            ?: "1.0.26"
         buildConfigField("String", "MAPS_API_KEY", "\"${prop("MAPS_API_KEY")}\"")
         manifestPlaceholders["MAPS_API_KEY"] = propRaw("MAPS_API_KEY")
     }
@@ -113,7 +113,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.animation)
     implementation(libs.compose.material3)
-    implementation(project(":liquid-glass-ui"))
+    implementation(project(":liquid-glass"))
     implementation(libs.maps)
     testImplementation(libs.junit)
 }
