@@ -308,8 +308,8 @@ fun GlassRangeSlider(
                     .drawBehind {
                         @Suppress("UNUSED_VARIABLE")
                         val t = frameTick
-                        val wDp = size.width / density
-                        val hDp = size.height / density
+                        val wDp = this.size.width / density
+                        val hDp = this.size.height / density
                         val lengthDu = max(wDp / unitDp, 1f)
 
                         val fullOpt = ControlOptics.SliderDefaults.copy(
@@ -351,7 +351,7 @@ fun GlassRangeSlider(
                             surfaceColor.value.toLong() * 37L +
                             fillColor.value.toLong() * 41L +
                             (sim.valueSpring.x * 10000f).roundToInt().toLong() * 43L +
-                            size.width.roundToInt().toLong() * 53L +
+                            this.size.width.roundToInt().toLong() * 53L +
                             refraction.toBits().toLong() * 59L +
                             dispersion.toBits().toLong() * 61L
 

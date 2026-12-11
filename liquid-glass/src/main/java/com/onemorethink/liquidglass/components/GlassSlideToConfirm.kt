@@ -556,8 +556,8 @@ fun GlassSlideToConfirm(
             .drawBehind {
                 @Suppress("UNUSED_VARIABLE")
                 val tick = frameTick
-                val wDp = size.width / density
-                val hDp = size.height / density
+                val wDp = this.size.width / density
+                val hDp = this.size.height / density
                 val travelDp = max(wDp - hDp, 1f)
                 val pFrac = clamp(sim.x.x / travelDp)
                 val c = clamp(sim.collapse.x)

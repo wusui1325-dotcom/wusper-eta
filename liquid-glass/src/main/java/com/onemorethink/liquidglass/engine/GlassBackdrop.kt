@@ -423,7 +423,7 @@ fun DrawScope.drawGlassLens(
                 }
             } catch (_: Throwable) {
                 cache?.invalidate()
-                drawGlassFallback(spec, padLeftPx, padTopPx)
+                drawGlassLensFallback(spec, padLeftPx, padTopPx)
                 return
             }
             if (cache != null) {
