@@ -190,4 +190,12 @@
     <string name="ob_replay">重看首次引導精靈</string>
     <string name="theme_google_ai_era">Google AI Era Design</string>
     <string name="theme_google_ai_era_sub">純霧面無框畫布、霧面藍強調與柔和能量光暈</string>
+    <string name="update_available">有新版本可用，點擊前往更新</string>
+    <string name="update_go">前往更新</string>
+    <string name="update_dismiss">關閉更新提醒</string>
+    <string name="liquid_glass_warning">此為實驗性設計，極大可能造成手機嚴重卡頓或卡死，請謹慎開啟</string>
+    <string name="liquid_glass_confirm_title">開啟液態玻璃？</string>
+    <string name="liquid_glass_confirm">仍要開啟</string>
+    <string name="liquid_glass_cancel">取消</string>
+    <string name="design_elder_hint">大字、少細節、突出班次同到站時間，適合長者</string>
 </resources>

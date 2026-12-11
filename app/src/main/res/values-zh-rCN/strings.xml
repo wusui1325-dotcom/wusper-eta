@@ -188,4 +188,12 @@
     <string name="ob_replay">重看首次引导向导</string>
     <string name="theme_google_ai_era">Google AI Era Design</string>
     <string name="theme_google_ai_era_sub">纯雾面无框画布、雾面蓝强调与柔和能量光晕</string>
+    <string name="update_available">有新版本可用，点击前往更新</string>
+    <string name="update_go">前往更新</string>
+    <string name="update_dismiss">关闭更新提醒</string>
+    <string name="liquid_glass_warning">此為實驗性設計，極大可能造成手機嚴重卡頓或卡死，請謹慎開啟</string>
+    <string name="liquid_glass_confirm_title">开启液态玻璃？</string>
+    <string name="liquid_glass_confirm">仍要开启</string>
+    <string name="liquid_glass_cancel">取消</string>
+    <string name="design_elder_hint">大字、少细节、突出班次和到站时间，适合长者</string>
 </resources>

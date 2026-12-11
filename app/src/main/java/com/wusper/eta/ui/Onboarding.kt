@@ -412,6 +412,7 @@ internal fun ThemeSwatch(c1: Color, c2: Color, c3: Color) {
 @Composable
 private fun DesignStep() {
     val context = LocalContext.current
+    LiquidGlassConfirmDialog(context)
     val current = Ink.designStyle
     Column(
         Modifier
@@ -431,35 +432,35 @@ private fun DesignStep() {
             subtitle = stringResource(R.string.design_standard_sub),
             selected = current == DesignStyle.Standard,
             leading = { DesignIconBadge(Glyphs.design, current == DesignStyle.Standard) },
-        ) { UiPrefs.setDesignStyle(context, DesignStyle.Standard) }
+        ) { DesignGate.request(context, DesignStyle.Standard) }
 
         WizardOptionCard(
             title = stringResource(R.string.design_frameless),
             subtitle = stringResource(R.string.design_frameless_sub),
             selected = current == DesignStyle.Frameless,
             leading = { DesignIconBadge(Glyphs.frameless, current == DesignStyle.Frameless) },
-        ) { UiPrefs.setDesignStyle(context, DesignStyle.Frameless) }
+        ) { DesignGate.request(context, DesignStyle.Frameless) }
 
         WizardOptionCard(
             title = stringResource(R.string.design_elder),
             subtitle = stringResource(R.string.design_elder_sub),
             selected = current == DesignStyle.SimpleElder,
             leading = { DesignIconBadge(Glyphs.elder, current == DesignStyle.SimpleElder) },
-        ) { UiPrefs.setDesignStyle(context, DesignStyle.SimpleElder) }
+        ) { DesignGate.request(context, DesignStyle.SimpleElder) }
 
         WizardOptionCard(
             title = stringResource(R.string.design_material),
             subtitle = stringResource(R.string.design_material_sub),
             selected = current == DesignStyle.Material,
             leading = { DesignIconBadge(Glyphs.material, current == DesignStyle.Material) },
-        ) { UiPrefs.setDesignStyle(context, DesignStyle.Material) }
+        ) { DesignGate.request(context, DesignStyle.Material) }
 
         WizardOptionCard(
             title = stringResource(R.string.design_liquid_glass),
             subtitle = stringResource(R.string.design_liquid_glass_sub),
             selected = current == DesignStyle.LiquidGlass,
             leading = { DesignIconBadge(Glyphs.liquidGlass, current == DesignStyle.LiquidGlass) },
-        ) { UiPrefs.setDesignStyle(context, DesignStyle.LiquidGlass) }
+        ) { DesignGate.request(context, DesignStyle.LiquidGlass) }
 
         Spacer(Modifier.height(2.dp))
         LiveMiniPreviewCard()

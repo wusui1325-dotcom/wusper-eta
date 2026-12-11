@@ -188,4 +188,12 @@
     <string name="ob_replay">Replay welcome wizard</string>
     <string name="theme_google_ai_era">Google AI Era Design</string>
     <string name="theme_google_ai_era_sub">Pure matte frameless canvas, soft cobalt accent and ambient glow</string>
+    <string name="update_available">Update available — tap to update</string>
+    <string name="update_go">Update</string>
+    <string name="update_dismiss">Dismiss update notice</string>
+    <string name="liquid_glass_warning">此為實驗性設計，極大可能造成手機嚴重卡頓或卡死，請謹慎開啟</string>
+    <string name="liquid_glass_confirm_title">Enable Liquid Glass?</string>
+    <string name="liquid_glass_confirm">Enable</string>
+    <string name="liquid_glass_cancel">Cancel</string>
+    <string name="design_elder_hint">Large type, fewer details, key arrival info — for elderly users</string>
 </resources>

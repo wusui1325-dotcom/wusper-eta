@@ -45,6 +45,7 @@ import com.wusper.eta.data.UiPrefs
 @Composable
 fun SettingsPane(model: AppModel) {
     val context = LocalContext.current
+    LiquidGlassConfirmDialog(context)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.locateGranted()
     }
@@ -160,32 +161,32 @@ fun SettingsPane(model: AppModel) {
                 label = stringResource(R.string.design_standard),
                 selected = Ink.designStyle == DesignStyle.Standard,
                 trailing = null,
-            ) { UiPrefs.setDesignStyle(context, DesignStyle.Standard) }
+            ) { DesignGate.request(context, DesignStyle.Standard) }
             StreamlinedRowButton(
                 icon = Glyphs.frameless,
                 label = stringResource(R.string.design_frameless),
                 selected = Ink.designStyle == DesignStyle.Frameless,
                 trailing = null,
-            ) { UiPrefs.setDesignStyle(context, DesignStyle.Frameless) }
+            ) { DesignGate.request(context, DesignStyle.Frameless) }
             StreamlinedRowButton(
                 icon = Glyphs.elder,
                 label = stringResource(R.string.design_elder),
                 selected = Ink.designStyle == DesignStyle.SimpleElder,
                 trailing = null,
-            ) { UiPrefs.setDesignStyle(context, DesignStyle.SimpleElder) }
+            ) { DesignGate.request(context, DesignStyle.SimpleElder) }
             StreamlinedRowButton(
                 icon = Glyphs.material,
                 label = stringResource(R.string.design_material),
                 selected = Ink.designStyle == DesignStyle.Material,
                 trailing = null,
-            ) { UiPrefs.setDesignStyle(context, DesignStyle.Material) }
+            ) { DesignGate.request(context, DesignStyle.Material) }
             StreamlinedRowButton(
                 icon = Glyphs.liquidGlass,
                 label = stringResource(R.string.design_liquid_glass),
                 subtitle = stringResource(R.string.design_liquid_glass_sub),
                 selected = Ink.designStyle == DesignStyle.LiquidGlass,
                 trailing = null,
-            ) { UiPrefs.setDesignStyle(context, DesignStyle.LiquidGlass) }
+            ) { DesignGate.request(context, DesignStyle.LiquidGlass) }
 
             Spacer(Modifier.height(8.dp))
             Hair()
