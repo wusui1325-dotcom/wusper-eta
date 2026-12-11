@@ -1,10 +1,12 @@
 package com.wusper.eta.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -20,7 +22,7 @@ fun operatorLogoRes(co: String): Int? = when (co.uppercase()) {
     "DB" -> R.drawable.ic_op_db
     "PI" -> R.drawable.ic_op_pi
     "XB", "KCB" -> R.drawable.ic_op_xb
-    else -> null // GMB: no verified real logo asset yet; keep glyph fallback
+    else -> null // GMB: no verified universal mark; keep glyph
 }
 
 fun operatorFallbackGlyph(co: String): ImageVector = when (co.uppercase()) {
@@ -43,7 +45,10 @@ fun OperatorMark(
         Image(
             painter = painterResource(res),
             contentDescription = null,
-            modifier = Modifier.size(size),
+            modifier = Modifier
+                .height(size)
+                .wrapContentWidth(),
+            contentScale = ContentScale.FillHeight,
         )
     } else {
         Glyph(operatorFallbackGlyph(co), null, tint, size)

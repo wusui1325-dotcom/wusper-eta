@@ -567,7 +567,11 @@ private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> 
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(icon, null, Ink.black, 17.dp)
+            if (item.line.isBlank() && item.co.isNotBlank() && item.co != "LRT" && item.co != "MTR") {
+                OperatorMark(item.co, Ink.black, 16.dp)
+            } else {
+                Glyph(icon, null, Ink.black, 16.dp)
+            }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 BasicText(
