@@ -66,6 +66,7 @@ import com.onemorethink.liquidglass.controls.GlassCheckboxShape
 import com.onemorethink.liquidglass.controls.GlassCheckboxSize
 import com.onemorethink.liquidglass.controls.GlassSwitch
 import com.onemorethink.liquidglass.controls.GlassSwitchSize
+import com.onemorethink.liquidglass.effects.GlassSweepHost
 import com.onemorethink.liquidglass.engine.GlassBackdropHost
 import com.onemorethink.liquidglass.engine.GlassBackdropState
 import com.onemorethink.liquidglass.engine.GlassCohesionRegistry
@@ -272,13 +273,15 @@ fun LiquidGlassRootScene(
         return
     }
     val palette = LocalLiquidGlassPalette.current
-    GlassBackdropHost(
-        modifier = modifier.fillMaxSize(),
-        surfaceColor = palette.stage,
-        isDark = palette.isDark,
-        backdrop = { LiquidGlassArchitecturalCanvas() },
-        overlay = content,
-    )
+    GlassSweepHost(modifier = modifier.fillMaxSize()) {
+        GlassBackdropHost(
+            modifier = Modifier.fillMaxSize(),
+            surfaceColor = palette.stage,
+            isDark = palette.isDark,
+            backdrop = { LiquidGlassArchitecturalCanvas() },
+            overlay = content,
+        )
+    }
 }
 
 /**
@@ -598,62 +601,72 @@ fun LiquidGlassDock(
                 highlightColor = pillBg,
                 surfaceColor = palette.stage,
                 state = lensState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(padDp.dp),
+                modifier = Modifier.fillMaxWidth(),
                 trackContent = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(padDp.dp),
                     ) {
-                        liquidDockItems.forEach { item ->
-                            val selected = item.tab == tab
-                            val fg = if (selected && !lensState.isTraveling) selectedInk else unselectedInk
-                            val label = stringResource(item.labelRes)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onGloballyPositioned { coords ->
-                                        val p = coords.positionInParent()
-                                        val w = coords.size.width / density
-                                        val h = coords.size.height / density
-                                        slotMap[item.tab] = GlassLensSlot(
-                                            key = item.tab,
-                                            cxDp = p.x / density + w / 2f + padDp,
-                                            cyDp = p.y / density + h / 2f + padDp,
-                                            wDp = w,
-                                            hDp = h,
-                                            radiusDp = null,
-                                        )
-                                    }
-                                    .height(itemHeight)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (selected && !lensState.isMoving) pillBg else Color.Transparent)
-                                    .clickable(
-                                        interactionSource = remember(item.tab) { MutableInteractionSource() },
-                                        indication = null,
-                                    ) { onSelect(item.tab) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DockTabGlyphAndLabel(item.icon, label, fg)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            liquidDockItems.forEach { item ->
+                                val selected = item.tab == tab
+                                val fg = if (selected && !lensState.active) selectedInk else unselectedInk
+                                val label = stringResource(item.labelRes)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onGloballyPositioned { coords ->
+                                            val p = coords.positionInParent()
+                                            val w = coords.size.width / density
+                                            val h = coords.size.height / density
+                                            slotMap[item.tab] = GlassLensSlot(
+                                                key = item.tab,
+                                                cxDp = p.x / density + w / 2f + padDp,
+                                                cyDp = p.y / density + h / 2f + padDp,
+                                                wDp = w,
+                                                hDp = h,
+                                                radiusDp = null,
+                                            )
+                                        }
+                                        .height(itemHeight)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (selected && !lensState.active) pillBg else Color.Transparent)
+                                        .clickable(
+                                            interactionSource = remember(item.tab) { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { onSelect(item.tab) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DockTabGlyphAndLabel(item.icon, label, fg)
+                                }
                             }
                         }
                     }
                 },
                 selectedOverlayContent = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(padDp.dp),
                     ) {
-                        liquidDockItems.forEach { item ->
-                            val label = stringResource(item.labelRes)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(itemHeight),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DockTabGlyphAndLabel(item.icon, label, selectedInk)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            liquidDockItems.forEach { item ->
+                                val label = stringResource(item.labelRes)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(itemHeight),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DockTabGlyphAndLabel(item.icon, label, selectedInk)
+                                }
                             }
                         }
                     }

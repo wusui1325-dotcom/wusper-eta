@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -113,7 +114,11 @@ fun GlassRangeSlider(
     val lightSpring = remember { Spring(0f, 0f) }
     var stretch by remember { mutableFloatStateOf(0f) }
     var pressed by remember { mutableStateOf(false) }
-    var areaWDp by remember { mutableFloatStateOf(240f) }
+    val widthHolder = remember { object { var widthDp = 240f } }
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentRange by rememberUpdatedState(valueRange)
+    val currentStep by rememberUpdatedState(step)
     var frameTick by remember { mutableLongStateOf(0L) }
 
     val layer = rememberGraphicsLayer()
@@ -126,14 +131,15 @@ fun GlassRangeSlider(
         abs(pressSpring.x) > 5e-4f || abs(pressSpring.v) > 0.005f ||
         abs(lightSpring.x) > 5e-4f || abs(stretch) > 1e-4f
 
-    LaunchedEffect(needsTick, targetFraction, pressed, areaWDp) {
+    LaunchedEffect(needsTick, targetFraction, pressed) {
         if (!needsTick) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
+            var keepRunning = false
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = now
-                val lengthDu = max(areaWDp / unitDp, 1f)
+                val lengthDu = max(widthHolder.widthDp / unitDp, 1f)
                 val mVal = stepSpring(valueSpring, targetFraction, max(motionSmoothing, 0.01f), 1f, dt)
                 val mPress = stepSpring(pressSpring, if (pressed) 1f else 0f, max(pressSpeed, 0.01f), clamp(1f - pressBounce, 0.05f, 1f), dt)
                 val lSpecOmega = (2f * PI.toFloat()) / if (pressed) GlassLight.RISE else GlassLight.FADE
@@ -146,23 +152,23 @@ fun GlassRangeSlider(
                 if (abs(stretch) < 1e-4f && !mVal) stretch = 0f
 
                 frameTick++
-                if (!mVal && !mPress && !mLight && !pressed && stretch == 0f) return@withFrameNanos
+                keepRunning = mVal || mPress || mLight || pressed || stretch != 0f
             }
-            if (!pressed && abs(valueSpring.x - targetFraction) <= 5e-4f && abs(valueSpring.v) <= 0.005f &&
-                abs(pressSpring.x) <= 5e-4f && abs(pressSpring.v) <= 0.005f &&
-                abs(lightSpring.x) <= 5e-4f && abs(stretch) <= 1e-4f
-            ) break
+            if (!keepRunning) break
         }
     }
 
-    fun quantize(frac: Float): Float {
-        val raw = valueRange.start + clamp(frac) * span
-        val stepped = if (step > 0f) {
-            valueRange.start + ((raw - valueRange.start) / step).roundToInt() * step
+    fun quantizeLatest(frac: Float): Float {
+        val r = currentRange
+        val st = currentStep
+        val sp = max(r.endInclusive - r.start, 1e-4f)
+        val raw = r.start + clamp(frac) * sp
+        val stepped = if (st > 0f) {
+            r.start + ((raw - r.start) / st).roundToInt() * st
         } else {
             raw
         }
-        return clamp(stepped, valueRange.start, valueRange.endInclusive)
+        return clamp(stepped, r.start, r.endInclusive)
     }
 
     Column(
@@ -210,22 +216,27 @@ fun GlassRangeSlider(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(areaHDp.dp)
-                    .onSizeChanged { areaWDp = max(it.width / density, 1f) }
-                    .pointerInput(disabled, valueRange, step, areaWDp, value) {
+                    .height(max(areaHDp, 44f).dp)
+                    .onSizeChanged { widthHolder.widthDp = max(it.width / density, 1f) }
+                    .pointerInput(disabled) {
                         if (disabled) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             pressed = true
+                            val wDp = max(widthHolder.widthDp, 1f)
                             val downX = down.position.x / density
-                            val lengthDu = max(areaWDp / unitDp, 1f)
-                            val curFrac = clamp((value - valueRange.start) / span)
+                            val downY = down.position.y / density
+                            val r = currentRange
+                            val sp = max(r.endInclusive - r.start, 1e-4f)
+                            val curFrac = clamp((currentValue - r.start) / sp)
+                            val lengthDu = max(wDp / unitDp, 1f)
                             val gx = curFrac * lengthDu
                             var startFraction = curFrac
-                            if (abs(downX / unitDp - gx) > (restW / 2f) + 8f) {
-                                startFraction = clamp(downX / max(areaWDp, 1f))
-                                onValueChange(quantize(startFraction))
+                            if (abs(downX / unitDp - gx) > (restW / 2f) + 12f) {
+                                startFraction = clamp(downX / wDp)
+                                currentOnValueChange(quantizeLatest(startFraction))
                             }
+                            down.consume()
                             var moved = false
                             while (true) {
                                 val ev = awaitPointerEvent()
@@ -235,12 +246,14 @@ fun GlassRangeSlider(
                                     break
                                 }
                                 val curX = ch.position.x / density
+                                val curY = ch.position.y / density
                                 val dx = curX - downX
-                                if (!moved && abs(dx) > 3f) moved = true
+                                val dy = curY - downY
+                                if (!moved && (abs(dx) > 2f || abs(dx) >= abs(dy))) moved = true
                                 if (moved) {
                                     ch.consume()
-                                    val nextFrac = clamp(startFraction + dx / max(areaWDp, 1f))
-                                    onValueChange(quantize(nextFrac))
+                                    val nextFrac = clamp(startFraction + dx / max(widthHolder.widthDp, 1f))
+                                    currentOnValueChange(quantizeLatest(nextFrac))
                                 }
                             }
                         }

@@ -86,25 +86,26 @@ data class SweepTune(
     companion object {
         val Default = SweepTune()
 
-        /** Exact `LANDING_TURN` overrides from `src/site/landing-turn.ts`. */
+        /** Exact `LANDING_TURN` overrides from `src/site/landing-turn.ts` (`beat = 380ms`, `sink = 1`). */
         val LandingTurn = SweepTune(
             look = SweepLook.Wave,
-            gatherMs = 340f,
-            beatMs = 140f,
-            snapMs = 260f,
+            gatherMs = 260f,
+            beatMs = 380f,
+            snapMs = 240f,
             sink = 1f,
             cosinePalette = WavePalettes.DefaultSweepCosine,
         )
 
-        /** Exact `TURN` + `PALETTE.dark` from `src/site/theme.ts`. */
+        /** Exact `TURN` + `PALETTE.dark / PALETTE.light` from `src/site/theme.ts` (`gather = 620`, `run = 2700`, `release = 220`, `soft = 1.2`, `dusk = 0.09`). */
         fun themeTurn(toDark: Boolean) = SweepTune(
             look = SweepLook.Band,
-            gatherMs = 180f,
+            gatherMs = 620f,
             hold = 1f,
             strike = 1f,
-            snapMs = 140f,
+            snapMs = 0f, // anticipate (`hold >= strike`): no extra blow after 620ms lean!
             releaseMs = 220f,
-            runMs = 1150f,
+            runMs = 2700f,
+            peek = 0.08f,
             tight = 28f,
             curve = 0.12f,
             alpha = 1.1f,
@@ -126,20 +127,24 @@ class GlassSweepController(
     private val scope: CoroutineScope,
     internal val rootLayer: GraphicsLayer,
 ) {
-    internal var rootSizePx by mutableStateOf(IntSize.Zero)
+    internal var rootSizePx: IntSize = IntSize.Zero
     internal var density: Float = 3f
 
     // Active Gather / Lean state
     internal var gatherFrame by mutableStateOf(GatherFrame(active = false))
 
     // Active Wave / Band transition state
+    internal var captureRequested by mutableStateOf(false)
     internal var sweepActive by mutableStateOf(false)
     internal var sweepLook by mutableStateOf(SweepLook.Wave)
     internal var sweepFrom by mutableStateOf(SweepFrom.Center)
     internal var sweepOriginPx by mutableStateOf(Offset.Zero)
     internal var sweepTune by mutableStateOf(SweepTune.Default)
     internal var sweepProgress by mutableFloatStateOf(0f)
+    internal var sweepFade by mutableFloatStateOf(1f)
     internal var sweepTimeSec by mutableFloatStateOf(0f)
+    internal var sweepHueSeed by mutableFloatStateOf(0.15f)
+    internal var sweepLeanRelease by mutableFloatStateOf(0f)
     internal var waveStyle by mutableStateOf(WaveStyle.defaultFor(WaveType.Center))
     internal var waveType by mutableStateOf(WaveType.Center)
     internal var waveFront by mutableStateOf<WaveFront?>(null)
@@ -212,7 +217,7 @@ class GlassSweepController(
     /**
      * `sweepPage(...)`: leans the screen inward while [work] runs, snaps into a blow, captures the
      * outgoing screen into a GPU `BitmapShader`, invokes [onChange] to swap screens or theme, and
-     * sweeps the live incoming screen behind a Distortion Wave or Cosine Band!
+     * sweeps the live incoming screen behind a Distortion Wave or 1:1 Cosine Band!
      */
     fun sweep(
         from: SweepFrom = SweepFrom.Center,
@@ -236,49 +241,56 @@ class GlassSweepController(
             }
             val spanPx = min(w, h).coerceAtLeast(320f)
 
-            // Phase 1: Waiting lean + optional async work
+            // Phase 1: Waiting lean (`gatherMs + beatMs`) + optional async work
             val leanStart = gatherFrame.gather
             val workJob = if (work != null) launch { work() } else null
             val waitStart = withFrameNanos { it }
             val minWaitMs = tune.gatherMs + tune.beatMs
-            while (true) {
-                val elapsed = withFrameNanos { (it - waitStart) / 1_000_000f }
-                val pull = clamp(elapsed / max(minWaitMs, 1f))
-                val g = leanStart + max(0f, tune.hold - leanStart) * easeSmooth(pull) * pull
-                gatherFrame = GatherFrame(
-                    active = true,
-                    originXPx = origin.x,
-                    originYPx = origin.y,
-                    spanPx = spanPx,
-                    gather = g,
-                    haze = min(1f, g * 0.65f),
-                )
-                if (elapsed >= minWaitMs && (workJob == null || workJob.isCompleted)) break
+            if (minWaitMs > 0f || workJob != null) {
+                while (true) {
+                    val elapsed = withFrameNanos { (it - waitStart) / 1_000_000f }
+                    val pull = if (minWaitMs > 0f) clamp(elapsed / minWaitMs) else 1f
+                    val g = leanStart + max(0f, tune.hold - leanStart) * easeSmooth(pull)
+                    gatherFrame = GatherFrame(
+                        active = true,
+                        originXPx = origin.x,
+                        originYPx = origin.y,
+                        spanPx = spanPx,
+                        gather = g,
+                        haze = min(1f, g * 0.65f),
+                    )
+                    if (elapsed >= minWaitMs && (workJob == null || workJob.isCompleted)) break
+                }
             }
 
-            // Phase 2: Blow / Snap peak
+            // Phase 2: Blow / Snap peak (skipped for anticipate turns where hold >= strike or snapMs == 0)
             val snapFrom = gatherFrame.gather
             val top = max(tune.strike, snapFrom)
-            val snapStart = withFrameNanos { it }
-            while (tune.snapMs > 0f) {
-                val elapsed = withFrameNanos { (it - snapStart) / 1_000_000f }
-                val blow = clamp(elapsed / tune.snapMs)
-                val g = snapFrom + (top - snapFrom) * (1f - (1f - blow).pow(3f))
-                gatherFrame = gatherFrame.copy(
-                    gather = g,
-                    haze = clamp(0.65f + 0.35f * easeSmooth(blow)),
-                )
-                if (blow >= 1f) break
+            if (tune.snapMs > 0f && top > snapFrom + 0.01f) {
+                val snapStart = withFrameNanos { it }
+                while (true) {
+                    val elapsed = withFrameNanos { (it - snapStart) / 1_000_000f }
+                    val blow = clamp(elapsed / tune.snapMs)
+                    val g = snapFrom + (top - snapFrom) * (1f - (1f - blow).pow(3f))
+                    gatherFrame = gatherFrame.copy(
+                        gather = g,
+                        haze = clamp(0.65f + 0.35f * easeSmooth(blow)),
+                    )
+                    if (blow >= 1f) break
+                }
             }
 
-            // Capture outgoing screen ONCE into BitmapShader for GPU blending
+            // Capture outgoing screen cleanly ONCE into BitmapShader for GPU blending
+            val peakLean = gatherFrame.gather
             gatherFrame = GatherFrame(active = false)
-            withFrameNanos { } // let one clean frame draw before snapshot
+            captureRequested = true
+            withFrameNanos { } // allow one clean un-warped frame to record into rootLayer
             val bmp = try {
                 rootLayer.toImageBitmap().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
             } catch (_: Throwable) {
                 null
             }
+            captureRequested = false
             oldBitmap?.recycle()
             oldBitmap = bmp
             oldBitmapShader = bmp?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
@@ -334,6 +346,9 @@ class GlassSweepController(
             sweepFrom = from
             sweepOriginPx = origin
             sweepTune = tune
+            sweepHueSeed = 0.14f
+            sweepFade = 1f
+            sweepLeanRelease = peakLean
             waveType = wType
             waveStyle = style
             waveLumps = lumps
@@ -359,16 +374,29 @@ class GlassSweepController(
                         val sy = (if (flipY) vh - d.y else d.y) * scaleK * density
                         d.copy(x = sx, y = sy)
                     }
+                    if (k >= 1f) break
                 } else {
-                    sweepProgress = tune.peek + (1f - tune.peek) * (1f - (1f - k).pow(2.4f))
+                    // Exact glimm travel `1 - (1 - k)^2.4`, fade `(1 - k)^1.2`, smooth `releaseMs` lean decay
+                    val eased = 1f - (1f - k).pow(2.4f)
+                    sweepProgress = tune.peek + (1f - tune.peek) * eased
+                    sweepFade = (1f - k).pow(1.2f)
+                    sweepLeanRelease = if (tune.releaseMs > 0f) {
+                        peakLean * (1f - easeSmooth(clamp(elapsedMs / tune.releaseMs)))
+                    } else {
+                        0f
+                    }
+                    // Finish early once the band's trailing soft dissolve has fully crossed the screen (`pos > 1 + curve + softHalf`)
+                    val pos = -0.25f + sweepProgress * (1.50f + tune.curve)
+                    val softHalf = tune.soft * sqrt(0.693147f / max(tune.tight, 1f))
+                    if (k >= 1f || pos > 1.04f + tune.curve + softHalf) break
                 }
-                if (k >= 1f) break
             }
 
             sweepActive = false
             waveFront = null
             waveParticles = emptyList()
             oldBitmapShader = null
+            sweepLeanRelease = 0f
             withFrameNanos { }
             oldBitmap?.recycle()
             oldBitmap = null
@@ -381,6 +409,8 @@ val LocalGlassSweep = compositionLocalOf<GlassSweepController?> { null }
 /**
  * Root wrapper that renders the app content through `GlassGatherShader` (lean & toast ripple)
  * and `GlassWaveShader` / `GlassBandShader` (page sweep & theme toggle transitions) on Android 13+.
+ *
+ * Performance: completely bypasses offscreen `rootLayer` recording when no transition/gather is active!
  */
 @Composable
 fun GlassSweepHost(
@@ -413,12 +443,19 @@ fun GlassSweepHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
+                        val gf = controller.gatherFrame
+                        val needsOffscreen = controller.captureRequested || controller.sweepActive || gf.active
+                        if (!needsOffscreen) {
+                            // Zero-cost direct rendering during normal scrolling & interaction!
+                            this@drawWithContent.drawContent()
+                            return@drawWithContent
+                        }
+
                         val w = size.width
                         val h = size.height
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             val oldSh = controller.oldBitmapShader
                             val front = controller.waveFront
-                            val gf = controller.gatherFrame
                             when {
                                 controller.sweepActive && oldSh != null && controller.sweepLook == SweepLook.Wave && front != null && waveShader != null -> {
                                     val flipX = controller.sweepFrom == SweepFrom.Right
@@ -449,7 +486,10 @@ fun GlassSweepHost(
                                         originXPx = controller.sweepOriginPx.x,
                                         originYPx = controller.sweepOriginPx.y,
                                         progress = controller.sweepProgress,
+                                        fade = controller.sweepFade,
                                         timeSec = controller.sweepTimeSec,
+                                        hueSeed = controller.sweepHueSeed,
+                                        leanRelease = controller.sweepLeanRelease,
                                         from = controller.sweepFrom,
                                         tune = controller.sweepTune,
                                         palette = controller.sweepTune.cosinePalette,

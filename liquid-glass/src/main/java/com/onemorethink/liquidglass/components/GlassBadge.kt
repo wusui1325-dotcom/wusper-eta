@@ -68,7 +68,7 @@ fun GlassBadge(
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
     }
-    var originInRoot by remember { mutableStateOf(Offset.Zero) }
+    val originHolder = remember { object { var offset = Offset.Zero } }
     var phase by remember { mutableFloatStateOf(0f) }
 
     val textStyle = remember(textColor) {
@@ -96,7 +96,7 @@ fun GlassBadge(
     Box(
         modifier = modifier
             .size(width = width, height = height)
-            .onGloballyPositioned { originInRoot = it.positionInRoot() }
+            .onGloballyPositioned { originHolder.offset = it.positionInRoot() }
             .drawBehind {
                 val w = size.width / density
                 val h = size.height / density
@@ -141,8 +141,8 @@ fun GlassBadge(
                 fun androidx.compose.ui.graphics.drawscope.DrawScope.paintInterior() {
                     drawRect(color = surfaceColor)
                     if (backdrop != null && backdrop.hasContent) {
-                        val relX = originInRoot.x - backdrop.originInRoot.x - padXPx
-                        val relY = originInRoot.y - backdrop.originInRoot.y - padTopPx
+                        val relX = originHolder.offset.x - backdrop.originInRoot.x - padXPx
+                        val relY = originHolder.offset.y - backdrop.originInRoot.y - padTopPx
                         translate(left = -relX, top = -relY) {
                             drawLayer(backdrop.layer)
                         }

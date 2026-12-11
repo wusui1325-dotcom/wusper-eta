@@ -2,6 +2,7 @@ package com.onemorethink.liquidglass.engine
 
 import android.graphics.RenderEffect
 import android.os.Build
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -10,9 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -34,7 +37,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -68,7 +70,6 @@ class GlassLensState {
         const val TRAVEL_W = 0.12f
         const val TRAVEL_H = 0.35f
         const val HOLD_MS = 100L
-        const val GRACE_MS = 80L
     }
 
     internal val mx = Spring()
@@ -83,7 +84,6 @@ class GlassLensState {
     internal var glowHold = 0f
 
     internal var initialized = false
-    internal var active = false
     internal var wasTraveling = false
     internal var pressed = false
     internal var apart = false
@@ -91,12 +91,21 @@ class GlassLensState {
     internal var dragXDp: Float? = null
     internal var dragYDp: Float? = null
 
+    var active by mutableStateOf(false)
+        internal set
     var isMoving by mutableStateOf(false)
         internal set
     var isTraveling by mutableStateOf(false)
         internal set
     var frameTick by mutableLongStateOf(0L)
         internal set
+    var wakeNonce by mutableIntStateOf(0)
+        internal set
+
+    fun wake() {
+        wakeNonce++
+        frameTick++
+    }
 
     fun snapTo(slot: GlassLensSlot) {
         mx.snap(slot.cxDp)
@@ -111,14 +120,14 @@ class GlassLensState {
         if (!initialized) snapTo(slot)
         active = true
         isMoving = true
-        frameTick++
+        wake()
     }
 
     fun fireArrivalLight() {
         val brief = GlassGlow.brief(GlassGlow.Default)
         glowSpread.snap(0f)
         glowHold = brief.hold
-        frameTick++
+        wake()
     }
 }
 
@@ -127,9 +136,11 @@ fun rememberGlassLensState(): GlassLensState = remember { GlassLensState() }
 
 /**
  * Travelling clear magnifying lens (`GlassLens` in `glass-lens.tsx`).
- * Captures [trackContent] into a GPU `GraphicsLayer` (`uBack`) so the lens bends and magnifies
- * every option it passes over at 120fps, while [selectedOverlayContent] renders crisp selected
- * labels clipped inside the resting frosted pill.
+ * Strictly 3-layered so the frosted pill NEVER hides selected text and the swollen `+35%` lens is
+ * NEVER clipped by the track pill:
+ * 1. Bottom: [trackContent] recorded into `trackLayer` (track background + option labels)
+ * 2. Middle: Unclipped AGSL `lensLayer` refracting & magnifying `trackLayer`
+ * 3. Top: [selectedOverlayContent] drawn ABOVE the lens, clipped strictly to the lens pill with `alpha = frost`
  */
 @Composable
 fun GlassLensContainer(
@@ -151,10 +162,15 @@ fun GlassLensContainer(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
     }
 
+    val currentSlots by rememberUpdatedState(slots)
+    val currentSelectedKey by rememberUpdatedState(selectedKey)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentVertical by rememberUpdatedState(vertical)
+
     val targetSlot = remember(slots, selectedKey) { slots.firstOrNull { it.key == selectedKey } }
     var lastSelectedKey by remember { mutableStateOf(selectedKey) }
 
-    // Detect selection change -> wake lens to travel!
+    // Detect selection change -> wake lens to travel smoothly!
     LaunchedEffect(selectedKey, targetSlot) {
         if (targetSlot == null) return@LaunchedEffect
         if (!state.initialized) {
@@ -167,44 +183,48 @@ fun GlassLensContainer(
             state.active = true
             state.isMoving = true
             lastSelectedKey = selectedKey
-            state.frameTick++
+            state.wake()
         }
     }
 
-    // Physics loop (runs only while active)
-    LaunchedEffect(state.active, targetSlot, vertical, slots) {
-        if (!state.active || targetSlot == null) return@LaunchedEffect
+    // Physics loop — wakes deterministically on `state.active` or `state.wakeNonce`, sleeps at 0% CPU when settled!
+    LaunchedEffect(state.active, state.wakeNonce, targetSlot) {
+        val target = targetSlot ?: return@LaunchedEffect
+        if (!state.active) return@LaunchedEffect
         var lastNanos = 0L
         while (state.active) {
+            var keepRunning = true
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = now
 
+                val curSlots = currentSlots
+                val isVert = currentVertical
                 val dragging = state.dragXDp != null || state.dragYDp != null
                 val goal = when {
-                    dragging && slots.isNotEmpty() -> {
+                    dragging && curSlots.isNotEmpty() -> {
                         val px = state.dragXDp ?: state.mx.x
                         val py = state.dragYDp ?: state.my.x
-                        val near = nearestSlot(px, py, slots, vertical) ?: targetSlot
-                        if (vertical) {
-                            val minY = slots.minOf { it.cyDp }
-                            val maxY = slots.maxOf { it.cyDp }
+                        val near = nearestSlot(px, py, curSlots, isVert) ?: target
+                        if (isVert) {
+                            val minY = curSlots.minOf { it.cyDp }
+                            val maxY = curSlots.maxOf { it.cyDp }
                             near.copy(cxDp = near.cxDp, cyDp = clamp(py, minY, maxY))
                         } else {
-                            val minX = slots.minOf { it.cxDp }
-                            val maxX = slots.maxOf { it.cxDp }
+                            val minX = curSlots.minOf { it.cxDp }
+                            val maxX = curSlots.maxOf { it.cxDp }
                             near.copy(cxDp = clamp(px, minX, maxX), cyDp = near.cyDp)
                         }
                     }
                     state.apart -> GlassLensSlot(
-                        key = targetSlot.key,
+                        key = target.key,
                         cxDp = state.mx.x,
                         cyDp = state.my.x,
                         wDp = state.mw.x,
                         hDp = state.mh.x,
-                        radiusDp = targetSlot.radiusDp,
+                        radiusDp = target.radiusDp,
                     )
-                    else -> targetSlot
+                    else -> target
                 }
 
                 val spring = if (dragging) GlassSprings.Drag else GlassSprings.Slide
@@ -214,7 +234,7 @@ fun GlassLensContainer(
                 val d = stepSpring(state.mh, goal.hDp, spring, dt)
                 val f = goal.radiusDp != null && stepSpring(state.mr, goal.radiusDp, spring, dt)
 
-                val axisSpan = if (vertical) targetSlot.hDp else targetSlot.wDp
+                val axisSpan = if (isVert) target.hDp else target.wDp
                 val traveling = !dragging && hypot(state.mx.x - goal.cxDp, state.my.x - goal.cyDp) > axisSpan * 0.06f
                 if (state.wasTraveling && !traveling && !state.pressed && !state.apart && !state.leaving) {
                     state.fireArrivalLight()
@@ -253,18 +273,21 @@ fun GlassLensContainer(
                     state.leaving = false
                     state.press.snap(0f)
                     state.bud.snap(1f)
-                    state.snapTo(targetSlot)
-                    return@withFrameNanos
-                }
-
-                val moving = a || b || c || d || e || f || g || mg || gHolding || (ms && state.glow.x > 0.004f)
-                if (!moving && !state.pressed && !state.apart && state.glow.x <= 0.004f) {
-                    state.active = false
-                    state.isMoving = false
-                    state.isTraveling = false
-                    state.snapTo(targetSlot)
+                    state.snapTo(target)
+                    keepRunning = false
+                } else {
+                    val moving = a || b || c || d || e || f || g || mg || gHolding || (ms && state.glow.x > 0.004f)
+                    if (!moving && !state.pressed && !state.apart && state.glow.x <= 0.004f) {
+                        state.active = false
+                        state.isMoving = false
+                        state.isTraveling = false
+                        state.press.snap(0f)
+                        state.snapTo(target)
+                        keepRunning = false
+                    }
                 }
             }
+            if (!keepRunning) break
         }
     }
 
@@ -273,14 +296,17 @@ fun GlassLensContainer(
 
     Box(
         modifier = modifier
-            .pointerInput(slots, selectedKey, vertical) {
-                if (slots.isEmpty()) return@pointerInput
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val curSlots = currentSlots
+                    if (curSlots.isEmpty()) return@awaitEachGesture
+                    val isVert = currentVertical
+                    val selKey = currentSelectedKey
                     val downX = down.position.x / density
                     val downY = down.position.y / density
-                    val hit = nearestSlot(downX, downY, slots, vertical) ?: return@awaitEachGesture
-                    val onSelected = hit.key == selectedKey
+                    val hit = nearestSlot(downX, downY, curSlots, isVert) ?: return@awaitEachGesture
+                    val onSelected = hit.key == selKey
                     var dragged = false
                     val downTime = System.currentTimeMillis()
                     var budShown = false
@@ -302,24 +328,26 @@ fun GlassLensContainer(
                             state.pressed = false
                             state.dragXDp = null
                             state.dragYDp = null
+                            val latestSlots = currentSlots
                             if (dragged) {
-                                val chosen = nearestSlot(upX, upY, slots, vertical)
+                                val chosen = nearestSlot(upX, upY, latestSlots, isVert)
                                 if (chosen != null) {
                                     state.apart = false
-                                    onSelect(chosen.key)
+                                    state.leaving = false
+                                    currentOnSelect(chosen.key)
                                 }
                             } else if (!onSelected) {
-                                if (budShown) {
-                                    state.apart = false
-                                    onSelect(hit.key)
-                                }
+                                state.apart = false
+                                state.leaving = false
+                                currentOnSelect(hit.key)
                             }
-                            state.frameTick++
+                            state.wake()
                             break
                         }
 
                         val curX = ch.position.x / density
                         val curY = ch.position.y / density
+                        val movedAxis = if (isVert) abs(curY - downY) else abs(curX - downX)
                         val movedDist = hypot(curX - downX, curY - downY)
 
                         if (!onSelected && !budShown && (movedDist >= 4f || System.currentTimeMillis() - downTime >= GlassLensState.HOLD_MS)) {
@@ -331,46 +359,53 @@ fun GlassLensContainer(
                             state.bud.snap(0f)
                             state.active = true
                             state.isMoving = true
-                            state.frameTick++
+                            state.wake()
                         }
 
-                        if (movedDist >= 4f) {
+                        if (movedAxis >= 4f || dragged) {
+                            ch.consume()
                             dragged = true
                             state.pressed = true
                             state.apart = false
+                            state.leaving = false
                             state.active = true
                             state.isMoving = true
                             state.dragXDp = curX
                             state.dragYDp = curY
-                            state.frameTick++
+                            state.wake()
                         }
                     }
                 }
-            }
-            .drawWithContent {
-                // Record the track + unselected options into trackLayer
+            },
+    ) {
+        // Layer 1: Track pill + option labels, recorded cleanly into `trackLayer` (WITHOUT selectedOverlayContent!)
+        Box(
+            modifier = Modifier.drawWithContent {
                 trackLayer.record {
                     this@drawWithContent.drawContent()
                 }
                 drawLayer(trackLayer)
+            },
+            content = trackContent,
+        )
 
-                // Touch frameTick for live redraws while lens is moving
+        // Layer 2: Unclipped AGSL magnifying glass lens drawn ABOVE Layer 1
+        if (state.active) {
+            Canvas(modifier = Modifier.matchParentSize()) {
                 @Suppress("UNUSED_VARIABLE")
                 val tick = state.frameTick
-                val target = targetSlot ?: return@drawWithContent
-
-                // Always draw active AGSL glass lens when moving, OR flat highlight pill at rest
+                val target = targetSlot ?: return@Canvas
                 val s = clamp(state.bud.x, 0f, 1.15f)
-                if (!state.active || s < 0.02f) return@drawWithContent
+                if (s < 0.02f) return@Canvas
 
                 val p = clamp(state.press.x, -0.12f, 1.15f)
                 val pc = clamp(state.press.x)
                 val frost = 1f - pc
 
-                val padX = 16f
+                val padX = 18f
                 val tall = max(target.hDp, state.mh.x)
-                val padTop = ceil(tall * 0.3f + 6f)
-                val padBottom = ceil(tall * 1.1f + 8f)
+                val padTop = ceil(tall * 0.35f + 8f)
+                val padBottom = ceil(tall * 1.1f + 10f)
 
                 val wDp = size.width / density
                 val hDp = size.height / density
@@ -420,7 +455,7 @@ fun GlassLensContainer(
                     blurCenter = lerp(0.35f, 4f, frost),
                     blurEdge = lerp(2.2f, 4f, frost),
                     frost = frost,
-                    mirrorHeightDp = tall,
+                    mirrorHeightDp = 0f,
                     glow = glowSpec,
                 )
 
@@ -444,7 +479,6 @@ fun GlassLensContainer(
                         drawLayer(lensLayer)
                     }
                 } else {
-                    // Fallback clear/frosted lens on API < 33
                     val rPx = min(radius * density, min(hx * density, hy * density))
                     drawRoundRect(
                         color = highlightColor.copy(alpha = lerp(0.28f, 0.96f, frost)),
@@ -453,17 +487,21 @@ fun GlassLensContainer(
                         cornerRadius = CornerRadius(rPx, rPx),
                     )
                 }
-            },
-    ) {
-        trackContent()
+            }
+        }
+
+        // Layer 3: Crisp selected-color labels rendered ABOVE the lens, clipped strictly to the frosted pill!
         if (selectedOverlayContent != null && state.active) {
-            val pc = clamp(state.press.x)
-            val frost = 1f - pc
+            @Suppress("UNUSED_VARIABLE")
+            val tick = state.frameTick
+            val frost = 1f - clamp(state.press.x)
             if (frost > 0.02f) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .drawWithContent {
+                            @Suppress("UNUSED_VARIABLE")
+                            val t2 = state.frameTick
                             val s = clamp(state.bud.x, 0f, 1.15f)
                             val p = clamp(state.press.x, -0.12f, 1.15f)
                             val hx = (state.mw.x / 2f) * (1f + GlassLensState.TRAVEL_W * p) * s * density
@@ -484,9 +522,8 @@ fun GlassLensContainer(
                             }
                         }
                         .alpha(frost),
-                ) {
-                    selectedOverlayContent()
-                }
+                    content = selectedOverlayContent,
+                )
             }
         }
     }

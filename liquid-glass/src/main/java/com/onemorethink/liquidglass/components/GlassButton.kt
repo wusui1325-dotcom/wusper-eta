@@ -127,10 +127,8 @@ fun GlassButton(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (icon != null && iconPosition == GlassIconPosition.Start) {
-                        GlassSwapContent(key = icon, tempo = tempo) {
-                            Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
-                                icon()
-                            }
+                        Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
+                            icon()
                         }
                     }
                     if (text != null) {
@@ -145,10 +143,8 @@ fun GlassButton(
                         )
                     }
                     if (icon != null && iconPosition == GlassIconPosition.End) {
-                        GlassSwapContent(key = icon, tempo = tempo) {
-                            Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
-                                icon()
-                            }
+                        Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
+                            icon()
                         }
                     }
                 }

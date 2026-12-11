@@ -359,8 +359,12 @@ half4 main(float2 fragCoord) {
 """
 
     /**
-     * Exact 1:1 AGSL port of the cosine-palette Fresnel glass band sweep (`bandOf` in `glass-sweep.ts`)
-     * used for the site header Theme Toggle (`TURN` + `PALETTE.dark / PALETTE.light`).
+     * Exact 1:1 AGSL port of the cosine-palette Fresnel glass band sweep (`FRAGMENT` in `glass-sweep.ts`
+     * lines 300-416) used for the site header Theme Toggle (`TURN` + `PALETTE.dark / PALETTE.light`):
+     * - Parabolic bow centered at the toggle button (`uCenter`) with perpendicular width correction
+     * - Soft Gaussian dissolve (`softHalf = uSoft * sqrt(ln2 / uTight)`) between old and new themes
+     * - Smoothly decaying inward gather warp (`uLeanRelease`) on `uOld` so the old page relaxes naturally
+     * - Anticipate dusk darkening (`uDusk`) + cosine palette gradient + slope-normal Fresnel & specular glint
      */
     const val BAND_AGSL: String = """
 uniform shader uNew;
@@ -369,7 +373,9 @@ uniform shader uOld;
 uniform float2 uRes;
 uniform float2 uOrigin;
 uniform float uProgress;
+uniform float uFade;
 uniform float uTime;
+uniform float uHue;
 uniform float uTight;
 uniform float uCurve;
 uniform float uAlpha;
@@ -377,68 +383,96 @@ uniform float uBrightness;
 uniform float uSwell;
 uniform float uDusk;
 uniform float uSoft;
+uniform float uLeanRelease;
 uniform float uFromMode; // 0=top, 1=bottom, 2=left, 3=right, 4=center
 uniform float3 uPalA;
 uniform float3 uPalB;
 uniform float3 uPalC;
 uniform float3 uPalD;
 
-float3 cosineCol(float t) {
+float3 pal(float t) {
     return clamp(uPalA + uPalB * cos(6.2831855 * (uPalC * t + uPalD)), 0.0, 1.0);
 }
 
 half4 main(float2 fragCoord) {
     float2 px = fragCoord;
-    float2 uv = px / max(uRes, float2(1.0));
-    float dist;
-    float span;
-    float lateral;
+    float2 s = px / max(uRes, float2(1.0)); // top-left 0..1
+    float uvY = 1.0 - s.y; // bottom-left Y matching GLSL uv.y
+
+    // Travel range matching glass-sweep.ts: starts above edge (-0.25) and sweeps past bottom (1.25 + uCurve)
+    float pos = -0.25 + uProgress * (1.50 + uCurve);
+    float cross = s.x;
+    float d;
     if (uFromMode > 3.5) {
-        dist = length(px - uOrigin);
-        span = max(
-            max(length(uOrigin), length(uRes - uOrigin)),
-            max(length(float2(uRes.x - uOrigin.x, uOrigin.y)), length(float2(uOrigin.x, uRes.y - uOrigin.y)))
-        );
-        lateral = atan(px.y - uOrigin.y, px.x - uOrigin.x) / 6.2831855;
-    } else if (uFromMode < 0.5) {
-        dist = px.y; span = uRes.y; lateral = uv.x;
-    } else if (uFromMode < 1.5) {
-        dist = uRes.y - px.y; span = uRes.y; lateral = uv.x;
-    } else if (uFromMode < 2.5) {
-        dist = px.x; span = uRes.x; lateral = uv.y;
+        d = length(px - uOrigin) / max(uRes.y, 1.0) - pos;
     } else {
-        dist = uRes.x - px.x; span = uRes.x; lateral = uv.y;
+        bool sideways = uFromMode > 1.5;
+        float axis = sideways ? s.x : s.y;
+        if (sideways) cross = s.y;
+        float center = sideways ? (uOrigin.y / max(uRes.y, 1.0)) : (uOrigin.x / max(uRes.x, 1.0));
+        if (uFromMode == 1.0 || uFromMode == 3.0) axis = 1.0 - axis;
+        float shape = sideways ? (uRes.x / max(uRes.y, 1.0)) : (uRes.y / max(uRes.x, 1.0));
+
+        // Exact parabolic trail centered under the pressed Theme button (`glass-sweep.ts` lines 327-335)
+        float c = (cross - center) / 0.5;
+        float cc = clamp(c, -1.0, 1.0);
+        d = axis - pos + uCurve * cc * cc;
+        float bend = 2.0 * uCurve * cc / 0.5 * (1.0 - smoothstep(1.0, 1.5, abs(c))) * shape;
+        d /= sqrt(1.0 + bend * bend);
     }
 
-    float bow = uCurve * sin(lateral * 3.14159265) * span * 0.15;
-    float front = uProgress * (span + bow * 2.0) - bow;
-    float d = (dist - front) / max(span, 1.0);
-    float behind = -d;
+    // Old page retains decaying inward lean (`release = 220ms`) as the band takes over!
+    float2 oldPx = px;
+    if (uLeanRelease > 0.002) {
+        float2 dv = px - uOrigin;
+        float distO = length(dv);
+        float span = max(min(uRes.x, uRes.y), 320.0);
+        float nearO = exp(-distO / max(0.32 * span, 1.0));
+        oldPx = clamp(px + dv * uLeanRelease * 0.14 * nearO, float2(0.5), uRes - 0.5);
+    }
 
-    float softW = max(uSoft * 0.04, 0.015);
-    float reveal = 1.0 - smoothstep(-softW, softW, d);
     float3 newCol = float3(uNew.eval(px).rgb);
-    float3 oldCol = float3(uOld.eval(px).rgb);
+    float3 oldCol = float3(uOld.eval(oldPx).rgb);
+
+    // Exact glimm soft dissolve: `soft` half-widths of the Gaussian crest either side of d = 0
+    float halfW = sqrt(0.693147 / max(uTight, 1.0));
+    float softW = max(uSoft * halfW, 0.008);
+    float reveal = 1.0 - smoothstep(-softW, softW, d);
     float3 base = mix(oldCol, newCol, reveal);
 
-    // Dusk darkening ahead of band
-    float dusk = uDusk * (1.0 - exp(-length(px - uOrigin) / max(0.45 * min(uRes.x, uRes.y), 1.0)));
-    base *= 1.0 - dusk * (1.0 - reveal) * smoothstep(0.0, 0.25, uProgress) * (1.0 - smoothstep(0.75, 1.0, uProgress));
+    // Anticipate dusk darkening away from uOrigin while the page transitions
+    if (uDusk > 0.0) {
+        float nearD = exp(-length(px - uOrigin) / max(0.45 * min(uRes.x, uRes.y), 1.0));
+        float duskAmt = uDusk * (1.0 - nearD) * (1.0 - reveal) * uFade;
+        base *= (1.0 - duskAmt);
+    }
 
+    // Exact Gaussian crest, slope normal, wake trail, and mid-screen halo (`glass-sweep.ts` lines 381-415)
     float band = exp(-d * d * uTight);
+    float slope = -2.0 * d * uTight * band;
+    float3 N = normalize(float3(0.0, -slope * 0.18, 1.0));
+
+    float behind = max(-d, 0.0);
     float trail = smoothstep(0.0, 0.08, behind) * (1.0 - smoothstep(0.12, 0.65, behind)) * 0.10;
-    float entry = mix(0.2, 1.0, 4.0 * uProgress * (1.0 - uProgress));
     float halo = exp(-d * d * 2.5) * 0.05 * 4.0 * uProgress * (1.0 - uProgress);
+    float intensity = clamp(max(band, trail) + halo * (1.0 - band), 0.0, 1.0);
 
-    float tCol = lateral * 0.7 + uTime * 0.18 + d * 0.3;
-    float3 pal = (cosineCol(tCol) + cosineCol(tCol + 0.08) + cosineCol(tCol - 0.08)) / 3.0;
-    float nz = clamp(1.0 - band * 0.75, 0.1, 1.0);
-    float fresnel = pow(max(1.0 - nz, 1e-5), 3.0) * 0.55;
-    float spec = pow(max(band, 1e-5), 14.0) * 0.65;
+    float ripple = sin(cross * 12.0 + uvY * 3.0 + uTime * 0.40) * 0.015;
+    float t = N.y * 0.08 + uvY * 0.90 + cross * 0.16 + ripple + uHue + uTime * 0.04;
+    float3 col = (pal(t) * 0.50 + pal(t - 0.18) * 0.25 + pal(t + 0.18) * 0.25) * uBrightness;
 
-    float over = clamp((band * uAlpha + trail + halo) * entry, 0.0, 1.0);
-    float3 bandCol = clamp(pal * uBrightness + float3(fresnel + spec), 0.0, 1.0);
-    float3 outRgb = mix(base, bandCol, over * 0.85);
+    float3 H = normalize(normalize(float3(0.35, 0.55, 0.9)) + float3(0.0, 0.0, 1.0));
+    float fresnel = pow(max(1.0 - clamp(N.z, 0.0, 1.0), 1e-5), 3.0);
+    float spec = pow(max(clamp(dot(N, H), 0.0, 1.0), 1e-5), 80.0);
+
+    float entry = mix(0.2, 1.0, 4.0 * uProgress * (1.0 - uProgress)) * uFade;
+    float bodyA = clamp(intensity * uAlpha * entry, 0.0, 1.0);
+    float high = band * uAlpha * entry * uSwell;
+    float3 emit = (col * fresnel * 0.55 + float3(spec) * 1.1) * high;
+    float bandAlpha = clamp(bodyA + (fresnel * 0.4 + spec * 0.9) * high, 0.0, 1.0);
+
+    // Premultiplied source-over compositing of the luminous ribbon over the soft-dissolved page
+    float3 outRgb = base * (1.0 - bandAlpha) + col * bodyA + emit;
     return half4(clamp(outRgb, 0.0, 1.0), 1.0);
 }
 """
@@ -520,7 +554,10 @@ half4 main(float2 fragCoord) {
         originXPx: Float,
         originYPx: Float,
         progress: Float,
+        fade: Float,
         timeSec: Float,
+        hueSeed: Float,
+        leanRelease: Float,
         from: SweepFrom,
         tune: SweepTune,
         palette: CosinePalette,
@@ -529,7 +566,9 @@ half4 main(float2 fragCoord) {
         shader.setFloatUniform("uRes", max(pxW, 2f), max(pxH, 2f))
         shader.setFloatUniform("uOrigin", originXPx, originYPx)
         shader.setFloatUniform("uProgress", clamp(progress))
+        shader.setFloatUniform("uFade", clamp(fade))
         shader.setFloatUniform("uTime", timeSec)
+        shader.setFloatUniform("uHue", hueSeed)
         shader.setFloatUniform("uTight", tune.tight)
         shader.setFloatUniform("uCurve", tune.curve)
         shader.setFloatUniform("uAlpha", tune.alpha)
@@ -537,6 +576,7 @@ half4 main(float2 fragCoord) {
         shader.setFloatUniform("uSwell", tune.swell)
         shader.setFloatUniform("uDusk", tune.dusk)
         shader.setFloatUniform("uSoft", tune.soft)
+        shader.setFloatUniform("uLeanRelease", clamp(leanRelease, 0f, 2f))
         val mode = when (from) {
             SweepFrom.Top -> 0f
             SweepFrom.Bottom -> 1f

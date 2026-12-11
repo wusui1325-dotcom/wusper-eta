@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,7 +61,7 @@ enum class GlassTabsOrientation {
 /**
  * Verb: **Travel** — 1:1 port of `glass-tabs.tsx`.
  * Segmented control whose selection travels as a magnifying, refracting `GlassLens` (`+12% W`,
- * `+35% H` swell, drag-to-scrub, hold-to-bud, brief arrival glow).
+ * `+35% H` swell, drag-to-scrub, hold-to-bud, brief arrival glow) unclipped over the rounded track pill.
  */
 @Composable
 fun <T : Any> GlassTabs(
@@ -85,7 +84,7 @@ fun <T : Any> GlassTabs(
     val unselectedText = if (isDark) Color(0xFFA3A3A3) else Color(0xFF737373)
     val vertical = orientation == GlassTabsOrientation.Vertical
     val containerRadius = if (vertical) size.verticalRadius else 999.dp
-    val padPx = 4f // p-1 container padding offset
+    val padDp = 4f
 
     val slots = options.mapNotNull { slotMap[it.value] }
 
@@ -98,64 +97,69 @@ fun <T : Any> GlassTabs(
         vertical = vertical,
         highlightColor = pillBg,
         state = lensState,
-        modifier = modifier
-            .clip(RoundedCornerShape(containerRadius))
-            .background(trackBg)
-            .padding(4.dp),
+        // Keep outer GlassLensContainer UNCLIPPED so the swollen +35% lens & shadow protrude freely!
+        modifier = modifier,
         trackContent = {
-            if (vertical) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    options.forEach { opt ->
-                        TabItemRow(
-                            option = opt,
-                            selected = opt.value == value,
-                            lensMoving = lensState.isMoving,
-                            lensTraveling = lensState.isTraveling,
-                            size = size,
-                            pillBg = pillBg,
-                            selectedText = selectedText,
-                            unselectedText = unselectedText,
-                            onMeasured = { cx, cy, w, h ->
-                                slotMap[opt.value] = GlassLensSlot(opt.value, cx + padPx, cy + padPx, w, h, radiusDp = null)
-                            },
-                            onClick = { onValueChange(opt.value) },
-                            density = density,
-                        )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(containerRadius))
+                    .background(trackBg)
+                    .padding(padDp.dp),
+            ) {
+                if (vertical) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.forEach { opt ->
+                            TabItemRow(
+                                option = opt,
+                                selected = opt.value == value,
+                                lensActive = lensState.active,
+                                size = size,
+                                pillBg = pillBg,
+                                selectedText = selectedText,
+                                unselectedText = unselectedText,
+                                onMeasured = { cx, cy, w, h ->
+                                    slotMap[opt.value] = GlassLensSlot(opt.value, cx + padDp, cy + padDp, w, h, radiusDp = null)
+                                },
+                                onClick = { onValueChange(opt.value) },
+                                density = density,
+                            )
+                        }
                     }
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    options.forEach { opt ->
-                        TabItemRow(
-                            option = opt,
-                            selected = opt.value == value,
-                            lensMoving = lensState.isMoving,
-                            lensTraveling = lensState.isTraveling,
-                            size = size,
-                            pillBg = pillBg,
-                            selectedText = selectedText,
-                            unselectedText = unselectedText,
-                            onMeasured = { cx, cy, w, h ->
-                                slotMap[opt.value] = GlassLensSlot(opt.value, cx + padPx, cy + padPx, w, h, radiusDp = null)
-                            },
-                            onClick = { onValueChange(opt.value) },
-                            density = density,
-                        )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.forEach { opt ->
+                            TabItemRow(
+                                option = opt,
+                                selected = opt.value == value,
+                                lensActive = lensState.active,
+                                size = size,
+                                pillBg = pillBg,
+                                selectedText = selectedText,
+                                unselectedText = unselectedText,
+                                onMeasured = { cx, cy, w, h ->
+                                    slotMap[opt.value] = GlassLensSlot(opt.value, cx + padDp, cy + padDp, w, h, radiusDp = null)
+                                },
+                                onClick = { onValueChange(opt.value) },
+                                density = density,
+                            )
+                        }
                     }
                 }
             }
         },
         selectedOverlayContent = {
-            if (vertical) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    options.forEach { opt ->
-                        TabLabelContent(opt, size, selectedText)
+            Box(modifier = Modifier.padding(padDp.dp)) {
+                if (vertical) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.forEach { opt ->
+                            TabLabelContent(opt, size, selectedText)
+                        }
                     }
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    options.forEach { opt ->
-                        TabLabelContent(opt, size, selectedText)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.forEach { opt ->
+                            TabLabelContent(opt, size, selectedText)
+                        }
                     }
                 }
             }
@@ -167,8 +171,7 @@ fun <T : Any> GlassTabs(
 private fun <T : Any> TabItemRow(
     option: GlassTabOption<T>,
     selected: Boolean,
-    lensMoving: Boolean,
-    lensTraveling: Boolean,
+    lensActive: Boolean,
     size: GlassTabsSize,
     pillBg: Color,
     selectedText: Color,
@@ -177,10 +180,9 @@ private fun <T : Any> TabItemRow(
     onClick: () -> Unit,
     density: Float,
 ) {
-    val fg = when {
-        selected && !lensTraveling -> selectedText
-        else -> unselectedText
-    }
+    // When lens is active, track shows clean unselected ink so magnified refraction stays sharp;
+    // at rest, selected tab displays the resting pill & selected ink.
+    val fg = if (selected && !lensActive) selectedText else unselectedText
     Box(
         modifier = Modifier
             .onGloballyPositioned { coords ->
@@ -191,7 +193,7 @@ private fun <T : Any> TabItemRow(
             }
             .height(size.itemHeight)
             .clip(RoundedCornerShape(999.dp))
-            .background(if (selected && !lensMoving) pillBg else Color.Transparent)
+            .background(if (selected && !lensActive) pillBg else Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

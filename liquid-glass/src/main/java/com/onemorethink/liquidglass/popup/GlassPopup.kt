@@ -308,7 +308,7 @@ class GlassPopupState(
             labelBlurDp = 0f
             return false
         }
-        return moving || expanded
+        return moving
     }
 }
 
@@ -349,7 +349,7 @@ fun GlassPopupHost(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassEngineShader.create() else null
     }
 
-    // Drive popup physics loop whenever mounted
+    // Drive popup physics loop whenever mounted — stops automatically once springs settle (0% idle CPU!)
     LaunchedEffect(state.mounted, state.expanded, tempo) {
         if (!state.mounted) return@LaunchedEffect
         var lastNanos = 0L
@@ -360,7 +360,7 @@ fun GlassPopupHost(
                 lastNanos = now
                 cont = state.step(dt, tempo)
             }
-            if (!cont && !state.expanded) break
+            if (!cont) break
         }
     }
 
@@ -407,7 +407,11 @@ fun GlassPopupHost(
                 onDismissRequest = { state.close() },
                 properties = PopupProperties(focusable = true, clippingEnabled = false),
             ) {
-                var popupRootOrigin by remember { mutableStateOf(Offset.Zero) }
+                // Exact Activity-root origin of the popup surface so backdrop refraction aligns pixel-for-pixel!
+                val popupOriginInActivity = Offset(
+                    state.anchorOriginPx.x + popupOffset.x.toFloat(),
+                    state.anchorOriginPx.y + popupOffset.y.toFloat(),
+                )
                 val pOpen = state.openProgress
                 val pCross = state.crossProgress
                 val pCalm = state.calmProgress
@@ -442,7 +446,6 @@ fun GlassPopupHost(
                     modifier = Modifier
                         .then(if (state.matchWidth) Modifier.width(anchorW.dp) else Modifier.widthIn(min = surfaceMinWidth, max = 320.dp))
                         .onSizeChanged { state.surfaceSizePx = it }
-                        .onGloballyPositioned { popupRootOrigin = it.positionInRoot() }
                         .graphicsLayer {
                             translationY = dropOffY + if (state.opening == GlassPopupOpening.Stretch) {
                                 (1f - clamp(pOpen)) * -18f * density + state.recoilSpring.x * density
@@ -473,7 +476,7 @@ fun GlassPopupHost(
                             if (w < 4f || h < 4f) return@drawBehind
 
                             val padX = 28f
-                            val padTop = if (state.opening == GlassPopupOpening.Stretch) 48f else 28f
+                            val padTop = if (state.opening == GlassPopupOpening.Stretch) anchorH + sideOffset.value + 24f else 28f
                             val padBottom = 36f
                             val unit = max(h, 48f) / GlassConstants.DESIGN_HEIGHT
                             val tintRgb = if (isDark) Rgb.Black else Rgb.White
@@ -552,7 +555,7 @@ fun GlassPopupHost(
                                 lensLayer = lensLayer,
                                 shader = shader,
                                 backdrop = backdrop,
-                                hostOriginInRoot = popupRootOrigin,
+                                hostOriginInRoot = popupOriginInActivity,
                             )
                         }
                         .clip(RoundedCornerShape(radiusNow.dp))

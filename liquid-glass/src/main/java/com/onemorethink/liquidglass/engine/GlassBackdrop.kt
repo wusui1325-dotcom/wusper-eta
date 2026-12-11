@@ -50,9 +50,9 @@ import kotlin.math.roundToInt
 class GlassBackdropState(
     val layer: GraphicsLayer,
 ) {
-    var originInRoot by mutableStateOf(Offset.Zero)
-    var sizePx by mutableStateOf(Size.Zero)
-    var hasContent by mutableStateOf(false)
+    var originInRoot: Offset = Offset.Zero
+    var sizePx: Size = Size.Zero
+    var hasContent: Boolean = false
     var surfaceColor by mutableStateOf(Color(0xFFECECEE))
     var isDark by mutableStateOf(false)
     var frameTick by mutableLongStateOf(0L)

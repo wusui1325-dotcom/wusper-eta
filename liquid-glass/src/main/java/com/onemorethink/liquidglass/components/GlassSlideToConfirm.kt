@@ -13,26 +13,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -71,10 +74,11 @@ import com.onemorethink.liquidglass.engine.toRgb
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 enum class GlassSlideState {
     Idle,
@@ -94,17 +98,52 @@ enum class GlassSlideSize(
     Xl(96.dp, 88.dp, 20.sp, 32.dp),
 }
 
+// Exact constants ported 1:1 from `glass-slide-to-confirm.tsx`
+private object SlideSpec {
+    const val OPTION_UNITS = 80f
+    const val OPTICS = (OPTION_UNITS * 1.35f) / 120f // 0.9f
+    const val SWELL = 0.12f
+    const val STRETCH_W = 0.2f
+    const val STRETCH_H = 0.12f
+    const val NECK_SLOPE = 0.2f
+    const val NECK_PINCH = 0.74f
+    const val BULGE = 0.043f
+    const val BULGE_REACH = 1.35f
+    const val BULGE_SPEED = 0.8f
+    const val FILL_BULGE = 0.8f
+    const val FILL_SHOWN = 6f
+    const val RUBBER_TRACK = 0.78f
+    const val OVERFLOW = 16f
+    const val WALL_GIVE = 0.75f
+    const val SQUASH_RATE = 1.15f
+    const val SQUASH = 0.2f
+    const val SQUASH_TALL = 0.6f
+    const val HINT_EVERY_MS = 4200L
+    const val SPIN_AT = 0.6f
+    const val REFORM = 0.75f
+    const val REOPEN = 0.09f
+    const val DRAWN = 0.99f
+    const val POP = 0.12f
+    const val POP_KICK_X = 29f
+    const val POP_KICK_Y = 18.7f
+
+    val TAIL = SpringSpec(17f, 0.8f)
+    val MEMBRANE = SpringSpec(24f, 0.32f)
+    val DRAW = SpringSpec(13.4f, 1f)
+    val HOME = SpringSpec(22f, 0.75f)
+    val SPIN = SpringSpec(18f, 1f)
+    val DISSOLVE = SpringSpec(40f, 1f)
+    val MORPH = SpringSpec(20f, 1f)
+}
+
 /**
- * Verb: **Drag** — 1:1 port of `glass-slide-to-confirm.tsx`.
- * Features every exact detail from the kit:
- * - Idle periodic nudge (`HINT_EVERY = 4200ms`, `x.v = 8 * d`)
- * - 2-second sweeping label shimmer refracted through the thumb glass
- * - Drag + flick velocity (`0.6 dp/ms` over `80ms`) + start wall give + end rubber overflow
- * - Velocity stretch (`STRETCH_W = 0.2, STRETCH_H = 0.12`) & return wall squash
- * - Track collapse (`DRAW = {13.4, 1}`) -> Spinner (`SPIN_AT = 0.6`) -> Chevron-to-Checkmark
- *   vector morph (`MORPH = {20, 1}`) -> Success pop (`popX.v += 29, popY.v += 18.7`) + brief press halo
- * - `mirror = true` environmental rim reflection (picks up colored buttons above it!)
- * - `onProgress` callback for wiring directly into `pullPage` on the Landing Page hero!
+ * Verb: **Drag** — Full 1:1 port of `glass-slide-to-confirm.tsx`:
+ * - Gaussian elastic membrane track bulge (`BULGE = 0.043`, `MEMBRANE = {24, 0.32}`) hugging the held glass thumb
+ * - Trailing gooey fill with pinching cubic-bezier neck (`TAIL`, `NECK_SLOPE`, `NECK_PINCH`)
+ * - Crystal-clear magnifying/refracting AGSL thumb glass while held/moving (`SWELL = 0.12`, velocity drop stretch, shimmer band refracted through glass)
+ * - Left start wall give (`WALL_GIVE = 0.75`), end rubber stretch (`RUBBER_TRACK = 0.78`), and return wall squash (`SQUASH = 0.2`)
+ * - Complete confirm lifecycle: `commit → glide to travel → arrived → DRAW collapse → SPIN_AT(0.6) spinner → DRAWN(0.99) success popX/popY + halo + dissolve + chevron-to-check morph → optional REFORM/REOPEN/HOME auto-reset`
+ * - Zero-overhead fast path at rest (skips 95-uniform AGSL re-record during idle shimmer frames!)
  */
 @Composable
 fun GlassSlideToConfirm(
@@ -125,6 +164,7 @@ fun GlassSlideToConfirm(
     disabled: Boolean = false,
     icon: (@Composable (Color) -> Unit)? = null,
     onProgress: ((progress: Float, originInRoot: Offset) -> Unit)? = null,
+    onConfirmedVisual: ((originInRoot: Offset) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
@@ -143,151 +183,245 @@ fun GlassSlideToConfirm(
     val padDp = (trackHDp - thumbDp) / 2f // 4dp
 
     var slideState by remember { mutableStateOf(GlassSlideState.Idle) }
-    var trackWDp by remember { mutableFloatStateOf(300f) }
-    var originInRoot by remember { mutableStateOf(Offset.Zero) }
-    var touchedOnce by remember { mutableStateOf(false) }
+    var lastStatusText by remember { mutableStateOf("") }
+    val widthHolder = remember { object { var trackWDp = 300f } }
+    val originHolder = remember { object { var offset = Offset.Zero } }
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentOnConfirmedVisual by rememberUpdatedState(onConfirmedVisual)
+    val currentThreshold by rememberUpdatedState(threshold)
+    val currentDisabled by rememberUpdatedState(disabled)
 
-    val xSpring = remember { Spring(0f, 0f) }
-    val tailSpring = remember { Spring(0f, 0f) }
-    val pressSpring = remember { Spring(0f, 0f) }
-    val collapseSpring = remember { Spring(0f, 0f) }
-    val spinSpring = remember { Spring(0f, 0f) }
-    val dissolveSpring = remember { Spring(0f, 0f) }
-    val morphSpring = remember { Spring(0f, 0f) }
-    val popXSpring = remember { Spring(0f, 0f) }
-    val popYSpring = remember { Spring(0f, 0f) }
-    val glowSpring = remember { Spring(0f, 0f) }
-    val glowSpreadSpring = remember { Spring(0f, 0f) }
-    var glowHold by remember { mutableFloatStateOf(0f) }
+    // Full internal state machine matching `glass-slide-to-confirm.tsx`
+    val sim = remember {
+        object {
+            var locked = false
+            var arrived = false
+            var reopening = false
+            var homing = false
+            var greeted = false
+            var nudged = false
+            var dragging = false
+            var dragGoalDp = 0f
 
-    var dragging by remember { mutableStateOf(false) }
-    var dragGoalDp by remember { mutableFloatStateOf(0f) }
-    var shimmerPhase by remember { mutableFloatStateOf(0f) }
+            val x = Spring(0f, 0f)
+            val tail = Spring(0f, 0f)
+            val swell = Spring(0f, 0f)
+            val press = Spring(0f, 0f)
+            val collapse = Spring(0f, 0f)
+            val spin = Spring(0f, 0f)
+            val dissolve = Spring(0f, 0f)
+            val morph = Spring(0f, 0f)
+            val popX = Spring(0f, 0f)
+            val popY = Spring(0f, 0f)
+            val glow = Spring(0f, 0f)
+            val glowSpread = Spring(0f, 0f)
+            var glowHold = 0f
+
+            // Cached render outputs updated each tick
+            var shown = 0f
+            var stretchX = 1f
+            var stretchY = 1f
+            var squash = 0f
+            var shimmerPhase = 0f
+        }
+    }
+
+    var wakeNonce by remember { mutableIntStateOf(0) }
     var frameTick by remember { mutableLongStateOf(0L) }
+    fun wake() {
+        wakeNonce++
+        frameTick++
+    }
 
-    val travelDp = max(trackWDp - thumbDp - 2f * padDp, 1f)
+    val statusTextNow = when (slideState) {
+        GlassSlideState.Pending -> pendingLabel
+        GlassSlideState.Success -> successLabel
+        GlassSlideState.Idle -> ""
+    }
+    if (statusTextNow.isNotEmpty()) lastStatusText = statusTextNow
 
-    // Periodic idle hint (`HINT_EVERY = 4200ms`, `x.v = 8 * d`)
-    LaunchedEffect(hint, slideState, touchedOnce, disabled) {
-        if (!hint || slideState != GlassSlideState.Idle || touchedOnce || disabled) return@LaunchedEffect
-        while (slideState == GlassSlideState.Idle && !touchedOnce && !disabled) {
-            delay(4200L)
-            if (slideState == GlassSlideState.Idle && !dragging && !touchedOnce) {
-                xSpring.v = 8f * thumbDp
-                frameTick++
+    fun endCenterInRoot(): Offset {
+        val wDp = widthHolder.trackWDp
+        return Offset(
+            originHolder.offset.x + (wDp - trackHDp / 2f) * density,
+            originHolder.offset.y + (trackHDp / 2f) * density,
+        )
+    }
+
+    fun startConfirmWork() {
+        slideState = GlassSlideState.Pending
+        wake()
+        scope.launch {
+            try {
+                currentOnConfirm()
+                slideState = GlassSlideState.Success
+                wake()
+            } catch (_: Throwable) {
+                slideState = GlassSlideState.Idle
+                sim.arrived = false
+                sim.reopening = true
+                sim.dragging = false
+                wake()
             }
         }
     }
 
-    // Auto-reset after success
+    fun commit() {
+        sim.locked = true
+        sim.dragging = false
+        sim.nudged = true
+        wake()
+    }
+
+    // Periodic idle nudge (`HINT_EVERY = 4200ms`, `x.v = 8 * d`)
+    LaunchedEffect(hint, disabled, slideState) {
+        if (!hint || disabled || slideState != GlassSlideState.Idle) return@LaunchedEffect
+        while (!sim.nudged && slideState == GlassSlideState.Idle && !currentDisabled) {
+            delay(SlideSpec.HINT_EVERY_MS)
+            if (!sim.nudged && !sim.dragging && !sim.locked && slideState == GlassSlideState.Idle) {
+                sim.x.v = 8f * thumbDp
+                wake()
+            }
+        }
+    }
+
+    // Auto-reset reopen sequence (`REFORM = 0.75`, `REOPEN = 0.09`, `HOME`)
     LaunchedEffect(slideState, resetAfterMs) {
         if (slideState == GlassSlideState.Success && resetAfterMs > 0L) {
             delay(resetAfterMs)
             slideState = GlassSlideState.Idle
-            frameTick++
-        }
-    }
-
-    fun confirmNow() {
-        if (slideState != GlassSlideState.Idle) return
-        dragging = false
-        slideState = GlassSlideState.Pending
-        scope.launch {
-            try {
-                onConfirm()
-                slideState = GlassSlideState.Success
-                popXSpring.v += 29f
-                popYSpring.v += 18.7f
-                glowSpreadSpring.snap(0f)
-                glowHold = GlassGlow.brief(GlassGlow.Default).hold
-                frameTick++
-            } catch (_: Throwable) {
-                slideState = GlassSlideState.Idle
-                frameTick++
-            }
+            sim.arrived = false
+            sim.reopening = true
+            sim.dragging = false
+            wake()
         }
     }
 
     // Continuous physics & shimmer frame loop
-    LaunchedEffect(slideState, dragging, shimmer, travelDp, disabled) {
+    LaunchedEffect(wakeNonce, shimmer, slideState, disabled) {
         var lastNanos = 0L
         while (true) {
+            var keepRunning = false
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = now
 
-                if (shimmer && slideState == GlassSlideState.Idle) {
-                    shimmerPhase = (shimmerPhase + dt / 2f) % 1f
+                val travelDp = max(widthHolder.trackWDp - trackHDp, 1f)
+
+                if (shimmer && slideState == GlassSlideState.Idle && !disabled) {
+                    sim.shimmerPhase = (sim.shimmerPhase + dt / 2f) % 1f
                 }
 
-                val confirming = slideState != GlassSlideState.Idle
-                val goalX = when {
-                    confirming -> travelDp
-                    dragging -> {
-                        if (dragGoalDp < 0f) {
-                            (padDp * dragGoalDp) / (thumbDp / 2f - dragGoalDp)
+                val goal = when {
+                    sim.dragging -> {
+                        if (sim.dragGoalDp < 0f) {
+                            (padDp * sim.dragGoalDp) / (thumbDp / 2f - sim.dragGoalDp)
                         } else {
-                            min(dragGoalDp, travelDp)
+                            min(sim.dragGoalDp, travelDp)
                         }
                     }
+                    sim.locked -> travelDp
                     else -> 0f
                 }
+
+                if (sim.dragging) sim.homing = false
                 val xSpec = when {
-                    dragging -> GlassSprings.Drag
-                    confirming -> SpringSpec(22f, 0.9f)
-                    else -> SpringSpec(22f, 0.75f) // HOME
+                    sim.dragging -> GlassSprings.Drag
+                    sim.homing -> SlideSpec.HOME
+                    else -> GlassSprings.Slide
                 }
-                val mX = stepSpring(xSpring, goalX, xSpec, dt)
-                val mTail = stepSpring(tailSpring, max(0f, xSpring.x), SpringSpec(17f, 0.8f), dt)
+                val mX = stepSpring(sim.x, goal, xSpec, dt)
+                if (!mX) sim.homing = false
 
-                val mCollapse = stepSpring(collapseSpring, if (confirming) 1f else 0f, SpringSpec(13.4f, 1f), dt)
-                val showSpin = slideState == GlassSlideState.Pending && collapseSpring.x > 0.6f
-                val mSpin = stepSpring(spinSpring, if (showSpin) 1f else 0f, SpringSpec(18f, 1f), dt)
+                // Lens stays crystal clear while held OR until within 6% of thumb width from goal
+                val openGlass = (sim.dragging || abs(sim.x.x - goal) > thumbDp * 0.06f) && !sim.reopening && !sim.homing
+                val mPress = stepSpring(sim.press, if (openGlass) 1f else 0f, GlassSprings.Press, dt)
+                val mTail = stepSpring(sim.tail, sim.x.x, SlideSpec.TAIL, dt)
+                val mSwell = stepSpring(sim.swell, if (sim.dragging) 1f else 0f, SlideSpec.MEMBRANE, dt)
 
-                val dissolveTarget = when {
-                    slideState == GlassSlideState.Success && collapseSpring.x > 0.85f -> 1f
-                    collapseSpring.x <= 0.75f -> 0f
-                    else -> dissolveSpring.x
+                // Arrival at end triggers `onConfirm` and track collapse!
+                if (sim.locked && !sim.arrived && !sim.reopening && abs(sim.x.x - travelDp) <= thumbDp * 0.06f) {
+                    sim.arrived = true
+                    sim.nudged = true
+                    startConfirmWork()
                 }
-                val mDissolve = stepSpring(dissolveSpring, dissolveTarget, SpringSpec(40f, 1f), dt)
-                val mMorph = stepSpring(morphSpring, if (slideState == GlassSlideState.Success) 1f else 0f, SpringSpec(20f, 1f), dt)
 
-                val mPopX = stepSpring(popXSpring, 0f, GlassSprings.HoverX, dt)
-                val mPopY = stepSpring(popYSpring, 0f, GlassSprings.HoverY, dt)
+                val mCollapse = stepSpring(sim.collapse, if (sim.arrived) 1f else 0f, SlideSpec.DRAW, dt)
 
-                val traveling = dragging || abs(xSpring.x) > 1.5f || confirming
-                val openGlass = (dragging || (abs(xSpring.x) > 1.5f && !confirming)) && dissolveSpring.x < 0.5f
-                val mPress = stepSpring(pressSpring, if (openGlass) 1f else 0f, GlassSprings.Press, dt)
+                // Track finished reopening -> release thumb to fly home!
+                var freed = false
+                if (sim.reopening && sim.collapse.x <= SlideSpec.REOPEN) {
+                    sim.reopening = false
+                    sim.locked = false
+                    sim.homing = true
+                    freed = true
+                }
+
+                // Success shows ONLY once track has drawn in around thumb (`collapse.x > DRAWN`)
+                val confirmed = slideState == GlassSlideState.Success && !sim.dragging && sim.collapse.x > SlideSpec.DRAWN
+                if (confirmed && !sim.greeted) {
+                    sim.popX.v += SlideSpec.POP_KICK_X
+                    sim.popY.v += SlideSpec.POP_KICK_Y
+                    sim.glowSpread.snap(0f)
+                    sim.glowHold = GlassGlow.brief(GlassGlow.Default).hold
+                    currentOnConfirmedVisual?.invoke(endCenterInRoot())
+                }
+                sim.greeted = confirmed
+
+                val spinGoal = if (slideState == GlassSlideState.Pending && sim.collapse.x > SlideSpec.SPIN_AT) 1f else 0f
+                val dissolveGoal = if (confirmed || (slideState != GlassSlideState.Success && sim.dissolve.x > 0.5f && sim.collapse.x > SlideSpec.REFORM)) 1f else 0f
+                val morphGoal = if (confirmed) 1f else 0f
+
+                val mSpin = stepSpring(sim.spin, spinGoal, if (spinGoal > 0.5f) SlideSpec.SPIN else SlideSpec.DISSOLVE, dt)
+                val mDissolve = stepSpring(sim.dissolve, dissolveGoal, SlideSpec.DISSOLVE, dt)
+                val mMorph = stepSpring(sim.morph, morphGoal, SlideSpec.MORPH, dt)
+                val mPopX = stepSpring(sim.popX, 0f, GlassSprings.HoverX, dt)
+                val mPopY = stepSpring(sim.popY, 0f, GlassSprings.HoverY, dt)
 
                 val brief = GlassGlow.brief(GlassGlow.Default)
-                val gHold = glowHold > 0f
-                glowHold = max(0f, glowHold - dt)
-                val mGlow = stepSpring(glowSpring, if (gHold) 1f else 0f, SpringSpec(if (gHold) brief.riseSpeed else brief.fadeSpeed, 1f), dt)
-                val mSpread = stepSpring(glowSpreadSpring, if (gHold || glowSpring.x > 0.004f) 1f else 0f, SpringSpec(brief.spreadSpeed, 1f), dt)
+                val gHold = sim.glowHold > 0f
+                sim.glowHold = max(0f, sim.glowHold - dt)
+                val mGlow = stepSpring(
+                    sim.glow,
+                    if (gHold) 1f else 0f,
+                    SpringSpec(if (gHold) brief.riseSpeed else brief.fadeSpeed, 1f),
+                    dt,
+                )
+                val mSpread = stepSpring(
+                    sim.glowSpread,
+                    if (gHold || sim.glow.x > 0.004f) 1f else 0f,
+                    SpringSpec(brief.spreadSpeed, 1f),
+                    dt,
+                )
 
-                // Notify external pullPage hook
-                val frac = clamp(xSpring.x / travelDp)
-                if (onProgress != null && (dragging || mX || slideState == GlassSlideState.Idle)) {
-                    val endCenter = Offset(
-                        originInRoot.x + (trackWDp - trackHDp / 2f) * density,
-                        originInRoot.y + (trackHDp / 2f) * density,
-                    )
-                    onProgress(frac, endCenter)
+                // Exact wall squash & speed drop-stretch calculations (`write()` in `glass-slide-to-confirm.tsx`)
+                val r = thumbDp / 2f
+                val push = if (sim.dragging) 0f else max(0f, -sim.x.x)
+                val squash = min(SlideSpec.SQUASH, (SlideSpec.SQUASH_RATE * push) / thumbDp)
+                val at = max(sim.x.x, -(padDp + r * squash))
+                val speed = clamp(abs(sim.x.v) / max(22f * thumbDp, 1f))
+                sim.squash = squash
+                sim.shown = at
+                sim.stretchX = (1f + SlideSpec.STRETCH_W * speed) * (1f - squash) * (1f + SlideSpec.POP * sim.popX.x)
+                sim.stretchY = (1f - SlideSpec.STRETCH_H * speed) * (1f + SlideSpec.SQUASH_TALL * squash) * (1f + SlideSpec.POP * sim.popY.x)
+
+                // Report pull progress for Landing page `pullPage` lean!
+                val progress = clamp(sim.x.x / travelDp)
+                if (currentOnProgress != null && !sim.arrived && (sim.dragging || mX)) {
+                    currentOnProgress?.invoke(progress, endCenterInRoot())
                 }
 
                 frameTick++
-                val active = (shimmer && slideState == GlassSlideState.Idle) ||
-                    dragging || mX || mTail || mCollapse || mSpin || mDissolve || mMorph ||
-                    mPopX || mPopY || mPress || mGlow || gHold || (mSpread && glowSpring.x > 0.004f) ||
-                    slideState == GlassSlideState.Pending
-                if (!active) return@withFrameNanos
+
+                val physicsActive = sim.dragging || mX || mPress || mTail || mSwell || mCollapse ||
+                    mSpin || mDissolve || mMorph || mPopX || mPopY || mGlow || gHold ||
+                    (mSpread && sim.glow.x > 0.004f) || freed || slideState == GlassSlideState.Pending ||
+                    sim.reopening || sim.homing
+                val shimmerActive = shimmer && slideState == GlassSlideState.Idle && !disabled && sim.collapse.x < 0.35f
+                keepRunning = physicsActive || shimmerActive
             }
-            if (!shimmer && slideState == GlassSlideState.Idle && !dragging &&
-                abs(xSpring.x) < 0.05f && abs(xSpring.v) < 0.05f &&
-                abs(collapseSpring.x) < 0.01f && abs(pressSpring.x) < 0.01f &&
-                abs(popXSpring.x) < 0.01f && abs(popYSpring.x) < 0.01f &&
-                glowSpring.x < 0.004f
-            ) break
+            if (!keepRunning) break
         }
     }
 
@@ -299,29 +433,30 @@ fun GlassSlideToConfirm(
         )
     }
     val brightLabelStyle = remember(size, isDark) {
-        labelStyle.copy(color = if (isDark) Color.White else Color.Black)
+        labelStyle.copy(color = if (isDark) Color.White else Color(0xFF111111))
     }
     val fillLabelStyle = remember(size, fillInkColor) {
         labelStyle.copy(color = fillInkColor)
     }
-    val statusText = when (slideState) {
-        GlassSlideState.Pending -> pendingLabel
-        GlassSlideState.Success -> successLabel
-        GlassSlideState.Idle -> ""
-    }
     val labelLayout = remember(label, labelStyle) { textMeasurer.measure(label, labelStyle) }
     val brightLayout = remember(label, brightLabelStyle) { textMeasurer.measure(label, brightLabelStyle) }
     val fillLayout = remember(label, fillLabelStyle) { textMeasurer.measure(label, fillLabelStyle) }
-    val statusLayout = remember(statusText, brightLabelStyle) {
-        if (statusText.isEmpty()) null else textMeasurer.measure(statusText, brightLabelStyle)
+    val statusLayout = remember(lastStatusText, brightLabelStyle) {
+        if (lastStatusText.isEmpty()) null else textMeasurer.measure(lastStatusText, brightLabelStyle)
     }
 
-    val trackBgColor = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.06f)
-    val thumbXNow = padDp + xSpring.x
+    val trackBgColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+
+    // Read tick so thumb overlay transform & icon color stay 100% frame-locked!
+    @Suppress("UNUSED_VARIABLE")
+    val uiTick = frameTick
+    val travelForOverlay = max(widthHolder.trackWDp - trackHDp, 1f)
+    val pcNow = clamp(sim.press.x)
+    val travelingNow = (sim.dragging || pcNow > 0.35f) && sim.dissolve.x < 0.5f
     val iconColor = when {
-        dissolveSpring.x > 0.5f -> fillInkColor
-        pressSpring.x > 0.35f && fill -> fillInkColor
-        pressSpring.x > 0.35f && isDark -> Color.White
+        sim.dissolve.x > 0.5f -> fillInkColor
+        travelingNow && fill -> fillInkColor
+        travelingNow && isDark -> Color.White
         else -> Color(0xFF171717)
     }
 
@@ -330,56 +465,64 @@ fun GlassSlideToConfirm(
             .fillMaxWidth()
             .height(size.trackHeightDp)
             .alpha(if (disabled) 0.4f else 1f)
-            .onSizeChanged { trackWDp = max(it.width / density, thumbDp + 16f) }
-            .onGloballyPositioned { originInRoot = it.positionInRoot() }
-            .pointerInput(disabled, slideState, travelDp, threshold) {
+            .onSizeChanged { widthHolder.trackWDp = max(it.width / density, thumbDp + 16f) }
+            .onGloballyPositioned { originHolder.offset = it.positionInRoot() }
+            .pointerInput(disabled) {
                 if (disabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (slideState != GlassSlideState.Idle) return@awaitEachGesture
-                    val downXDp = down.position.x / density
-                    // Only grab if pressing near the thumb
-                    if (downXDp < thumbXNow - 14f || downXDp > thumbXNow + thumbDp + 14f) return@awaitEachGesture
+                    if (sim.locked || slideState != GlassSlideState.Idle || currentDisabled) return@awaitEachGesture
 
-                    touchedOnce = true
-                    dragging = true
-                    val startOffset = xSpring.x
-                    dragGoalDp = startOffset
+                    val downXDp = down.position.x / density
+                    val thumbLeft = padDp + sim.x.x
+                    // Only grab on or slightly around the thumb
+                    if (downXDp < thumbLeft - 14f || downXDp > thumbLeft + thumbDp + 14f) return@awaitEachGesture
+
+                    sim.nudged = true
+                    sim.dragging = true
+                    val startOffset = sim.x.x
+                    sim.dragGoalDp = startOffset
                     val samples = ArrayDeque<Pair<Long, Float>>()
                     samples.addLast(System.currentTimeMillis() to downXDp)
+                    down.consume()
+                    wake()
 
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id }
+                        val travelDp = max(widthHolder.trackWDp - trackHDp, 1f)
                         if (ch == null || !ch.pressed) {
                             val nowMs = System.currentTimeMillis()
-                            val way = clamp(xSpring.x / travelDp)
+                            val way = clamp(sim.dragGoalDp, 0f, travelDp) / travelDp
                             val oldest = samples.firstOrNull { nowMs - it.first <= 80L } ?: samples.firstOrNull()
                             val newest = samples.lastOrNull()
                             val dtMs = if (oldest != null && newest != null) newest.first - oldest.first else 0L
-                            val vel = if (dtMs in 5L..120L && oldest != null && newest != null) {
+                            val vel = if (dtMs in 5L..160L && oldest != null && newest != null) {
                                 (newest.second - oldest.second) / dtMs.toFloat()
                             } else {
                                 0f
                             }
-                            dragging = false
-                            if (way >= threshold || (way >= 0.5f && vel >= 0.6f)) {
-                                confirmNow()
+                            sim.dragging = false
+                            if (way >= currentThreshold || (way >= 0.5f && vel >= 0.6f)) {
+                                commit()
+                            } else {
+                                wake()
                             }
                             break
                         }
                         ch.consume()
                         val curXDp = ch.position.x / density
                         val nextGoal = startOffset + (curXDp - downXDp)
-                        dragGoalDp = nextGoal
+                        sim.dragGoalDp = nextGoal
                         val nowMs = System.currentTimeMillis()
                         samples.addLast(nowMs to curXDp)
                         while (samples.size > 8 && nowMs - samples.first().first > 100L) samples.removeFirst()
 
                         if (nextGoal >= travelDp) {
-                            confirmNow()
+                            commit()
                             break
                         }
+                        wake()
                     }
                 }
             }
@@ -388,42 +531,68 @@ fun GlassSlideToConfirm(
                 val tick = frameTick
                 val wDp = this.size.width / density
                 val hDp = this.size.height / density
-                val c = clamp(collapseSpring.x)
+                val travelDp = max(wDp - hDp, 1f)
+                val pFrac = clamp(sim.x.x / travelDp)
+                val c = clamp(sim.collapse.x)
+                val off = c * travelDp
+                val rDp = thumbDp / 2f
+                val at = sim.shown
+                val back = min(0f, at + rDp * sim.squash)
+                val tailAt = max(0f, sim.tail.x - off - back)
+                val headAt = max(0f, at - off - back)
+                val gap = headAt - tailAt
+                val speed = clamp(abs(sim.x.v) / max(22f * thumbDp, 1f))
+                val lead = min(SlideSpec.OVERFLOW, SlideSpec.WALL_GIVE * min(padDp, max(0f, -at)))
+                val stretch = min(SlideSpec.OVERFLOW, SlideSpec.RUBBER_TRACK * max(0f, at - travelDp))
+                val amp = max(0f, sim.swell.x) * SlideSpec.BULGE * hDp * (1f + SlideSpec.BULGE_SPEED * speed)
+                val reach = (SlideSpec.BULGE_REACH * thumbDp) / 2f
+                val uDissolve = clamp(sim.dissolve.x)
+                val pc = clamp(sim.press.x)
+                val frost = 1f - pc
 
-                // Track bed shrinks from left toward right-aligned thumb during confirm (`DRAW`)
-                val bedLeftDp = lerp(0f, travelDp, c)
-                val bedWidthDp = max(hDp, wDp - bedLeftDp)
-                val bedRadPx = hDp * density / 2f
+                val labelShiftDp = 12f * pFrac
+                val labelAlpha = (1f - 0.7f * pFrac) * (1f - smooth(0f, 1f / 3f, c))
 
-                // Paint track scene helper (reused for BOTH visible canvas and AGSL thumb `uBack`!)
-                fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTrackScene(oxPx: Float, oyPx: Float) {
-                    // Track bed
-                    drawRoundRect(
-                        color = trackBgColor,
-                        topLeft = Offset(oxPx + bedLeftDp * density, oyPx),
-                        size = Size(bedWidthDp * density, hDp * density),
-                        cornerRadius = CornerRadius(bedRadPx, bedRadPx),
-                    )
+                // Reusable track + membrane + gooey fill + shimmering label painter!
+                fun DrawScope.drawTrackScene(oxPx: Float, oyPx: Float) {
+                    val bedLeftDp = off - lead
+                    val bedWidthDp = max(hDp, wDp - off + lead + stretch)
+                    val trackAlpha = 1f - uDissolve
 
-                    // Label + Shimmer band (visible while not collapsed)
-                    val labelAlpha = 1f - smooth(0f, 0.4f, c)
+                    // 1. Track bed with exact Gaussian elastic membrane bulge around the held thumb!
+                    if (trackAlpha > 0.01f) {
+                        val centreInTrack = padDp + at + rDp - off + lead
+                        val bedPath = buildMembranePillPath(
+                            leftPx = oxPx + bedLeftDp * density,
+                            topPx = oyPx,
+                            widthPx = bedWidthDp * density,
+                            heightPx = hDp * density,
+                            bulgeAmpPx = amp * density,
+                            bulgeCenterPx = centreInTrack * density,
+                            bulgeReachPx = max(reach * density, 1f),
+                        )
+                        drawPath(bedPath, color = trackBgColor.copy(alpha = trackBgColor.alpha * trackAlpha))
+                    }
+
+                    // 2. Dim label + 2-second sweeping light shimmer band
                     if (labelAlpha > 0.01f) {
                         val labelRegionLeft = oxPx + hDp * density
                         val labelRegionW = max(1f, (wDp - hDp) * density)
-                        val lx = labelRegionLeft + (labelRegionW - labelLayout.size.width) / 2f
+                        val lx = labelRegionLeft + (labelRegionW - labelLayout.size.width) / 2f + labelShiftDp * density
                         val ly = oyPx + (hDp * density - labelLayout.size.height) / 2f
                         drawText(labelLayout, topLeft = Offset(lx, ly), alpha = labelAlpha)
 
-                        if (shimmer && slideState == GlassSlideState.Idle) {
-                            val sweepX = lerp(lx - 48f * density, lx + labelLayout.size.width + 48f * density, shimmerPhase)
+                        if (shimmer && slideState == GlassSlideState.Idle && !disabled) {
+                            val halfBand = max(24f, 2f * label.length) * density
+                            val sweepX = lerp(lx - halfBand, lx + labelLayout.size.width + halfBand, sim.shimmerPhase)
                             val bandBrush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    if (isDark) Color.White else Color.Black,
+                                    if (isDark) Color.White else Color(0xFF0B0B0C),
                                     Color.Transparent,
                                 ),
-                                startX = sweepX - 36f * density,
-                                endX = sweepX + 36f * density,
+                                startX = sweepX - halfBand,
+                                endX = sweepX + halfBand,
                             )
                             drawText(
                                 textLayoutResult = brightLayout,
@@ -434,129 +603,128 @@ fun GlassSlideToConfirm(
                         }
                     }
 
-                    // Active fill trailing behind thumb
-                    if (fill && tailSpring.x > 1f) {
-                        val fillAlpha = clamp(tailSpring.x / 6f) * (1f - smooth(0.8f, 1f, c))
-                        val fillW = max(thumbDp, padDp + tailSpring.x + thumbDp)
-                        val fillLeft = lerp(padDp, travelDp + padDp, c)
-                        val drawW = max(thumbDp, fillW - (fillLeft - padDp))
-                        drawRoundRect(
-                            color = fillColor.copy(alpha = fillAlpha),
-                            topLeft = Offset(oxPx + fillLeft * density, oyPx + padDp * density),
-                            size = Size(drawW * density, thumbDp * density),
-                            cornerRadius = CornerRadius(thumbDp * density / 2f, thumbDp * density / 2f),
-                        )
-                        // White copy of label inside fill
-                        val lx = oxPx + hDp * density + ((wDp - hDp) * density - fillLayout.size.width) / 2f
-                        val ly = oyPx + (hDp * density - fillLayout.size.height) / 2f
-                        if (fillLeft * density + drawW * density > lx + 4f * density) {
-                            drawText(fillLayout, topLeft = Offset(lx, ly), alpha = fillAlpha * labelAlpha)
-                        }
-                    }
+                    // 3. Trailing gooey fill with pinching cubic-bezier neck (`NECK_SLOPE`, `NECK_PINCH`, `FILL_BULGE`)
+                    if (fill) {
+                        val outDist = max(tailAt, headAt) - 0.5f
+                        val showFill = lerp(pc, 1f, clamp(outDist / SlideSpec.FILL_SHOWN)) * (1f - smooth(0.8f, 1f, c))
+                        if (showFill > 0.01f) {
+                            val fillStartX = oxPx + (padDp + off + back) * density
+                            val fillTopY = oyPx + padDp * density
+                            val fillPath = buildGooeyFillPath(
+                                leftPx = fillStartX,
+                                topPx = fillTopY,
+                                thumbDiamPx = thumbDp * density,
+                                tailAtPx = tailAt * density,
+                                headAtPx = headAt * density,
+                                gapPx = gap * density,
+                                liftPx = amp * SlideSpec.FILL_BULGE * density,
+                                reachPx = max(reach * density, 1f),
+                            )
+                            drawPath(fillPath, color = fillColor.copy(alpha = showFill))
 
-                    // Done colored pill behind collapsed thumb on success
-                    if (c > 0.5f && dissolveSpring.x > 0.01f) {
-                        drawRoundRect(
-                            color = fillColor.copy(alpha = clamp(dissolveSpring.x)),
-                            topLeft = Offset(oxPx + bedLeftDp * density, oyPx),
-                            size = Size(bedWidthDp * density, hDp * density),
-                            cornerRadius = CornerRadius(bedRadPx, bedRadPx),
-                        )
+                            if (labelAlpha > 0.01f) {
+                                val lx = oxPx + hDp * density + ((wDp - hDp) * density - fillLayout.size.width) / 2f + labelShiftDp * density
+                                val ly = oyPx + (hDp * density - fillLayout.size.height) / 2f
+                                clipPath(fillPath) {
+                                    drawText(fillLayout, topLeft = Offset(lx, ly), alpha = showFill * labelAlpha)
+                                }
+                            }
+                        }
                     }
                 }
 
                 // Draw track scene onto screen
                 drawTrackScene(0f, 0f)
 
-                // Status text to the left of collapsed thumb (`Sending` / `Sent`)
+                // Status text (`Opening` / `Sending` / `Sent`) traveling smoothly beside retreating track edge
                 val stAlpha = smooth(0.5f, 1f, c)
                 if (statusLayout != null && stAlpha > 0.01f) {
+                    val bedLeftPx = (off - lead) * density
                     drawText(
                         textLayoutResult = statusLayout,
                         topLeft = Offset(
-                            bedLeftDp * density - statusLayout.size.width - 12f * density,
+                            bedLeftPx - statusLayout.size.width - 12f * density,
                             (hDp * density - statusLayout.size.height) / 2f,
                         ),
                         alpha = stAlpha,
                     )
                 }
 
-                // Compute AGSL glass thumb lens (`OPTION_UNITS = 80, OPTICS = 0.9`)
-                val p = clamp(pressSpring.x, -0.12f, 1.15f)
-                val pc = clamp(pressSpring.x)
-                val frost = 1f - pc
-                val speed = clamp(abs(xSpring.v) / max(22f * thumbDp, 1f))
-                val stretchX = (1f + 0.2f * speed) * (1f + 0.12f * popXSpring.x)
-                val stretchY = (1f - 0.12f * speed) * (1f + 0.12f * popYSpring.x)
-
-                val unit = thumbDp / 80f
-                val hx = (thumbDp / 2f) * (1f + 0.12f * p) * stretchX
-                val hy = (thumbDp / 2f) * (1f + 0.12f * p) * stretchY
-                val thumbCxDp = padDp + xSpring.x + thumbDp / 2f
+                // Compute thumb geometry & decide fast-path vs full AGSL lens
+                val pPress = clamp(sim.press.x, -0.12f, 1.15f)
+                val hx = (thumbDp / 2f) * (1f + SlideSpec.SWELL * pPress) * sim.stretchX
+                val hy = (thumbDp / 2f) * (1f + SlideSpec.SWELL * pPress) * sim.stretchY
+                val thumbCxDp = padDp + at + thumbDp / 2f
                 val thumbCyDp = hDp / 2f
+                val discRgb = mixRgb(Rgb.White, fillColor.toRgb(), uDissolve)
 
-                val padX = max(24f, if (mirror) 44f else 24f)
-                val padTop = max(24f, if (mirror) 48f else 24f)
-                val padBottom = max(ceil(thumbDp * 0.85f + 12f), if (mirror) 44f else 32f)
+                val needsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    shader != null &&
+                    (sim.dragging || pc > 0.015f || sim.glow.x > 0.004f || sim.popX.x > 0.005f || uDissolve > 0.005f || abs(sim.x.v) > 0.5f)
 
-                val discColor = mixRgb(Rgb.White, fillColor.toRgb(), clamp(dissolveSpring.x))
-                val glowSpec = if (glowSpring.x > 0.004f) {
-                    val b = GlassGlow.brief(GlassGlow.Default)
-                    val far = clamp(glowSpreadSpring.x)
-                    GlassGlowSpec(
-                        x = 0f,
-                        y = 0f,
-                        r = thumbDp * (b.reach + b.spread * far),
-                        amount = max(0f, glowSpring.x) * b.amount,
-                        haloAmount = b.halo,
+                if (needsAgsl && shader != null) {
+                    val spill = if (slideState != GlassSlideState.Idle || sim.glow.x > 0.004f) 72f else 0f
+                    val padX = (thumbDp * 0.75f + 12f).roundToInt() + SlideSpec.OVERFLOW + spill
+                    val padTop = (thumbDp * 0.3f + 6f).roundToInt() + spill
+                    val padBottom = (thumbDp * 1.1f + 8f).roundToInt() + spill
+                    val unit = thumbDp / SlideSpec.OPTION_UNITS
+
+                    val glowSpec = if (sim.glow.x > 0.004f) {
+                        val b = GlassGlow.brief(GlassGlow.Default)
+                        val far = clamp(sim.glowSpread.x)
+                        GlassGlowSpec(
+                            x = 0f,
+                            y = 0f,
+                            r = thumbDp * (b.reach + b.spread * far),
+                            amount = max(0f, sim.glow.x) * b.amount,
+                            haloAmount = b.halo,
+                        )
+                    } else {
+                        null
+                    }
+
+                    val spec = GlassLensSpec(
+                        canvasWidthDp = wDp + 2f * padX,
+                        canvasHeightDp = hDp + padTop + padBottom,
+                        unitDp = unit,
+                        cxDp = padX + thumbCxDp,
+                        cyDp = padTop + thumbCyDp,
+                        hxDp = hx,
+                        hyDp = hy,
+                        radiusDp = 999f,
+                        bevel = lerp(SlideSpec.OPTION_UNITS * 0.42f, 62f * SlideSpec.OPTICS, pc),
+                        shadow = 0.12f * lerp(0.55f, 1f, pc),
+                        shadowSoftness = 34f * SlideSpec.OPTICS * lerp(0.6f, 1f, pc),
+                        shadowOffset = 22f * SlideSpec.OPTICS * lerp(0.5f, 1f, pc),
+                        strength = 1f,
+                        color = discRgb,
+                        surface = surfaceColor.toRgb(),
+                        edgeClear = 0f,
+                        textured = true,
+                        refract = lerp(6f, 37f, pc) * SlideSpec.OPTICS * lerp(0.06f, 1f, pc),
+                        magnify = 0.12f * pc,
+                        dispersion = 0.12f * pc,
+                        blurCenter = lerp(0.35f, 4f, frost),
+                        blurEdge = lerp(2.2f, 4f, frost),
+                        frost = frost,
+                        mirrorHeightDp = if (mirror) thumbDp else 0f,
+                        glow = glowSpec,
                     )
-                } else {
-                    null
-                }
 
-                val spec = GlassLensSpec(
-                    canvasWidthDp = wDp + 2f * padX,
-                    canvasHeightDp = hDp + padTop + padBottom,
-                    unitDp = unit,
-                    cxDp = padX + thumbCxDp,
-                    cyDp = padTop + thumbCyDp,
-                    hxDp = hx,
-                    hyDp = hy,
-                    radiusDp = 999f,
-                    bevel = lerp(33.6f, 55.8f, pc),
-                    shadow = 0.12f * lerp(0.55f, 1f, pc),
-                    shadowSoftness = 30.6f * lerp(0.6f, 1f, pc),
-                    shadowOffset = 19.8f * lerp(0.5f, 1f, pc),
-                    strength = 1f,
-                    color = discColor,
-                    surface = surfaceColor.toRgb(),
-                    edgeClear = 0f,
-                    textured = true,
-                    refract = lerp(6f, 37f, pc) * 0.9f * lerp(0.06f, 1f, pc),
-                    magnify = 0.12f * pc,
-                    dispersion = 0.12f * pc,
-                    blurCenter = lerp(0.35f, 4f, frost),
-                    blurEdge = lerp(2.2f, 4f, frost),
-                    frost = frost,
-                    mirrorHeightDp = if (mirror) thumbDp else 0f,
-                    glow = glowSpec,
-                )
+                    val devW = max(2, (spec.canvasWidthDp * density).roundToInt())
+                    val devH = max(2, (spec.canvasHeightDp * density).roundToInt())
+                    val padXPx = padX * density
+                    val padTopPx = padTop * density
 
-                val devW = max(2, (spec.canvasWidthDp * density).roundToInt())
-                val devH = max(2, (spec.canvasHeightDp * density).roundToInt())
-                val padXPx = padX * density
-                val padTopPx = padTop * density
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
                     GlassEngineShader.bindUniforms(shader, spec, density)
                     lensLayer.renderEffect = RenderEffect
                         .createRuntimeShaderEffect(shader, "uBack")
                         .asComposeRenderEffect()
                     lensLayer.record(size = IntSize(devW, devH)) {
                         drawRect(color = surfaceColor)
-                        if (backdrop != null && backdrop.hasContent) {
-                            val relX = originInRoot.x - backdrop.originInRoot.x - padXPx
-                            val relY = originInRoot.y - backdrop.originInRoot.y - padTopPx
+                        if (mirror && backdrop != null && backdrop.hasContent) {
+                            val relX = originHolder.offset.x - backdrop.originInRoot.x - padXPx
+                            val relY = originHolder.offset.y - backdrop.originInRoot.y - padTopPx
                             translate(left = -relX, top = -relY) {
                                 drawLayer(backdrop.layer)
                             }
@@ -567,28 +735,54 @@ fun GlassSlideToConfirm(
                         drawLayer(lensLayer)
                     }
                 } else {
-                    drawCircle(
-                        color = discColor.toColor(lerp(0.35f, 0.96f, frost)),
-                        radius = min(hx, hy) * density,
-                        center = Offset(thumbCxDp * density, thumbCyDp * density),
+                    // Ultra-fast idle resting frosted white glass disc (0 GPU shader cost during shimmer!)
+                    val cxPx = thumbCxDp * density
+                    val cyPx = thumbCyDp * density
+                    val rxPx = hx * density
+                    val ryPx = hy * density
+                    // Soft ambient + tight contact shadows matching `shadow-[0_1px_2px_rgb(0_0_0/0.14),0_3px_8px_rgb(0_0_0/0.12)]`
+                    drawOval(
+                        color = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                        topLeft = Offset(cxPx - rxPx * 1.03f, cyPx - ryPx * 0.94f + 4f * density),
+                        size = androidx.compose.ui.geometry.Size(rxPx * 2.06f, ryPx * 2.04f),
+                    )
+                    drawOval(
+                        color = Color.Black.copy(alpha = if (isDark) 0.22f else 0.10f),
+                        topLeft = Offset(cxPx - rxPx, cyPx - ryPx + 1.5f * density),
+                        size = androidx.compose.ui.geometry.Size(rxPx * 2f, ryPx * 2f),
+                    )
+                    drawOval(
+                        color = discRgb.toColor(1f),
+                        topLeft = Offset(cxPx - rxPx, cyPx - ryPx),
+                        size = androidx.compose.ui.geometry.Size(rxPx * 2f, ryPx * 2f),
+                    )
+                    // Subtle bevel sheen
+                    drawOval(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent, Color.Black.copy(alpha = 0.04f)),
+                            startY = cyPx - ryPx,
+                            endY = cyPx + ryPx,
+                        ),
+                        topLeft = Offset(cxPx - rxPx, cyPx - ryPx),
+                        size = androidx.compose.ui.geometry.Size(rxPx * 2f, ryPx * 2f),
                     )
                 }
             },
     ) {
-        // Thumb glyph / chevron-to-check morph / spinner overlay
-        val cxPx = (padDp + xSpring.x) * density
+        // Thumb glyph / spinner / chevron-to-check morph overlay
+        val cxPx = (padDp + sim.shown) * density
         Box(
             modifier = Modifier
                 .size(size.thumbSizeDp)
                 .align(Alignment.CenterStart)
                 .graphicsLayer {
                     translationX = cxPx
-                    scaleX = 1f + 0.12f * popXSpring.x
-                    scaleY = 1f + 0.12f * popYSpring.x
+                    scaleX = sim.stretchX
+                    scaleY = sim.stretchY
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val spinA = clamp(spinSpring.x)
+            val spinA = clamp(sim.spin.x)
             if (spinA > 0.02f) {
                 Box(modifier = Modifier.alpha(spinA)) {
                     GlassSpinner(color = iconColor, size = size.iconSizeDp)
@@ -596,18 +790,18 @@ fun GlassSlideToConfirm(
             }
             val markA = 1f - spinA
             if (markA > 0.02f) {
-                if (icon != null && morphSpring.x < 0.5f) {
+                val m = clamp(sim.morph.x)
+                if (icon != null && m < 0.5f) {
                     Box(
                         modifier = Modifier
                             .size(size.iconSizeDp)
-                            .alpha(markA * (1f - clamp(morphSpring.x * 2f))),
+                            .alpha(markA * (1f - clamp(m * 2f))),
                         contentAlignment = Alignment.Center,
                     ) {
                         icon(iconColor)
                     }
                 } else {
-                    // Exact chevron [9.5,5.5 -> 16,12 -> 9.5,18.5] morphing into check [4.5,12.75 -> 10.5,18.75 -> 19.5,5.25]
-                    val m = clamp(morphSpring.x)
+                    // Exact 3-point chevron [9.5,5.5 -> 16,12 -> 9.5,18.5] morphing into check [4.5,12.75 -> 10.5,18.75 -> 19.5,5.25]
                     Canvas(
                         modifier = Modifier
                             .size(size.iconSizeDp)
@@ -636,4 +830,170 @@ fun GlassSlideToConfirm(
             }
         }
     }
+}
+
+/**
+ * Exact 1:1 pill outline whose top and bottom straight edges swell outward in a Gaussian bell
+ * around the held glass thumb (`bed.style.clipPath` in `glass-slide-to-confirm.tsx` lines 537-555).
+ */
+private fun buildMembranePillPath(
+    leftPx: Float,
+    topPx: Float,
+    widthPx: Float,
+    heightPx: Float,
+    bulgeAmpPx: Float,
+    bulgeCenterPx: Float,
+    bulgeReachPx: Float,
+): Path {
+    val r = heightPx / 2f
+    val path = Path()
+    if (bulgeAmpPx <= 0.1f || widthPx - heightPx <= 2f) {
+        path.addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                left = leftPx,
+                top = topPx,
+                right = leftPx + widthPx,
+                bottom = topPx + heightPx,
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+            ),
+        )
+        return path
+    }
+    fun rise(xLocal: Float): Float {
+        val d = (xLocal - bulgeCenterPx) / bulgeReachPx
+        return bulgeAmpPx * exp(-(d * d))
+    }
+    val span = widthPx - heightPx
+    val steps = max(8, (span / 8f).roundToInt().coerceAtMost(40))
+    val rStart = rise(r)
+    val rEnd = rise(widthPx - r)
+
+    path.moveTo(leftPx + r, topPx - rStart)
+    for (i in 1..steps) {
+        val xL = r + span * (i.toFloat() / steps)
+        path.lineTo(leftPx + xL, topPx - rise(xL))
+    }
+    // Right semicircle cap stretched slightly by rEnd
+    path.arcTo(
+        rect = Rect(
+            left = leftPx + widthPx - 2f * r,
+            top = topPx - rEnd,
+            right = leftPx + widthPx,
+            bottom = topPx + heightPx + rEnd,
+        ),
+        startAngleDegrees = -90f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false,
+    )
+    for (i in steps - 1 downTo 0) {
+        val xL = r + span * (i.toFloat() / steps)
+        path.lineTo(leftPx + xL, topPx + heightPx + rise(xL))
+    }
+    // Left semicircle cap
+    path.arcTo(
+        rect = Rect(
+            left = leftPx,
+            top = topPx - rStart,
+            right = leftPx + 2f * r,
+            bottom = topPx + heightPx + rStart,
+        ),
+        startAngleDegrees = 90f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false,
+    )
+    path.close()
+    return path
+}
+
+/**
+ * Exact 1:1 trailing fill path with pinching cubic-bezier gooey bridge between tail pill and thumb
+ * (`fill.style.clipPath` in `glass-slide-to-confirm.tsx` lines 489-519).
+ */
+private fun buildGooeyFillPath(
+    leftPx: Float,
+    topPx: Float,
+    thumbDiamPx: Float,
+    tailAtPx: Float,
+    headAtPx: Float,
+    gapPx: Float,
+    liftPx: Float,
+    reachPx: Float,
+): Path {
+    val r = thumbDiamPx / 2f
+    val a = tailAtPx + r
+    val b = headAtPx + r
+    val path = Path()
+    if (gapPx <= 0.5f && liftPx <= 0.1f) {
+        val w = max(thumbDiamPx, max(tailAtPx, headAtPx) + thumbDiamPx)
+        path.addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                left = leftPx,
+                top = topPx,
+                right = leftPx + w,
+                bottom = topPx + thumbDiamPx,
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+            ),
+        )
+        return path
+    }
+    fun rise(xLocal: Float): Float {
+        if (liftPx <= 0.05f) return 0f
+        val d = (xLocal - b) / reachPx
+        return liftPx * exp(-(d * d))
+    }
+    val steps = max(2, ((a - r) / 8f).roundToInt().coerceIn(2, 32))
+    val first = rise(r)
+    val endX = if (gapPx > 0.5f) b else a
+    val last = rise(endX)
+
+    path.moveTo(leftPx + r, topPx - first)
+    if (a > r + 0.5f) {
+        for (i in 1..steps) {
+            val xL = r + (a - r) * (i.toFloat() / steps)
+            path.lineTo(leftPx + xL, topPx - rise(xL))
+        }
+    }
+    if (gapPx > 0.5f) {
+        val waist = min(SlideSpec.NECK_SLOPE * gapPx, SlideSpec.NECK_PINCH * r)
+        val mid = leftPx + a + gapPx / 2f
+        val topNeck = topPx + waist
+        path.cubicTo(mid, topNeck, mid, topNeck, leftPx + b, topPx - rise(b))
+    }
+    // Right semicircle around thumb head
+    path.arcTo(
+        rect = Rect(
+            left = leftPx + endX - r,
+            top = topPx - last,
+            right = leftPx + endX + r,
+            bottom = topPx + thumbDiamPx + last,
+        ),
+        startAngleDegrees = -90f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false,
+    )
+    if (gapPx > 0.5f) {
+        val waist = min(SlideSpec.NECK_SLOPE * gapPx, SlideSpec.NECK_PINCH * r)
+        val mid = leftPx + a + gapPx / 2f
+        val lowNeck = topPx + thumbDiamPx - waist
+        path.cubicTo(mid, lowNeck, mid, lowNeck, leftPx + a, topPx + thumbDiamPx + rise(a))
+    }
+    if (a > r + 0.5f) {
+        for (i in steps - 1 downTo 0) {
+            val xL = r + (a - r) * (i.toFloat() / steps)
+            path.lineTo(leftPx + xL, topPx + thumbDiamPx + rise(xL))
+        }
+    }
+    path.arcTo(
+        rect = Rect(
+            left = leftPx,
+            top = topPx - first,
+            right = leftPx + thumbDiamPx,
+            bottom = topPx + thumbDiamPx + first,
+        ),
+        startAngleDegrees = 90f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false,
+    )
+    path.close()
+    return path
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -132,6 +133,10 @@ fun GlassSwitch(
         }
     }
 
+    val currentChecked by rememberUpdatedState(checked)
+    val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+    val currentUnitDp by rememberUpdatedState(unitDp)
+
     Row(
         modifier = modifier.alpha(if (disabled) 0.4f else 1f),
         verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +145,7 @@ fun GlassSwitch(
         Box(
             modifier = Modifier
                 .size(width = (trackW * unitDp).dp, height = size.heightDp.dp)
-                .pointerInput(disabled, checked, unitDp) {
+                .pointerInput(disabled) {
                     if (disabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -159,10 +164,10 @@ fun GlassSwitch(
                                 val nowMs = System.currentTimeMillis()
                                 val finalDrag = dragPos
                                 dragPos = null
+                                val wasChecked = currentChecked
                                 if (!moved) {
-                                    onCheckedChange(!checked)
+                                    currentOnCheckedChange(!wasChecked)
                                 } else {
-                                    // Flick detection (`FLICK = { speed: 0.11, window: 80 }`)
                                     val oldest = samples.firstOrNull { nowMs - it.first <= 160L } ?: samples.firstOrNull()
                                     val newest = samples.lastOrNull()
                                     val dtMs = if (oldest != null && newest != null) newest.first - oldest.first else 0L
@@ -172,7 +177,7 @@ fun GlassSwitch(
                                         0f
                                     }
                                     val next = if (abs(speed) >= 0.11f) speed > 0f else (finalDrag ?: 0f) > 0.5f
-                                    if (next != checked) onCheckedChange(next)
+                                    if (next != wasChecked) currentOnCheckedChange(next)
                                 }
                                 break
                             }
@@ -181,7 +186,7 @@ fun GlassSwitch(
                             if (!moved && abs(dx) > 3f) moved = true
                             if (moved) {
                                 ch.consume()
-                                dragPos = clamp(startPos + dx / max(travel * unitDp, 1f))
+                                dragPos = clamp(startPos + dx / max(travel * currentUnitDp, 1f))
                                 val nowMs = System.currentTimeMillis()
                                 samples.addLast(nowMs to curX)
                                 while (samples.size > 8 && nowMs - samples.first().first > 120L) samples.removeFirst()

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -125,10 +126,13 @@ fun GlassCheckbox(
         }
     }
 
+    val currentChecked by rememberUpdatedState(checked)
+    val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+
     Row(
         modifier = modifier
             .alpha(if (disabled) 0.4f else 1f)
-            .pointerInput(disabled, checked) {
+            .pointerInput(disabled) {
                 if (disabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -141,7 +145,7 @@ fun GlassCheckbox(
                                 ch.position.x in 0f..this.size.width.toFloat() &&
                                 ch.position.y in 0f..this.size.height.toFloat()
                             pressed = false
-                            if (inside) onCheckedChange(!checked)
+                            if (inside) currentOnCheckedChange(!currentChecked)
                             break
                         }
                     }

@@ -12,5 +12,5 @@ Reusable Jetpack Compose + AGSL `RuntimeShader` liquid glass library module (`co
 
 ## Requirements
 
-- `minSdk = 26`, `compileSdk = 36`
+- `minSdk = 26`, `compileSdk = 35`
 - Full AGSL `RuntimeShader` optics + zero-copy `GraphicsLayer` backdrop on **Android 13+ (API 33+)**; automatic Canvas fallback on API 26–32.

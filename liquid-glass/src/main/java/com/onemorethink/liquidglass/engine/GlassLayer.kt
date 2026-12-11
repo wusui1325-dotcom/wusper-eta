@@ -110,8 +110,10 @@ class GlassLayerState {
     internal var lightX = 0f
     internal var lightY = 0f
 
-    // Pulse / nod state
+    // Pulse / nod / touch-tap swell timers
     internal var pulseTimer = 0f
+    internal var tapSwellTimer = 0f
+    internal var pressDownNanos = 0L
     internal var nodTimer = 0f
     internal var nodDue = false
     internal var bendAmount = 0f
@@ -152,22 +154,27 @@ class GlassLayerState {
 
     var frameCounter by mutableLongStateOf(0L)
         internal set
+    var wakeNonce by mutableIntStateOf(0)
+        internal set
+
+    internal fun wake() {
+        wakeNonce++
+        frameCounter++
+    }
 
     /** Triggers one glass pulse (e.g., ActionButton success). */
     fun triggerPulse(holdSeconds: Float = GlassConstants.PULSE_SECONDS) {
-        if (isHovered) {
-            growXSpring.v += GlassConstants.PULSE_KICK_X
-            growYSpring.v += GlassConstants.PULSE_KICK_Y
-        }
+        growXSpring.v += GlassConstants.PULSE_KICK_X * 0.85f
+        growYSpring.v += GlassConstants.PULSE_KICK_Y * 0.85f
         pulseTimer = max(0f, holdSeconds)
         triggerGlow(0f, 0f, choice = false, brief = false, halo = false)
-        frameCounter++
+        wake()
     }
 
     /** Triggers a gentle hover nod (droplet split/merge). */
     fun triggerNod() {
         nodTimer = GlassConstants.PULSE_SECONDS
-        frameCounter++
+        wake()
     }
 
     /** Fires the press GLOW light (matching `engine.light(view)`). */
@@ -187,7 +194,7 @@ class GlassLayerState {
         val tune = GlassGlow.blend(0f, brief)
         glowLevel = min(max(glowSpring.x, 0f) + if (choice) tune.select else 1f, tune.stack)
         glowHold = tune.hold
-        frameCounter++
+        wake()
     }
 
     /** Surface choice light (matching `lightGlass(host)`). */
@@ -197,8 +204,16 @@ class GlassLayerState {
 
     fun onDown(localXDp: Float, localYDp: Float, swell: Boolean, pull: Boolean, isButton: Boolean) {
         isPressed = true
+        pressDownNanos = System.nanoTime()
+        tapSwellTimer = 0f
         lightX = localXDp
         lightY = localYDp
+        if (swell) {
+            // Immediate tactile touch impulse so buttons visibly swell with liquid elasticity
+            scaleSpring.v += 1.6f
+            growXSpring.v += 8.5f
+            growYSpring.v += 5.5f
+        }
         if (isButton) {
             triggerGlow(localXDp, localYDp, choice = false, brief = false, halo = false)
         }
@@ -209,21 +224,32 @@ class GlassLayerState {
             pullNowX = localXDp
             pullNowY = localYDp
         }
-        frameCounter++
+        wake()
     }
 
     fun onMove(localXDp: Float, localYDp: Float) {
         if (pullActive) {
             pullNowX = localXDp
             pullNowY = localYDp
-            frameCounter++
+            wake()
         }
     }
 
-    fun onUp() {
+    fun onUp(swell: Boolean = true) {
+        val heldSec = if (pressDownNanos > 0L) (System.nanoTime() - pressDownNanos) / 1_000_000_000f else 0.2f
         isPressed = false
         pullActive = false
-        frameCounter++
+        if (swell) {
+            // On quick taps (<130ms), hold the swell briefly so the button visibly swells and bounces back like liquid gel!
+            if (heldSec < 0.13f) {
+                tapSwellTimer = max(tapSwellTimer, 0.085f)
+            }
+            // Out-of-phase liquid jelly rebound kick on release
+            scaleSpring.v -= 1.35f
+            growXSpring.v += 10.5f
+            growYSpring.v += 6.8f
+        }
+        wake()
     }
 }
 
@@ -280,7 +306,7 @@ fun GlassLayerBox(
     val cohesionId = remember(cohesion) { cohesion?.allocateId() ?: 0 }
 
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
-    var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    val originHolder = remember { object { var offset: Offset = Offset.Zero } }
     var lastDroplet by remember { mutableStateOf(droplet) }
 
     // Trigger nod when droplet transitions between Apart and Merged
@@ -297,6 +323,7 @@ fun GlassLayerBox(
                 }
             }
             lastDroplet = droplet
+            state.wake()
         }
     }
 
@@ -314,37 +341,44 @@ fun GlassLayerBox(
         }
     }
 
-    // Continuous physics ticker — sleeps automatically when nothing is moving & !live!
+    // Continuous physics ticker — wakes deterministically on wakeNonce and sleeps at 0% CPU once settled!
     val wantsApart = droplet == GlassDroplet.Apart
     val hasBuds = budTargets.isNotEmpty()
-    val needsTick = live ||
-        state.isPressed ||
-        state.isHovered ||
-        state.pullActive ||
-        state.pulseTimer > 0f ||
-        state.nodTimer > 0f ||
-        state.nodDue ||
-        state.glowHold > 0f ||
-        state.glowSpring.x > 0.004f ||
-        state.lightSpring.x > 0.004f ||
-        abs(state.pressSpring.x) > 0.001f ||
-        abs(state.pressSpring.v) > 0.005f ||
-        abs(state.scaleSpring.x - 1f) > 0.001f ||
-        abs(state.growXSpring.x) > 0.001f ||
-        abs(state.growYSpring.x) > 0.001f ||
-        abs(state.pullXSpring.x) > 0.01f ||
-        abs(state.pullYSpring.x) > 0.01f ||
-        abs(state.pullXSpring.v) > 0.05f ||
-        abs(state.pullYSpring.v) > 0.05f ||
-        abs(state.dropSpring.x - (if (wantsApart) 1f else 0f)) > 0.001f ||
-        abs(state.dropSpring.v) > 0.005f ||
-        (hasBuds && state.budSprings.take(budTargets.size).any { abs(it.x - (if (wantsApart) 1f else 0f)) > 0.001f || abs(it.v) > 0.005f }) ||
-        state.bendAmount > 0.001f
+    val releaseScaleSpring = remember { SpringSpec(omega = 24f, zeta = 0.50f) }
 
-    LaunchedEffect(needsTick, wantsApart, hasBuds, budTargets.size, swell, pull, disabled, enabled, live) {
-        if (!needsTick) return@LaunchedEffect
+    LaunchedEffect(state.wakeNonce, wantsApart, hasBuds, budTargets.size, swell, pull, disabled, enabled, live) {
+        val shouldRun = live ||
+            state.isPressed ||
+            state.isHovered ||
+            state.pullActive ||
+            state.pulseTimer > 0f ||
+            state.tapSwellTimer > 0f ||
+            state.nodTimer > 0f ||
+            state.nodDue ||
+            state.glowHold > 0f ||
+            state.glowSpring.x > 0.004f ||
+            state.lightSpring.x > 0.004f ||
+            abs(state.pressSpring.x) > 0.001f ||
+            abs(state.pressSpring.v) > 0.005f ||
+            abs(state.scaleSpring.x - 1f) > 0.001f ||
+            abs(state.scaleSpring.v) > 0.005f ||
+            abs(state.growXSpring.x) > 0.001f ||
+            abs(state.growXSpring.v) > 0.005f ||
+            abs(state.growYSpring.x) > 0.001f ||
+            abs(state.growYSpring.v) > 0.005f ||
+            abs(state.pullXSpring.x) > 0.01f ||
+            abs(state.pullYSpring.x) > 0.01f ||
+            abs(state.pullXSpring.v) > 0.05f ||
+            abs(state.pullYSpring.v) > 0.05f ||
+            abs(state.dropSpring.x - (if (wantsApart) 1f else 0f)) > 0.001f ||
+            abs(state.dropSpring.v) > 0.005f ||
+            (hasBuds && state.budSprings.take(budTargets.size).any { abs(it.x - (if (wantsApart) 1f else 0f)) > 0.001f || abs(it.v) > 0.005f }) ||
+            state.bendAmount > 0.001f
+        if (!shouldRun) return@LaunchedEffect
+
         var lastNanos = 0L
         while (true) {
+            var keepRunning = false
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = now
@@ -354,12 +388,14 @@ fun GlassLayerBox(
                 val maxScale = 1f + (2f * GlassConstants.MAX_GROW_PX) / max(wDp, 1f)
 
                 val pulsing = state.pulseTimer > 0f
+                val tapSwelling = state.tapSwellTimer > 0f
                 val nodding = state.nodTimer > 0f
                 if (pulsing) state.pulseTimer = max(0f, state.pulseTimer - dt)
+                if (tapSwelling) state.tapSwellTimer = max(0f, state.tapSwellTimer - dt)
                 if (nodding) state.nodTimer = max(0f, state.nodTimer - dt)
 
-                val activeHover = swell && enabled && !disabled && (state.isHovered || pulsing || nodding)
-                val activePress = swell && enabled && !disabled && (state.isPressed || pulsing)
+                val activeHover = swell && enabled && !disabled && (state.isHovered || state.isPressed || pulsing || tapSwelling || nodding)
+                val activePress = swell && enabled && !disabled && (state.isPressed || pulsing || tapSwelling)
 
                 val targetScale = when {
                     activePress -> min(GlassConstants.PRESS_SCALE, maxScale)
@@ -368,7 +404,7 @@ fun GlassLayerBox(
                 }
 
                 val mPress = stepSpring(state.pressSpring, if (activePress) 1f else 0f, GlassSprings.Press, dt)
-                val mScale = stepSpring(state.scaleSpring, targetScale, GlassSprings.Press, dt)
+                val mScale = stepSpring(state.scaleSpring, targetScale, if (activePress) GlassSprings.Press else releaseScaleSpring, dt)
                 val mGrowX = stepSpring(state.growXSpring, if (activeHover) 1f else 0f, GlassSprings.HoverX, dt)
                 val mGrowY = stepSpring(state.growYSpring, if (activeHover) 1f else 0f, GlassSprings.HoverY, dt)
 
@@ -467,8 +503,11 @@ fun GlassLayerBox(
                 state.pullStretchY = if (abs(sy - 1f) < 1e-4f) 1f else sy
                 state.hostTranslateX = if (abs(state.pullXSpring.x) > 0.01f) state.pullXSpring.x * density else 0f
                 state.hostTranslateY = if (abs(state.pullYSpring.x) > 0.01f) state.pullYSpring.x * density else 0f
-                state.hostScaleX = state.scaleSpring.x * state.pullStretchX
-                state.hostScaleY = state.scaleSpring.x * state.pullStretchY
+                // Combine press scale with subtle out-of-phase liquid aspect wobble (`growX` vs `growY`)
+                val jellyX = 1f + 0.022f * state.growXSpring.x
+                val jellyY = 1f + 0.022f * state.growYSpring.x
+                state.hostScaleX = state.scaleSpring.x * state.pullStretchX * jellyX
+                state.hostScaleY = state.scaleSpring.x * state.pullStretchY * jellyY
 
                 // Press GLOW flash (`stepFlash` in `engine.ts`)
                 val smallRatio = if (state.glowChoice) 0f else 1f - smooth(2f, 2.4f, wDp / max(hDp, 1f))
@@ -500,21 +539,12 @@ fun GlassLayerBox(
 
                 state.frameCounter++
 
-                val stillMoving = live || mPress || mScale || mGrowX || mGrowY || mDrop || mBuds ||
+                keepRunning = live || mPress || mScale || mGrowX || mGrowY || mDrop || mBuds ||
                     mPullX || mPullY || mGlow || (mSpread && state.glowSpring.x > 0.004f) || mLight ||
-                    pulsing || nodding || state.nodDue || gHolding || state.bendAmount > 0.001f ||
+                    pulsing || tapSwelling || nodding || state.nodDue || gHolding || state.bendAmount > 0.001f ||
                     state.isPressed || state.pullActive
-                if (!stillMoving) return@withFrameNanos
             }
-            if (!live && !state.isPressed && !state.pullActive && state.pulseTimer <= 0f && state.nodTimer <= 0f &&
-                !state.nodDue && state.glowHold <= 0f && state.glowSpring.x <= 0.004f && state.lightSpring.x <= 0.004f &&
-                abs(state.pressSpring.x) < 0.001f && abs(state.scaleSpring.x - 1f) < 0.001f &&
-                abs(state.growXSpring.x) < 0.001f && abs(state.growYSpring.x) < 0.001f &&
-                abs(state.pullXSpring.x) < 0.01f && abs(state.pullYSpring.x) < 0.01f &&
-                abs(state.dropSpring.x - (if (wantsApart) 1f else 0f)) < 0.001f && state.bendAmount <= 0.001f
-            ) {
-                break
-            }
+            if (!keepRunning) break
         }
     }
 
@@ -569,7 +599,7 @@ fun GlassLayerBox(
         modifier = modifier
             .onSizeChanged { sizePx = it }
             .onGloballyPositioned { coords ->
-                hostOriginInRoot = coords.positionInRoot()
+                originHolder.offset = coords.positionInRoot()
             }
             .graphicsLayer {
                 translationX = state.hostTranslateX
@@ -594,7 +624,7 @@ fun GlassLayerBox(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null || !change.pressed) {
-                            state.onUp()
+                            state.onUp(swell = swell)
                             break
                         }
                         state.onMove(
@@ -767,8 +797,8 @@ fun GlassLayerBox(
                         CohesionEntry(
                             id = cohesionId,
                             zOrder = cohesionId,
-                            cxDp = hostOriginInRoot.x / density + w / 2f + state.hostTranslateX / density,
-                            cyDp = hostOriginInRoot.y / density + h / 2f + state.hostTranslateY / density,
+                            cxDp = originHolder.offset.x / density + w / 2f + state.hostTranslateX / density,
+                            cyDp = originHolder.offset.y / density + h / 2f + state.hostTranslateY / density,
                             hxDp = max(hxFinal, 0.5f * unit),
                             hyDp = max(hyFinal, 0.5f * unit),
                             radiusDp = clampedR,
@@ -859,7 +889,7 @@ fun GlassLayerBox(
                     lensLayer = lensLayer,
                     shader = shader,
                     backdrop = backdrop,
-                    hostOriginInRoot = hostOriginInRoot,
+                    hostOriginInRoot = originHolder.offset,
                 )
             },
         contentAlignment = contentAlignment,
