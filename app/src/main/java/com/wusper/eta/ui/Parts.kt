@@ -493,32 +493,15 @@ fun LiveStatusBar(
                     }
                 }
             }
-            if (embedded) {
-                Box(
-                    Modifier
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .clip(PillShape)
-                        .background(palette.well)
-                        .border(0.75.dp, palette.border, PillShape)
-                        .clickable(source, indication = null, onClick = onRefresh)
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                ) {
-                    pillInner()
-                }
-            } else {
-                GlassButton(
-                    onClick = onRefresh,
-                    tint = if (palette.isDark) 0.28f else 0.22f,
-                    blur = 0f,
-                    optics = LiquidGlassOpticalPresets.ControlPill,
-                    contentColor = palette.foreground,
-                    size = GlassButtonSize.Sm,
-                ) {
-                    pillInner()
-                }
+            GlassButton(
+                onClick = onRefresh,
+                tint = if (palette.isDark) 0.28f else 0.22f,
+                blur = 0f,
+                optics = LiquidGlassOpticalPresets.ControlPill,
+                contentColor = palette.foreground,
+                size = GlassButtonSize.Sm,
+            ) {
+                pillInner()
             }
         } else {
             val pillMod = Modifier

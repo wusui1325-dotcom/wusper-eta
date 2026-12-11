@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.EtaSlot
@@ -778,19 +780,41 @@ private fun ArrivalLine(
 private fun BoundButton(onClick: () -> Unit) {
     val cd = stringResource(R.string.cd_flip)
     val diameter = with(LocalDensity.current) { (30f * Ink.effectiveScale).sp.toDp() }
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     var turns by remember { mutableIntStateOf(0) }
-    val scale = rememberPressScale(pressed, 0.88f)
     val rotation by animateFloatAsState(
         targetValue = if (Ink.reduceMotion) 0f else turns * 180f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "flipSpin",
     )
+    if (Ink.isLiquidGlass) {
+        val palette = LocalLiquidGlassPalette.current
+        GlassButton(
+            onClick = {
+                turns += 1
+                onClick()
+            },
+            tint = if (palette.isDark) 0.28f else 0.22f,
+            blur = 0f,
+            optics = LiquidGlassOpticalPresets.ControlPill,
+            contentColor = palette.foreground,
+            size = GlassButtonSize.Sm,
+            icon = {
+                Glyph(
+                    Glyphs.bothWays,
+                    cd,
+                    palette.foreground,
+                    diameter * 0.52f,
+                )
+            },
+            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        )
+        return
+    }
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = rememberPressScale(pressed, 0.88f)
     val fill by animateColorAsState(
         targetValue = when {
-            Ink.isLiquidGlass && pressed -> LocalLiquidGlassPalette.current.brandSolid
-            Ink.isLiquidGlass -> LocalLiquidGlassPalette.current.well
             pressed -> Ink.accent
             else -> Ink.paper
         },
@@ -802,22 +826,6 @@ private fun BoundButton(onClick: () -> Unit) {
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "flipGlyph",
     )
-    val flipMod = if (Ink.isLiquidGlass) {
-        val glassPalette = LocalLiquidGlassPalette.current
-        Modifier
-            .clip(CircleShape)
-            .background(fill)
-            .border(
-                width = 0.5.dp,
-                color = if (pressed) Color.White.copy(alpha = 0.35f) else glassPalette.border,
-                shape = CircleShape,
-            )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .background(fill)
-            .border(Ink.lineWidth, if (pressed) Ink.accent else Ink.line, CircleShape)
-    }
     Box(
         Modifier
             .size(diameter)
@@ -826,7 +834,9 @@ private fun BoundButton(onClick: () -> Unit) {
                 scaleY = scale
                 rotationZ = rotation
             }
-            .then(flipMod)
+            .clip(CircleShape)
+            .background(fill)
+            .border(Ink.lineWidth, if (pressed) Ink.accent else Ink.line, CircleShape)
             .semantics {
                 contentDescription = cd
                 role = Role.Button

@@ -600,10 +600,9 @@ private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 5.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale },
+                .padding(vertical = 5.dp),
         ) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, interactive = true) {
                 rowContent()
             }
         }
@@ -661,10 +660,9 @@ private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick:
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 5.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale },
+                .padding(vertical = 5.dp),
         ) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, interactive = true) {
                 rowContent()
             }
         }
@@ -856,10 +854,9 @@ private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> 
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 5.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale },
+                .padding(vertical = 5.dp),
         ) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, interactive = true) {
                 rowContent()
             }
         }
@@ -912,33 +909,46 @@ fun NavPane(model: AppModel) {
                         Box(Modifier.weight(1f)) { Hair() }
                         if (model.originText.isNotBlank() || model.destText.isNotBlank()) {
                             Spacer(Modifier.width(8.dp))
-                            val swapSrc = remember { MutableInteractionSource() }
-                            val swapPressed by swapSrc.collectIsPressedAsState()
-                            val swapScale = rememberPressScale(swapPressed, 0.88f)
-                            Box(
-                                Modifier
-                                    .size(30.dp)
-                                    .graphicsLayer {
-                                        scaleX = swapScale
-                                        scaleY = swapScale
-                                        rotationZ = swapAngle
-                                    }
-                                    .clip(CircleShape)
-                                    .background(if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.paper)
-                                    .then(
-                                        if (Ink.isLiquidGlass) {
-                                            Modifier.border(0.75.dp, LocalLiquidGlassPalette.current.border, CircleShape)
-                                        } else {
-                                            Modifier.border(Ink.lineWidth, Ink.line, CircleShape)
-                                        },
-                                    )
-                                    .clickable(swapSrc, indication = null) {
+                            if (Ink.isLiquidGlass) {
+                                val palette = LocalLiquidGlassPalette.current
+                                GlassButton(
+                                    onClick = {
                                         swapTurns += 1
                                         model.swapNav()
                                     },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Glyph(Glyphs.swap, stringResource(R.string.cd_swap), Ink.black, 15.dp)
+                                    tint = if (palette.isDark) 0.28f else 0.22f,
+                                    blur = 0f,
+                                    optics = LiquidGlassOpticalPresets.ControlPill,
+                                    contentColor = palette.foreground,
+                                    size = GlassButtonSize.Sm,
+                                    icon = {
+                                        Glyph(Glyphs.swap, stringResource(R.string.cd_swap), palette.foreground, 15.dp)
+                                    },
+                                    modifier = Modifier.graphicsLayer { rotationZ = swapAngle },
+                                )
+                            } else {
+                                val swapSrc = remember { MutableInteractionSource() }
+                                val swapPressed by swapSrc.collectIsPressedAsState()
+                                val swapScale = rememberPressScale(swapPressed, 0.88f)
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .graphicsLayer {
+                                            scaleX = swapScale
+                                            scaleY = swapScale
+                                            rotationZ = swapAngle
+                                        }
+                                        .clip(CircleShape)
+                                        .background(Ink.paper)
+                                        .border(Ink.lineWidth, Ink.line, CircleShape)
+                                        .clickable(swapSrc, indication = null) {
+                                            swapTurns += 1
+                                            model.swapNav()
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Glyph(Glyphs.swap, stringResource(R.string.cd_swap), Ink.black, 15.dp)
+                                }
                             }
                         }
                     }
@@ -1718,10 +1728,9 @@ private fun SavedRow(saved: SavedStop, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale },
+                .padding(vertical = 4.dp),
         ) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { rowInner() }
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, interactive = true) { rowInner() }
         }
         return
     }

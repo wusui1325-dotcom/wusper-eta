@@ -791,18 +791,15 @@ private fun WizardOptionCard(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed && enabled, 0.975f) else rememberPressScale(pressed && enabled, 0.975f)
+    val scale = rememberPressScale(pressed && enabled, 0.975f)
     if (Ink.isLiquidGlass) {
         val palette = LocalLiquidGlassPalette.current
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .alpha(if (enabled) 1f else 0.44f),
             cornerRadius = 22.dp,
+            interactive = enabled,
         ) {
             Row(
                 Modifier

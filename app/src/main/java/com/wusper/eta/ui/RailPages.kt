@@ -531,9 +531,9 @@ private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick:
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale },
+                .padding(vertical = 4.dp),
             cornerRadius = 22.dp,
+            interactive = true,
         ) { rowContent() }
     } else {
         Box(
