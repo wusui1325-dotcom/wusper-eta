@@ -45,6 +45,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -80,9 +82,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -101,6 +106,8 @@ import com.wusper.eta.data.PlayUpdate
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.Tab
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.floor
 
 private data class CapsuleItem(val tab: Tab, val icon: ImageVector, val label: Int)
 
@@ -427,6 +434,27 @@ private fun MainShell(model: AppModel) {
         }
         return
     }
+    val streamTabs = remember { Tab.entries.toList() }
+    val streamPagerState = rememberPagerState(
+        initialPage = model.tab.ordinal.coerceIn(0, streamTabs.lastIndex),
+    ) { streamTabs.size }
+    val streamNav = Ink.isStandard
+    if (streamNav) {
+        LaunchedEffect(model.tab) {
+            val target = model.tab.ordinal.coerceIn(0, streamTabs.lastIndex)
+            if (streamPagerState.isScrollInProgress) return@LaunchedEffect
+            if (streamPagerState.currentPage != target || streamPagerState.targetPage != target) {
+                if (Ink.reduceMotion) streamPagerState.scrollToPage(target)
+                else streamPagerState.animateScrollToPage(target)
+            }
+        }
+        LaunchedEffect(streamPagerState) {
+            snapshotFlow { streamPagerState.currentPage }.collectLatest { page ->
+                val next = streamTabs.getOrNull(page) ?: return@collectLatest
+                if (model.tab != next) model.select(next)
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(model)
         AnimatedVisibility(
@@ -452,7 +480,11 @@ private fun MainShell(model: AppModel) {
             when (current) {
                 MainBodyStage.Settings -> SettingsPane(model)
                 MainBodyStage.Map -> MapPane(model)
-                MainBodyStage.Tabs -> SectionBody(model)
+                MainBodyStage.Tabs -> SectionBody(
+                    model = model,
+                    streamPagerState = if (streamNav) streamPagerState else null,
+                    streamTabs = streamTabs,
+                )
             }
         }
         AnimatedVisibility(
@@ -463,7 +495,13 @@ private fun MainShell(model: AppModel) {
             when (Ink.designStyle) {
                 DesignStyle.Material -> MaterialNavBar(model.tab) { model.select(it) }
                 DesignStyle.Frameless -> FramelessBar(model.tab) { model.select(it) }
-                else -> CapsuleBar(model.tab) { model.select(it) }
+                DesignStyle.Standard -> CapsuleBar(
+                    tab = model.tab,
+                    onSelect = { model.select(it) },
+                    pagerState = streamPagerState,
+                    dragFollowEnabled = true,
+                )
+                else -> CapsuleBar(tab = model.tab, onSelect = { model.select(it) })
             }
         }
     }
@@ -514,7 +552,11 @@ private fun TopBar(model: AppModel) {
 }
 
 @Composable
-private fun SectionBody(model: AppModel) {
+private fun SectionBody(
+    model: AppModel,
+    streamPagerState: PagerState? = null,
+    streamTabs: List<Tab> = Tab.entries.toList(),
+) {
     if (Ink.isLiquidGlass) {
         // Live finger-follow page swipe synced with GlassTabs dock.
         val tabs = remember { Tab.entries.toList() }
@@ -542,6 +584,24 @@ private fun SectionBody(model: AppModel) {
             userScrollEnabled = true,
         ) { page ->
             when (tabs[page]) {
+                Tab.Saved -> SavedPane(model)
+                Tab.Bus -> BusHome(model)
+                Tab.Mtr -> MtrHome(model)
+                Tab.Search -> SearchPane(model)
+                Tab.Nav -> NavPane(model)
+            }
+        }
+        return
+    }
+    if (Ink.isStandard && streamPagerState != null) {
+        // Classic Streamline: pages track the capsule in real time (drag + tap).
+        HorizontalPager(
+            state = streamPagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 0,
+            userScrollEnabled = true,
+        ) { page ->
+            when (streamTabs[page]) {
                 Tab.Saved -> SavedPane(model)
                 Tab.Bus -> BusHome(model)
                 Tab.Mtr -> MtrHome(model)
@@ -638,13 +698,31 @@ private fun FramelessBar(tab: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
+private fun CapsuleBar(
+    tab: Tab,
+    onSelect: (Tab) -> Unit,
+    pagerState: PagerState? = null,
+    dragFollowEnabled: Boolean = false,
+) {
     val index = capsuleItems.indexOfFirst { it.tab == tab }.coerceAtLeast(0)
     val shift = remember { Animatable(index.toFloat()) }
-    LaunchedEffect(index, Ink.reduceMotion) {
-        if (Ink.reduceMotion) shift.snapTo(index.toFloat())
-        else shift.animateTo(index.toFloat(), capsuleSpring)
+    var dragging by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val lastIndex = (capsuleItems.size - 1).coerceAtLeast(0)
+
+    if (pagerState != null) {
+        val pagePos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+        LaunchedEffect(pagePos, dragging) {
+            if (dragging) return@LaunchedEffect
+            shift.snapTo(pagePos.coerceIn(0f, lastIndex.toFloat()))
+        }
+    } else {
+        LaunchedEffect(index, Ink.reduceMotion) {
+            if (Ink.reduceMotion) shift.snapTo(index.toFloat())
+            else shift.animateTo(index.toFloat(), capsuleSpring)
+        }
     }
+
     val barHeight = if (Ink.isElder) 76.dp else 68.dp
     val pillHeight = if (Ink.isElder) 64.dp else 58.dp
     val iconSize = if (Ink.isElder) 22.dp else 19.dp
@@ -673,6 +751,29 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
             val insetPx = with(density) { inset.toPx() }
             val topPx = with(density) { ((barHeight - pillHeight) / 2).toPx() }
             val liftPx = with(density) { 1.5.dp.toPx() }
+
+            fun settleToNearest() {
+                val nearest = shift.value.roundToInt().coerceIn(0, lastIndex)
+                scope.launch {
+                    if (pagerState != null) {
+                        if (Ink.reduceMotion) {
+                            shift.snapTo(nearest.toFloat())
+                            pagerState.scrollToPage(nearest)
+                        } else {
+                            // Animate pill and page together toward the nearest tab.
+                            launch { shift.animateTo(nearest.toFloat(), capsuleSpring) }
+                            pagerState.animateScrollToPage(nearest)
+                        }
+                    } else if (Ink.reduceMotion) {
+                        shift.snapTo(nearest.toFloat())
+                    } else {
+                        shift.animateTo(nearest.toFloat(), capsuleSpring)
+                    }
+                    onSelect(capsuleItems[nearest].tab)
+                    dragging = false
+                }
+            }
+
             Box(
                 Modifier
                     .graphicsLayer {
@@ -682,14 +783,38 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     .width(pillWidth)
                     .height(pillHeight)
                     .clip(PillShape)
-                    .background(if (isGai) Ink.accentSoft else Ink.accent),
+                    .background(if (isGai) Ink.accentSoft else Ink.accent)
+                    .then(
+                        if (dragFollowEnabled && pagerState != null) {
+                            Modifier.pointerInput(step, lastIndex, pagerState) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { dragging = true },
+                                    onDragCancel = { settleToNearest() },
+                                    onDragEnd = { settleToNearest() },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val next = (shift.value + dragAmount.x / step)
+                                            .coerceIn(0f, lastIndex.toFloat())
+                                        scope.launch {
+                                            shift.snapTo(next)
+                                            val page = floor(next.toDouble()).toInt().coerceIn(0, lastIndex)
+                                            val fraction = (next - page).coerceIn(0f, 1f)
+                                            pagerState.scrollToPage(page, fraction)
+                                        }
+                                    },
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
             Row(Modifier.fillMaxSize()) {
                 capsuleItems.forEachIndexed { i, item ->
                     val cover = selectionCover(shift.value, i)
                     val source = remember(item.tab) { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
-                    val pressScale = rememberPressScale(pressed, 0.92f)
+                    val pressScale = rememberPressScale(pressed && !dragging, 0.92f)
                     val activeInk = if (isGai) (if (Ink.night) Color(0xFFD9E0F2) else Color(0xFF07223A)) else Ink.onAccent
                     val idleInk = if (isGai) Ink.mute else Ink.barInk
                     val color = lerp(idleInk, activeInk, cover)
@@ -702,7 +827,7 @@ private fun CapsuleBar(tab: Tab, onSelect: (Tab) -> Unit) {
                                 scaleY = pressScale
                                 translationY = if (Ink.reduceMotion) 0f else -liftPx * cover
                             }
-                            .clickable(source, indication = null) { onSelect(item.tab) },
+                            .clickable(source, indication = null, enabled = !dragging) { onSelect(item.tab) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {

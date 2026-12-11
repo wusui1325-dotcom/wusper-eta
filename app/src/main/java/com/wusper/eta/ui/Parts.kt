@@ -130,6 +130,7 @@ object Ink {
     var materialScheme by mutableStateOf<ColorScheme?>(null)
     private val sans = FontFamily.SansSerif
 
+    val isStandard: Boolean get() = designStyle == DesignStyle.Standard
     val isFrameless: Boolean get() = designStyle == DesignStyle.Frameless
     val isElder: Boolean get() = designStyle == DesignStyle.SimpleElder
     val isMaterial: Boolean get() = designStyle == DesignStyle.Material

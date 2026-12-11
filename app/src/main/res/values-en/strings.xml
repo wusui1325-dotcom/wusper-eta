@@ -159,6 +159,7 @@
     <string name="design_section">Interface design</string>
     <string name="design_standard">Classic Streamline</string>
     <string name="design_standard_sub">Balanced hairline frames and floating capsule bar</string>
+    <string name="recommended">Recommended</string>
     <string name="design_frameless">Frameless Design</string>
     <string name="design_frameless_sub">Zero borders, pure tonal depth and open space</string>
     <string name="design_elder">Simple (Elder Mode)</string>

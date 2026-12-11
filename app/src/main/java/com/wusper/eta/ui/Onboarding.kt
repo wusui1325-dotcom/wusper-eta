@@ -377,6 +377,7 @@ private fun ThemeStep() {
             subtitle = stringResource(R.string.theme_mono_sub),
             selected = enabled && current == ColorTheme.Mono,
             enabled = enabled,
+            recommended = true,
             leading = { ThemeSwatch(Color(0xFFFFFFFF), Color(0xFF0A0A0B), Color(0xFF8E8E93)) },
         ) { if (enabled) UiPrefs.setColorTheme(context, ColorTheme.Mono) }
 
@@ -440,6 +441,7 @@ private fun DesignStep() {
             title = stringResource(R.string.design_standard),
             subtitle = stringResource(R.string.design_standard_sub),
             selected = current == DesignStyle.Standard,
+            recommended = true,
             leading = { DesignIconBadge(Glyphs.design, current == DesignStyle.Standard) },
         ) { DesignGate.request(context, DesignStyle.Standard) }
 
@@ -780,12 +782,48 @@ private fun SummaryRow(icon: ImageVector, label: String, value: String) {
     }
 }
 
+
+@Composable
+private fun RecommendTag(glass: Boolean) {
+    val bg = if (glass) {
+        LocalLiquidGlassPalette.current.brandSolid.copy(alpha = 0.22f)
+    } else {
+        Ink.accentSoft
+    }
+    val fg = if (glass) {
+        LocalLiquidGlassPalette.current.foreground
+    } else {
+        Ink.accent
+    }
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(
+                width = if (glass) 0.75.dp else Ink.lineWidth,
+                color = if (glass) fg.copy(alpha = 0.28f) else Ink.accent.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(999.dp),
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        BasicText(
+            stringResource(R.string.recommended),
+            style = Ink.small.copy(
+                color = fg,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+            ),
+        )
+    }
+}
+
 @Composable
 private fun WizardOptionCard(
     title: String,
     subtitle: String,
     selected: Boolean,
     enabled: Boolean = true,
+    recommended: Boolean = false,
     leading: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -816,13 +854,20 @@ private fun WizardOptionCard(
                     leading()
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        BasicText(
-                            title,
-                            style = Ink.title.copy(
-                                color = palette.foreground,
-                                fontWeight = if (selected && enabled) FontWeight.Bold else FontWeight.SemiBold,
-                            ),
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BasicText(
+                                title,
+                                style = Ink.title.copy(
+                                    color = palette.foreground,
+                                    fontWeight = if (selected && enabled) FontWeight.Bold else FontWeight.SemiBold,
+                                ),
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (recommended) {
+                                Spacer(Modifier.width(8.dp))
+                                RecommendTag(glass = true)
+                            }
+                        }
                         Spacer(Modifier.height(3.dp))
                         BasicText(
                             subtitle,
@@ -870,13 +915,20 @@ private fun WizardOptionCard(
         leading()
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(
-                title,
-                style = Ink.title.copy(
-                    color = if (selected) Ink.black else Ink.black,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                ),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                    title,
+                    style = Ink.title.copy(
+                        color = if (selected) Ink.black else Ink.black,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (recommended) {
+                    Spacer(Modifier.width(8.dp))
+                    RecommendTag(glass = false)
+                }
+            }
             Spacer(Modifier.height(3.dp))
             BasicText(
                 subtitle,

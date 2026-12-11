@@ -631,12 +631,14 @@ fun LiquidGlassThemeHost(
 ) {
     val context = LocalContext.current
     val isGlass = Ink.isLiquidGlass
+    // Classic Streamline reuses the same wallpaper source, shown only in blank areas behind opaque chrome.
+    val wantsWallpaper = isGlass || Ink.isStandard
     val bgMode = Ink.liquidBgMode
     val customVer = Ink.liquidBgCustomVersion
     val builtInRes = resolveBuiltInBgRes(bgMode)
 
-    val initialCached = remember(isGlass, bgMode, builtInRes, customVer) {
-        if (!isGlass) {
+    val initialCached = remember(wantsWallpaper, bgMode, builtInRes, customVer) {
+        if (!wantsWallpaper) {
             null
         } else {
             when (bgMode) {
@@ -646,7 +648,7 @@ fun LiquidGlassThemeHost(
             }
         }
     }
-    var loadedBg by remember(isGlass, bgMode, builtInRes, customVer) { mutableStateOf(initialCached) }
+    var loadedBg by remember(wantsWallpaper, bgMode, builtInRes, customVer) { mutableStateOf(initialCached) }
     var bgEpoch by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(isGlass) {
@@ -658,8 +660,11 @@ fun LiquidGlassThemeHost(
         GlassGatherShader.prewarm()
     }
 
-    LaunchedEffect(isGlass, bgMode, builtInRes, customVer) {
-        if (!isGlass) return@LaunchedEffect
+    LaunchedEffect(wantsWallpaper, bgMode, builtInRes, customVer) {
+        if (!wantsWallpaper) {
+            loadedBg = null
+            return@LaunchedEffect
+        }
         val bmp = when (bgMode) {
             LiquidBgMode.None -> null
             LiquidBgMode.Custom -> {
@@ -925,7 +930,40 @@ fun LiquidGlassRootScene(
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (!Ink.isLiquidGlass) {
-        Box(modifier.fillMaxSize().background(Ink.paper), content = content)
+        if (Ink.isStandard) {
+            val bgState = LocalLiquidBgHostState.current
+            val bitmap = bgState.loaded?.sharp
+            val isCustomMode = Ink.liquidBgMode == LiquidBgMode.Custom
+            Box(modifier.fillMaxSize()) {
+                // Wallpaper sits behind every component; opaque cards/chrome keep it to blank gaps only.
+                Box(Modifier.fillMaxSize().background(Ink.paper))
+                if (bitmap != null && Ink.liquidBgMode != LiquidBgMode.None) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    val veilAlpha = when {
+                        isCustomMode && Ink.night -> 0.20f
+                        isCustomMode -> 0.12f
+                        Ink.night -> 0.16f
+                        else -> 0.10f
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (Ink.night) Color(0xFF07090F).copy(alpha = veilAlpha)
+                                else Color.White.copy(alpha = veilAlpha),
+                            ),
+                    )
+                }
+                content()
+            }
+        } else {
+            Box(modifier.fillMaxSize().background(Ink.paper), content = content)
+        }
         return
     }
     val palette = LocalLiquidGlassPalette.current

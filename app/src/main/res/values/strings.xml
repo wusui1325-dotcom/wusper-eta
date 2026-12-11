@@ -161,6 +161,7 @@
     <string name="design_section">介面設計</string>
     <string name="design_standard">經典流線</string>
     <string name="design_standard_sub">清晰細框與膠囊導覽的平衡設計</string>
+    <string name="recommended">推薦</string>
     <string name="design_frameless">無框設計</string>
     <string name="design_frameless_sub">去除所有邊框線條，純粹通透的層次感</string>
     <string name="design_elder">簡潔（又稱長者模式）</string>
