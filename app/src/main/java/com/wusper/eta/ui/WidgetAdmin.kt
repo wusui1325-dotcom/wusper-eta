@@ -51,7 +51,14 @@ import kotlinx.coroutines.withContext
 fun WidgetSizeRow(onDone: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
-    Column(Modifier.fillMaxWidth().background(Ink.paper)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (Ink.isLiquidGlass) Modifier.padding(horizontal = 14.dp, vertical = 4.dp).liquidGlassSurface(cornerRadius = 22.dp)
+                else Modifier.background(Ink.paper),
+            ),
+    ) {
         Row(
             Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -103,12 +110,15 @@ fun WidgetAdminPane(model: AppModel) {
                 }
                 val slots = if (item.size == "2x2") listOf(0, 1) else listOf(0)
                 val cardShape = RoundedCornerShape(18.dp)
+                val wCardMod = if (Ink.isLiquidGlass) {
+                    Modifier.liquidGlassSurface(cornerRadius = 22.dp)
+                } else {
+                    Modifier.clip(cardShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, cardShape)
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Ink.wash)
-                        .border(Ink.lineWidth, Ink.line, cardShape)
+                        .then(wCardMod)
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

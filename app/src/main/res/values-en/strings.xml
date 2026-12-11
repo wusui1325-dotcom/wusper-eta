@@ -165,6 +165,9 @@
     <string name="design_elder_sub">Larger text, stronger contrast and spacious targets</string>
     <string name="design_material">Material Design (Android Default)</string>
     <string name="design_material_sub">Native Android tonal surfaces and bottom navigation</string>
+    <string name="design_liquid_glass">Liquid Glass</string>
+    <string name="design_liquid_glass_sub">Refractive glass surfaces, specular rims &amp; floating lens dock (disables color themes)</string>
+    <string name="theme_disabled_liquid_glass">Color themes are disabled in Liquid Glass design</string>
     <string name="ob_step_1_tag">Step 1 · Language</string>
     <string name="ob_lang_title">Choose your language</string>
     <string name="ob_lang_sub">You can change this anytime in Settings</string>

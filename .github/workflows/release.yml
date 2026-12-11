@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.23)'
+        description: 'Release tag (e.g. v1.0.24)'
         required: true
-        default: 'v1.0.23'
+        default: 'v1.0.24'
       version_code:
         description: 'Android versionCode'
         required: true
-        default: '23'
+        default: '24'
   push:
     tags:
       - 'v*'
@@ -90,10 +90,9 @@ jobs:
           body: |
             ## Wusper ETA ${{ env.TAG }}
 
-            - 修復「最近」分區：移除寫死假站點，改為真實記錄瀏覽過的巴士／鐵路路線並支援直達、單筆移除與一鍵清除
-            - 重做全國地鐵：收錄 21 城官方高清路線圖
-            - 隱藏港鐵與輕鐵車資（保留巴士逐站上車車資）
-            - 適配深淺色開屏過渡、去背反色設定頁標誌與左上角真 Logo
+            - 新增「液態玻璃」介面設計（參考 liquidglass.onemorethink.dev）：全面重做光學折射玻璃元件、鏡面高光、流體懸浮頂欄與彈性折射透鏡底欄
+            - 切換至液態玻璃設計時自動停用色調主題，維持純淨光學玻璃視覺層次
+            - 同步支援首次引導精靈與設定頁即時預覽與切換
             - 包含正式簽名 APK 與 Android App Bundle (.aab)
           files: |
             ${{ env.APK_OUT }}

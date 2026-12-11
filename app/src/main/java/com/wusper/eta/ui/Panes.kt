@@ -181,14 +181,17 @@ fun SearchPane(model: AppModel) {
                 }
             }
             val fieldShape = RoundedCornerShape(16.dp)
+            val searchFieldMod = if (Ink.isLiquidGlass) {
+                Modifier.liquidGlassSurface(cornerRadius = 22.dp, well = true)
+            } else {
+                Modifier.clip(fieldShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, fieldShape)
+            }
             Row(
                 Modifier
                     .padding(horizontal = 20.dp, vertical = 12.dp)
                     .fillMaxWidth()
-                    .heightIn(min = 46.dp)
-                    .clip(fieldShape)
-                    .background(Ink.wash)
-                    .border(Ink.lineWidth, Ink.line, fieldShape)
+                    .heightIn(min = if (Ink.isLiquidGlass) 48.dp else 46.dp)
+                    .then(searchFieldMod)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -225,7 +228,10 @@ fun SearchPane(model: AppModel) {
                 }
             }
             val listed = if (routeMode) model.foundRoutes.isNotEmpty() else model.foundStops.isNotEmpty() || model.foundMtr.isNotEmpty()
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).padding(horizontal = 20.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (Ink.isLiquidGlass) 104.dp else 12.dp),
+            ) {
                 if (model.searching && !listed) {
                     item { SearchNote(stringResource(R.string.search_loading)) }
                 } else if (model.searchFailed && !listed) {
@@ -276,30 +282,36 @@ private fun SearchRouteRow(route: Route, onClick: () -> Unit) {
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.98f)
     val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "srBg")
+    val rowGlassMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 20.dp, pressed = pressed)
+    } else {
+        Modifier.clip(CardShape16).background(bg).border(Ink.lineWidth, Ink.line, CardShape16)
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = if (Ink.isLiquidGlass) 5.dp else 4.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CardShape16)
-            .background(bg)
-            .border(Ink.lineWidth, Ink.line, CardShape16)
+            .then(rowGlassMod)
             .clickable(source, null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val badgeMod = if (Ink.isLiquidGlass) {
+            Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true)
+        } else {
+            Modifier.clip(RoundedCornerShape(999.dp)).background(Ink.black)
+        }
+        val badgeFg = if (Ink.isLiquidGlass) androidx.compose.ui.graphics.Color.White else Ink.paper
         Row(
-            Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Ink.black)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+            badgeMod.padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(opIcon(route.co), null, Ink.paper, 14.dp)
+            Glyph(opIcon(route.co), null, badgeFg, 14.dp)
             Spacer(Modifier.width(5.dp))
             BasicText(
                 route.route,
-                style = Ink.route.copy(color = Ink.paper, fontSize = 16.sp),
+                style = Ink.route.copy(color = badgeFg, fontSize = 16.sp),
                 maxLines = 1,
                 softWrap = false,
             )
@@ -323,23 +335,26 @@ private fun NameRow(icon: ImageVector, title: String, subtitle: String, onClick:
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.98f)
     val bg by animateColorAsState(if (pressed) Ink.surface else Ink.wash, tween(if (Ink.reduceMotion) 0 else 130), label = "nrBg")
+    val nameRowMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 20.dp, pressed = pressed)
+    } else {
+        Modifier.clip(CardShape16).background(bg).border(Ink.lineWidth, Ink.line, CardShape16)
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = if (Ink.isLiquidGlass) 5.dp else 4.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CardShape16)
-            .background(bg)
-            .border(Ink.lineWidth, Ink.line, CardShape16)
+            .then(nameRowMod)
             .clickable(source, null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .size(30.dp)
                 .clip(CircleShape)
-                .background(Ink.paper)
+                .background(if (Ink.isLiquidGlass) LiquidGlassTokens.well(Ink.night) else Ink.paper)
                 .border(Ink.lineWidth, Ink.line, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -385,10 +400,11 @@ fun SavedPane(model: AppModel) {
                 contentAlignment = Alignment.TopCenter,
             ) {
                 LazyColumn(
-                    Modifier
+                    modifier = Modifier
                         .widthIn(max = 640.dp)
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (Ink.isLiquidGlass) 104.dp else 12.dp),
                 ) {
                     if (!hasFav) {
                         item(key = "fav-empty-hint") {
@@ -440,16 +456,19 @@ private fun RecentRouteRow(item: FavRoute, onClick: () -> Unit, onRemove: () -> 
         if (item.dest.isNotBlank()) add(item.dest)
         if (item.stopName.isNotBlank()) add(item.stopName)
     }.joinToString(" · ")
+    val rcMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 18.dp, pressed = pressed)
+    } else {
+        Modifier.clip(FieldShape14).background(bg).border(Ink.lineWidth, Ink.line, FieldShape14)
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
+            .padding(vertical = 4.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(FieldShape14)
-            .background(bg)
-            .border(Ink.lineWidth, Ink.line, FieldShape14)
+            .then(rcMod)
             .clickable(source, null, onClick = onClick)
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Glyph(icon, null, Ink.black, 17.dp)
@@ -489,14 +508,17 @@ fun NavPane(model: AppModel) {
     )
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxHeight()) {
+            val navBoxMod = if (Ink.isLiquidGlass) {
+                Modifier.liquidGlassSurface(cornerRadius = 24.dp, elevated = true)
+            } else {
+                Modifier.clip(CardShape20).background(Ink.wash).border(Ink.lineWidth, Ink.line, CardShape20)
+            }
             Column(
                 Modifier
                     .padding(horizontal = 20.dp, vertical = 10.dp)
                     .fillMaxWidth()
-                    .clip(CardShape20)
-                    .background(Ink.wash)
-                    .border(Ink.lineWidth, Ink.line, CardShape20)
-                    .padding(14.dp),
+                    .then(navBoxMod)
+                    .padding(16.dp),
             ) {
                 NavField(
                     icon = Glyphs.hereOrigin,
@@ -574,7 +596,10 @@ fun NavPane(model: AppModel) {
             val plan = model.plan
             when {
                 model.navHits.isNotEmpty() -> {
-                    LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp)) {
+                    LazyColumn(
+                modifier = Modifier.weight(1f).padding(horizontal = 20.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (Ink.isLiquidGlass) 104.dp else 12.dp),
+            ) {
                         itemsIndexed(model.navHits, key = { index, hit -> "$index|${hit.name}|${hit.lat}|${hit.lng}" }, contentType = { _, _ -> "stop" }) { _, hit ->
                             NameRow(Glyphs.mapPin, hit.name, hit.nameEn) { model.pickNav(hit) }
                         }
@@ -688,17 +713,22 @@ private fun RideResult(plan: TripPlan, modifier: Modifier) {
             stringResource(R.string.nav_range, plan.minutes, plan.minutesMax)
         }
         val summaryShape = RoundedCornerShape(18.dp)
+        val summaryMod = if (Ink.isLiquidGlass) {
+            Modifier.liquidGlassSurface(cornerRadius = 24.dp, tinted = true, elevated = true)
+        } else {
+            Modifier.clip(summaryShape).background(Ink.black)
+        }
+        val summaryFg = if (Ink.isLiquidGlass) androidx.compose.ui.graphics.Color.White else Ink.paper
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(summaryShape)
-                .background(Ink.black)
+                .then(summaryMod)
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Glyph(Glyphs.clock, null, Ink.paper, 20.dp)
+                Glyph(Glyphs.clock, null, summaryFg, 20.dp)
                 Spacer(Modifier.width(8.dp))
-                BasicText(range, style = Ink.display.copy(color = Ink.paper))
+                BasicText(range, style = Ink.display.copy(color = summaryFg))
             }
             val fare = boardingFare(plan.fare)
             if (fare != null || plan.walkMinutes > 0) {
@@ -724,6 +754,9 @@ private fun RideResult(plan: TripPlan, modifier: Modifier) {
         Spacer(Modifier.height(10.dp))
         plan.rides.forEach { ride ->
             RideRow(ride)
+        }
+        if (Ink.isLiquidGlass) {
+            Spacer(Modifier.height(92.dp))
         }
     }
 }
@@ -751,13 +784,16 @@ private fun RideRow(ride: RideLeg) {
         else -> ride.alight
     }
     val shape = RoundedCornerShape(16.dp)
+    val rideMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 22.dp)
+    } else {
+        Modifier.clip(shape).background(Ink.wash).border(Ink.lineWidth, Ink.line, shape)
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(shape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, shape)
+            .padding(vertical = 5.dp)
+            .then(rideMod)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

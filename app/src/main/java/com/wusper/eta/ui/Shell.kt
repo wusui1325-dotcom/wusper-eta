@@ -111,6 +111,21 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
     val dark = Ink.night
     val theme = Ink.colorTheme
     val scheme = when {
+        Ink.designStyle == DesignStyle.LiquidGlass -> if (dark) {
+            darkColorScheme(
+                primary = LiquidGlassTokens.accent,
+                onPrimary = Color.White,
+                background = LiquidGlassTokens.paper(true),
+                surface = LiquidGlassTokens.bar(true),
+            )
+        } else {
+            lightColorScheme(
+                primary = LiquidGlassTokens.accent,
+                onPrimary = Color.White,
+                background = LiquidGlassTokens.paper(false),
+                surface = LiquidGlassTokens.bar(false),
+            )
+        }
         Ink.designStyle == DesignStyle.Material && theme == ColorTheme.Mono && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
@@ -225,6 +240,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         else -> RootStage.Main
     }
     Box(Modifier.fillMaxSize().background(Ink.paper)) {
+        LiquidGlassBackdrop()
         GaiEnergyField()
         Column(
             Modifier
@@ -288,6 +304,48 @@ private fun MainShell(model: AppModel) {
         model.showSettings -> MainBodyStage.Settings
         model.showMap -> MainBodyStage.Map
         else -> MainBodyStage.Tabs
+    }
+    if (Ink.isLiquidGlass) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                LiquidGlassTopBar(model)
+                AnimatedVisibility(
+                    visible = model.widgetSizes,
+                    enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                    exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+                ) {
+                    WidgetSizeRow { model.widgetSizes = false }
+                }
+                AnimatedContent(
+                    targetState = bodyStage,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    transitionSpec = {
+                        if (Ink.reduceMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.985f))
+                                .togetherWith(fadeOut(tween(150)))
+                        }
+                    },
+                    label = "mainBodyGlass",
+                ) { current ->
+                    when (current) {
+                        MainBodyStage.Settings -> SettingsPane(model)
+                        MainBodyStage.Map -> MapPane(model)
+                        MainBodyStage.Tabs -> SectionBody(model)
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = !model.showSettings,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = if (Ink.reduceMotion) EnterTransition.None else slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
+                exit = if (Ink.reduceMotion) ExitTransition.None else slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+            ) {
+                LiquidGlassDock(model.tab) { model.select(it) }
+            }
+        }
+        return
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(model)

@@ -119,6 +119,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(Ink.paper)) {
+        LiquidGlassBackdrop()
         val header = (maxHeight * 0.07f).coerceAtLeast(52.dp)
         val tools = (maxHeight * 0.10f).coerceAtLeast(62.dp)
         val map = maxHeight * 0.34f
@@ -260,8 +261,18 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
                 }
             }
             Hair()
+            val toolsMod = if (Ink.isLiquidGlass) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .height(tools)
+                    .liquidGlassSurface(cornerRadius = 999.dp, elevated = true)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            } else {
+                Modifier.fillMaxWidth().height(tools).background(Ink.bar).padding(horizontal = 8.dp, vertical = 6.dp)
+            }
             DetailTools(
-                Modifier.fillMaxWidth().height(tools).background(Ink.bar).padding(horizontal = 8.dp, vertical = 6.dp),
+                toolsMod,
                 codesOn = showCodes,
                 onFlip = { model.switchDetailDirection() },
                 onTop = { jump(0) },
@@ -328,6 +339,11 @@ private fun ToolAction(
         animationSpec = tween(if (Ink.reduceMotion) 0 else 140),
         label = "toolBorder",
     )
+    val toolGlassMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = on, pressed = pressed)
+    } else {
+        Modifier.clip(CardShape16).background(bg).border(Ink.lineWidth, borderColor, CardShape16)
+    }
     Column(
         modifier
             .fillMaxSize()
@@ -335,9 +351,7 @@ private fun ToolAction(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CardShape16)
-            .background(bg)
-            .border(Ink.lineWidth, borderColor, CardShape16)
+            .then(toolGlassMod)
             .clickable(source, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -560,14 +574,17 @@ private fun StopEtaRow(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
+                val expandMod = if (Ink.isLiquidGlass) {
+                    Modifier.liquidGlassSurface(cornerRadius = 18.dp)
+                } else {
+                    Modifier.clip(FieldShape14).background(Ink.wash).border(Ink.lineWidth, Ink.line, FieldShape14)
+                }
                 Column(
                     Modifier
                         .weight(1f)
                         .padding(bottom = 12.dp)
-                        .clip(FieldShape14)
-                        .background(Ink.wash)
-                        .border(Ink.lineWidth, Ink.line, FieldShape14)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .then(expandMod)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     val extra = when {
                         next == null -> ""

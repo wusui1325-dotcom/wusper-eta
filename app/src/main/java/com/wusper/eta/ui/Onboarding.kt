@@ -95,6 +95,7 @@ fun OnboardingWizard(model: AppModel) {
             .background(bgColor),
         contentAlignment = Alignment.TopCenter,
     ) {
+        LiquidGlassBackdrop()
         GaiEnergyField()
         Box(
             Modifier
@@ -328,6 +329,7 @@ private fun LanguageBadge(code: String, selected: Boolean) {
 private fun ThemeStep() {
     val context = LocalContext.current
     val current = Ink.colorTheme
+    val enabled = !Ink.isLiquidGlass
     Column(
         Modifier
             .fillMaxSize()
@@ -340,34 +342,41 @@ private fun ThemeStep() {
             title = stringResource(R.string.ob_theme_title),
             subtitle = stringResource(R.string.ob_theme_sub),
         )
+        if (!enabled) {
+            LiquidGlassNotice(stringResource(R.string.theme_disabled_liquid_glass))
+        }
         Spacer(Modifier.height(6.dp))
         WizardOptionCard(
             title = stringResource(R.string.theme_mono),
             subtitle = stringResource(R.string.theme_mono_sub),
-            selected = current == ColorTheme.Mono,
+            selected = enabled && current == ColorTheme.Mono,
+            enabled = enabled,
             leading = { ThemeSwatch(Color(0xFFFFFFFF), Color(0xFF0A0A0B), Color(0xFF8E8E93)) },
-        ) { UiPrefs.setColorTheme(context, ColorTheme.Mono) }
+        ) { if (enabled) UiPrefs.setColorTheme(context, ColorTheme.Mono) }
 
         WizardOptionCard(
             title = stringResource(R.string.theme_yellow_purple),
             subtitle = stringResource(R.string.theme_yellow_purple_sub),
-            selected = current == ColorTheme.YellowPurple,
+            selected = enabled && current == ColorTheme.YellowPurple,
+            enabled = enabled,
             leading = { ThemeSwatch(Color(0xFFFFF5D1), Color(0xFF5623A8), Color(0xFFF5B800)) },
-        ) { UiPrefs.setColorTheme(context, ColorTheme.YellowPurple) }
+        ) { if (enabled) UiPrefs.setColorTheme(context, ColorTheme.YellowPurple) }
 
         WizardOptionCard(
             title = stringResource(R.string.theme_google_ai_era),
             subtitle = stringResource(R.string.theme_google_ai_era_sub),
-            selected = current == ColorTheme.GoogleAiEra,
+            selected = enabled && current == ColorTheme.GoogleAiEra,
+            enabled = enabled,
             leading = { ThemeSwatch(Color(0xFFDBF1FF), Color(0xFF2B7FFF), Color(0xFF8296FF)) },
-        ) { UiPrefs.setColorTheme(context, ColorTheme.GoogleAiEra) }
+        ) { if (enabled) UiPrefs.setColorTheme(context, ColorTheme.GoogleAiEra) }
 
         WizardOptionCard(
             title = stringResource(R.string.theme_dreamy_violet_blue),
             subtitle = stringResource(R.string.theme_dreamy_violet_blue_sub),
-            selected = current == ColorTheme.DreamyVioletBlue,
+            selected = enabled && current == ColorTheme.DreamyVioletBlue,
+            enabled = enabled,
             leading = { ThemeSwatch(Color(0xFFEEF0FF), Color(0xFF5B66E0), Color(0xFFA7B0FF)) },
-        ) { UiPrefs.setColorTheme(context, ColorTheme.DreamyVioletBlue) }
+        ) { if (enabled) UiPrefs.setColorTheme(context, ColorTheme.DreamyVioletBlue) }
 
         Spacer(Modifier.height(4.dp))
         LiveMiniPreviewCard()
@@ -428,6 +437,13 @@ private fun DesignStep() {
             leading = { DesignIconBadge(Glyphs.material, current == DesignStyle.Material) },
         ) { UiPrefs.setDesignStyle(context, DesignStyle.Material) }
 
+        WizardOptionCard(
+            title = stringResource(R.string.design_liquid_glass),
+            subtitle = stringResource(R.string.design_liquid_glass_sub),
+            selected = current == DesignStyle.LiquidGlass,
+            leading = { DesignIconBadge(Glyphs.liquidGlass, current == DesignStyle.LiquidGlass) },
+        ) { UiPrefs.setDesignStyle(context, DesignStyle.LiquidGlass) }
+
         Spacer(Modifier.height(2.dp))
         LiveMiniPreviewCard()
     }
@@ -448,12 +464,18 @@ private fun DesignIconBadge(icon: ImageVector, selected: Boolean) {
 
 @Composable
 private fun LiveMiniPreviewCard() {
-    Row(
+    val previewMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 24.dp, elevated = true)
+    } else {
         Modifier
-            .fillMaxWidth()
             .clip(Ink.cardShape)
             .background(Ink.wash)
             .border(Ink.lineWidth, Ink.line, Ink.cardShape)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(previewMod)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -523,7 +545,9 @@ private fun CompletionStep() {
         UiPrefs.EN -> "English"
         else -> "繁體中文"
     }
-    val themeLabel = when (Ink.colorTheme) {
+    val themeLabel = if (Ink.isLiquidGlass) {
+        stringResource(R.string.design_liquid_glass)
+    } else when (Ink.colorTheme) {
         ColorTheme.Mono -> stringResource(R.string.theme_mono)
         ColorTheme.YellowPurple -> stringResource(R.string.theme_yellow_purple)
         ColorTheme.GoogleAiEra -> stringResource(R.string.theme_google_ai_era)
@@ -534,6 +558,7 @@ private fun CompletionStep() {
         DesignStyle.Frameless -> stringResource(R.string.design_frameless)
         DesignStyle.SimpleElder -> stringResource(R.string.design_elder)
         DesignStyle.Material -> stringResource(R.string.design_material)
+        DesignStyle.LiquidGlass -> stringResource(R.string.design_liquid_glass)
     }
 
     Column(
@@ -683,12 +708,56 @@ private fun WizardOptionCard(
     title: String,
     subtitle: String,
     selected: Boolean,
+    enabled: Boolean = true,
     leading: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale = rememberPressScale(pressed, 0.975f)
+    val scale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed && enabled, 0.975f) else rememberPressScale(pressed && enabled, 0.975f)
+    if (Ink.isLiquidGlass) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (enabled) 1f else 0.42f
+                }
+                .liquidGlassSurface(
+                    cornerRadius = 22.dp,
+                    tinted = selected && enabled,
+                    pressed = pressed && enabled,
+                    disabled = !enabled,
+                )
+                .clickable(source, indication = null, enabled = enabled, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    title,
+                    style = Ink.title.copy(
+                        color = if (selected && enabled) Color.White else Ink.black,
+                        fontWeight = if (selected && enabled) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                )
+                Spacer(Modifier.height(3.dp))
+                BasicText(
+                    subtitle,
+                    style = Ink.meta.copy(
+                        color = if (selected && enabled) Color.White.copy(alpha = 0.84f) else Ink.mute,
+                        fontSize = 13.sp,
+                    ),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            LiquidGlassCapBadge(selected = selected, enabled = enabled)
+        }
+        return
+    }
     val bg by animateColorAsState(
         targetValue = if (selected) Ink.accentSoft else Ink.wash,
         animationSpec = tween(if (Ink.reduceMotion) 0 else 180),
@@ -755,6 +824,11 @@ private fun WizardPrimaryButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.96f)
+    val primaryBg = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true, pressed = pressed)
+    } else {
+        Modifier.clip(PillShape).background(Ink.accent)
+    }
     Row(
         modifier
             .height(54.dp)
@@ -762,8 +836,7 @@ private fun WizardPrimaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(PillShape)
-            .background(Ink.accent)
+            .then(primaryBg)
             .clickable(source, indication = null, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
@@ -787,6 +860,11 @@ private fun WizardSecondaryButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.96f)
+    val secBg = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 999.dp, pressed = pressed)
+    } else {
+        Modifier.clip(PillShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, PillShape)
+    }
     Box(
         modifier
             .height(54.dp)
@@ -794,9 +872,7 @@ private fun WizardSecondaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(PillShape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, PillShape)
+            .then(secBg)
             .clickable(source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -25,6 +25,7 @@ enum class DesignStyle(val key: String) {
     Frameless("frameless"),
     SimpleElder("simple_elder"),
     Material("material"),
+    LiquidGlass("liquid_glass"),
     ;
 
     companion object {

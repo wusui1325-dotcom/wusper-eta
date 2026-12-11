@@ -55,41 +55,67 @@ fun SettingsPane(model: AppModel) {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Image(
-                painter = painterResource(R.drawable.ic_logo_lockup),
-                contentDescription = "Wusper ETA",
-                contentScale = ContentScale.Fit,
-                colorFilter = ColorFilter.tint(Ink.black),
-                modifier = Modifier.fillMaxWidth().height(84.dp),
-            )
+            if (Ink.isLiquidGlass) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .liquidGlassSurface(cornerRadius = 26.dp, elevated = true)
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_logo_lockup),
+                        contentDescription = "Wusper ETA",
+                        contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(Ink.black),
+                        modifier = Modifier.fillMaxWidth().height(72.dp),
+                    )
+                }
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.ic_logo_lockup),
+                    contentDescription = "Wusper ETA",
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(Ink.black),
+                    modifier = Modifier.fillMaxWidth().height(84.dp),
+                )
+            }
             Spacer(Modifier.height(6.dp))
 
-            // Color Theme Section
+            // Color Theme Section (disabled when Liquid Glass is active)
+            val themeEnabled = !Ink.isLiquidGlass
             SectionLabel(Glyphs.palette, stringResource(R.string.theme_section), null)
+            if (!themeEnabled) {
+                LiquidGlassNotice(stringResource(R.string.theme_disabled_liquid_glass))
+            }
             StreamlinedRowButton(
                 icon = Glyphs.palette,
                 label = stringResource(R.string.theme_mono),
-                selected = Ink.colorTheme == ColorTheme.Mono,
+                selected = themeEnabled && Ink.colorTheme == ColorTheme.Mono,
                 trailing = null,
-            ) { UiPrefs.setColorTheme(context, ColorTheme.Mono) }
+                enabled = themeEnabled,
+            ) { if (themeEnabled) UiPrefs.setColorTheme(context, ColorTheme.Mono) }
             StreamlinedRowButton(
                 icon = Glyphs.palette,
                 label = stringResource(R.string.theme_yellow_purple),
-                selected = Ink.colorTheme == ColorTheme.YellowPurple,
+                selected = themeEnabled && Ink.colorTheme == ColorTheme.YellowPurple,
                 trailing = null,
-            ) { UiPrefs.setColorTheme(context, ColorTheme.YellowPurple) }
+                enabled = themeEnabled,
+            ) { if (themeEnabled) UiPrefs.setColorTheme(context, ColorTheme.YellowPurple) }
             StreamlinedRowButton(
                 icon = Glyphs.sparkle,
                 label = stringResource(R.string.theme_google_ai_era),
-                selected = Ink.colorTheme == ColorTheme.GoogleAiEra,
+                selected = themeEnabled && Ink.colorTheme == ColorTheme.GoogleAiEra,
                 trailing = null,
-            ) { UiPrefs.setColorTheme(context, ColorTheme.GoogleAiEra) }
+                enabled = themeEnabled,
+            ) { if (themeEnabled) UiPrefs.setColorTheme(context, ColorTheme.GoogleAiEra) }
             StreamlinedRowButton(
                 icon = Glyphs.palette,
                 label = stringResource(R.string.theme_dreamy_violet_blue),
-                selected = Ink.colorTheme == ColorTheme.DreamyVioletBlue,
+                selected = themeEnabled && Ink.colorTheme == ColorTheme.DreamyVioletBlue,
                 trailing = null,
-            ) { UiPrefs.setColorTheme(context, ColorTheme.DreamyVioletBlue) }
+                enabled = themeEnabled,
+            ) { if (themeEnabled) UiPrefs.setColorTheme(context, ColorTheme.DreamyVioletBlue) }
 
             Spacer(Modifier.height(8.dp))
             Hair()
@@ -121,6 +147,13 @@ fun SettingsPane(model: AppModel) {
                 selected = Ink.designStyle == DesignStyle.Material,
                 trailing = null,
             ) { UiPrefs.setDesignStyle(context, DesignStyle.Material) }
+            StreamlinedRowButton(
+                icon = Glyphs.liquidGlass,
+                label = stringResource(R.string.design_liquid_glass),
+                subtitle = stringResource(R.string.design_liquid_glass_sub),
+                selected = Ink.designStyle == DesignStyle.LiquidGlass,
+                trailing = null,
+            ) { UiPrefs.setDesignStyle(context, DesignStyle.LiquidGlass) }
 
             Spacer(Modifier.height(8.dp))
             Hair()

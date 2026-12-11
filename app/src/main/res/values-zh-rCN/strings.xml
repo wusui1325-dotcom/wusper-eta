@@ -165,6 +165,9 @@
     <string name="design_elder_sub">放大字体、高对比与宽大按钮，一目了然</string>
     <string name="design_material">Material Design（又称 Android 系统默认）</string>
     <string name="design_material_sub">遵循 Android 原生质感层次与底部导航栏</string>
+    <string name="design_liquid_glass">液态玻璃</string>
+    <string name="design_liquid_glass_sub">光学折射玻璃、镜面高光与悬浮流体导航（停用色调主题）</string>
+    <string name="theme_disabled_liquid_glass">液态玻璃设计已自动停用色调主题</string>
     <string name="ob_step_1_tag">第 1 步 · 语言</string>
     <string name="ob_lang_title">选择你的语言</string>
     <string name="ob_lang_sub">随时可在设置页自由切换</string>

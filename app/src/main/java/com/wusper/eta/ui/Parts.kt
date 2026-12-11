@@ -115,6 +115,7 @@ object Ink {
     val isFrameless: Boolean get() = designStyle == DesignStyle.Frameless
     val isElder: Boolean get() = designStyle == DesignStyle.SimpleElder
     val isMaterial: Boolean get() = designStyle == DesignStyle.Material
+    val isLiquidGlass: Boolean get() = designStyle == DesignStyle.LiquidGlass
     val effectiveScale: Float
         get() = if (designStyle == DesignStyle.SimpleElder) maxOf(textScale, 1.28f) else textScale
 
@@ -125,31 +126,32 @@ object Ink {
         val theme: ColorTheme,
         val style: DesignStyle,
     ) {
-        val paper: Color = when (theme) {
+        private val isGlass = style == DesignStyle.LiquidGlass
+        val paper: Color = if (isGlass) LiquidGlassTokens.paper(night) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFF0A0A0B) else Color(0xFFFFFFFF)
             ColorTheme.YellowPurple -> if (night) Color(0xFF150E24) else Color(0xFFFFFDF5)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF000000) else Color(0xFFFFFFFF)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF111326) else Color(0xFFF7F6FF)
         }
-        val black: Color = when (theme) {
+        val black: Color = if (isGlass) LiquidGlassTokens.text(night) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
             ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF32185E)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFFF2F3F5) else Color(0xFF1F1F1F)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFE6E8FF) else Color(0xFF272A57)
         }
-        val accent: Color = when (theme) {
+        val accent: Color = if (isGlass) LiquidGlassTokens.accent else when (theme) {
             ColorTheme.Mono -> black
             ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF5623A8)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF969FFF) else Color(0xFF5B66E0)
         }
-        val onAccent: Color = when (theme) {
+        val onAccent: Color = if (isGlass) Color.White else when (theme) {
             ColorTheme.Mono -> paper
             ColorTheme.YellowPurple -> if (night) Color(0xFF1A0F2E) else Color(0xFFFFF5CC)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF07152E) else Color(0xFFFFFFFF)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF10132A) else Color(0xFFFFFFFF)
         }
-        val accentSoft: Color = when (theme) {
+        val accentSoft: Color = if (isGlass) LiquidGlassTokens.accent.copy(alpha = if (night) 0.24f else 0.16f) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFF222228) else Color(0xFFECECF1)
             ColorTheme.YellowPurple -> if (night) Color(0xFF382661) else Color(0xFFFFF0B8)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
@@ -157,6 +159,8 @@ object Ink {
         }
         val mute: Color = if (contrast || style == DesignStyle.SimpleElder) {
             black.copy(alpha = 0.82f)
+        } else if (isGlass) {
+            LiquidGlassTokens.textMuted(night)
         } else {
             when (theme) {
                 ColorTheme.Mono -> if (night) Color(0xFF9A9AA1) else Color(0xFF6B6B72)
@@ -169,6 +173,8 @@ object Ink {
             black
         } else if (style == DesignStyle.Frameless || style == DesignStyle.Material) {
             Color.Transparent
+        } else if (isGlass) {
+            LiquidGlassTokens.rimMid(night)
         } else {
             when (theme) {
                 ColorTheme.Mono -> if (night) Color(0xFF26262A) else Color(0xFFE5E5EA)
@@ -177,32 +183,32 @@ object Ink {
                 ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF292D52) else Color(0xFFDCDCF7)
             }
         }
-        val wash: Color = when (theme) {
+        val wash: Color = if (isGlass) LiquidGlassTokens.frostCenter(night) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFF16161A) else if (style == DesignStyle.Frameless || style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFF6F6F8)
             ColorTheme.YellowPurple -> if (night) Color(0xFF211738) else Color(0xFFFFF5D1)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF0E0F12) else Color(0xFFF7F8FA)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF1A1D38) else Color(0xFFEEF0FF)
         }
-        val surface: Color = when (theme) {
+        val surface: Color = if (isGlass) LiquidGlassTokens.surfacePressed(night) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFF212127) else Color(0xFFECECF1)
             ColorTheme.YellowPurple -> if (night) Color(0xFF2F2150) else Color(0xFFF7E5AD)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF17181B) else Color(0xFFF1F3F6)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF25294D) else Color(0xFFDFE3FF)
         }
-        val bar: Color = when (theme) {
+        val bar: Color = if (isGlass) LiquidGlassTokens.bar(night) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFF131316) else if (style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFFFFFFF)
             ColorTheme.YellowPurple -> if (night) Color(0xFF1C1330) else Color(0xFFFFF8DF)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFF0C0D0F) else Color(0xFFF4F6F9)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF161933) else Color(0xFFF0F2FF)
         }
-        val barInk: Color = when (theme) {
+        val barInk: Color = if (isGlass) LiquidGlassTokens.barInk(night) else when (theme) {
             ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
             ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF4A1F8A)
             ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
             ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFB5BCFF) else Color(0xFF474FA8)
         }
         val s = if (style == DesignStyle.SimpleElder) maxOf(scale, 1.28f) else scale
-        private val isGai = theme == ColorTheme.GoogleAiEra
+        private val isGai = !isGlass && theme == ColorTheme.GoogleAiEra
         val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.15f else 1f)).sp, fontWeight = if (isGai) FontWeight.Medium else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.2).sp else 0.2.sp)
         val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.18f else 1f)).sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.38).sp else (-0.2).sp)
         val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.16f else 1f)).sp, fontWeight = FontWeight.Normal, fontFamily = sans)
@@ -258,9 +264,10 @@ object Ink {
         }
     private val CardShape24 = RoundedCornerShape(24.dp)
     val cardShape: RoundedCornerShape
-        get() = if (colorTheme == ColorTheme.GoogleAiEra && designStyle != DesignStyle.SimpleElder) {
+        get() = if (!isLiquidGlass && colorTheme == ColorTheme.GoogleAiEra && designStyle != DesignStyle.SimpleElder) {
             CardShape24
         } else when (designStyle) {
+            DesignStyle.LiquidGlass -> CardShape24
             DesignStyle.Frameless -> CardShape20
             DesignStyle.Material -> CardShape20
             DesignStyle.SimpleElder -> CardShape16
@@ -441,17 +448,23 @@ fun LiveStatusBar(
             leading()
             Spacer(Modifier.weight(1f))
         }
+        val pillMod = if (Ink.isLiquidGlass) {
+            Modifier.liquidGlassSurface(cornerRadius = 999.dp, pressed = pressed)
+        } else {
+            Modifier
+                .clip(PillShape)
+                .background(Ink.wash)
+                .border(Ink.lineWidth, Ink.line, PillShape)
+        }
         Row(
             Modifier
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
-                .clip(PillShape)
-                .background(Ink.wash)
-                .border(Ink.lineWidth, Ink.line, PillShape)
+                .then(pillMod)
                 .clickable(source, indication = null, onClick = onRefresh)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .padding(horizontal = 11.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LivePulseDot(active = !refreshing, size = 6.dp, color = Ink.black)
@@ -501,22 +514,34 @@ fun EmptyStateCard(
     subtitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val cardMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 24.dp, elevated = true)
+    } else {
+        Modifier
+            .clip(CardShape20)
+            .background(Ink.wash)
+            .border(Ink.lineWidth, Ink.line, CardShape20)
+    }
+    val iconWellMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 999.dp, well = true)
+    } else {
+        Modifier
+            .clip(CircleShape)
+            .background(Ink.paper)
+            .border(Ink.lineWidth, Ink.line, CircleShape)
+    }
     Column(
         modifier
             .fillMaxWidth()
             .padding(vertical = 24.dp)
-            .clip(CardShape20)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, CardShape20)
+            .then(cardMod)
             .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Ink.paper)
-                .border(Ink.lineWidth, Ink.line, CircleShape),
+                .size(50.dp)
+                .then(iconWellMod),
             contentAlignment = Alignment.Center,
         ) {
             Glyph(icon, null, Ink.black, 22.dp)
@@ -588,6 +613,39 @@ fun InkButton(
     onClick: () -> Unit,
 ) {
     val text = label ?: cd
+    if (Ink.isLiquidGlass) {
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val scale = rememberLiquidPress(pressed, 0.945f)
+        val fg = if (selected) Color.White else Ink.black
+        Row(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .heightIn(min = 38.dp)
+                .liquidGlassSurface(cornerRadius = 999.dp, tinted = selected, pressed = pressed)
+                .clickable(interactionSource = source, indication = null, onClick = onClick)
+                .padding(horizontal = if (text.isEmpty()) 11.dp else 13.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(icon, cd, fg, 16.dp)
+            if (text.isNotEmpty()) {
+                Spacer(Modifier.width(5.dp))
+                BasicText(
+                    text,
+                    style = Ink.small.copy(
+                        color = fg,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
     if (Ink.isMaterial) {
         val pad = PaddingValues(horizontal = if (text.isEmpty()) 10.dp else 14.dp, vertical = 6.dp)
         if (selected) {
@@ -679,8 +737,77 @@ fun StreamlinedRowButton(
     selected: Boolean = false,
     trailing: ImageVector? = Glyphs.chevronRight,
     subtitle: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    if (Ink.isLiquidGlass) {
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val scale = rememberLiquidPress(pressed && enabled, 0.975f)
+        val fg = if (selected && enabled) Color.White else Ink.black
+        val subFg = if (selected && enabled) Color.White.copy(alpha = 0.82f) else Ink.mute
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (enabled) 1f else 0.42f
+                }
+                .heightIn(min = 52.dp)
+                .liquidGlassSurface(
+                    cornerRadius = 20.dp,
+                    tinted = selected && enabled,
+                    pressed = pressed && enabled,
+                    disabled = !enabled,
+                )
+                .clickable(
+                    interactionSource = source,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected && enabled) Color.White.copy(alpha = 0.22f)
+                        else LiquidGlassTokens.well(Ink.night),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(icon, null, fg, 16.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    label,
+                    style = Ink.body.copy(
+                        color = fg,
+                        fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(subtitle, style = Ink.meta.copy(color = subFg), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (trailing == null) {
+                Spacer(Modifier.width(8.dp))
+                LiquidGlassCapBadge(selected = selected, enabled = enabled)
+            } else {
+                Spacer(Modifier.width(8.dp))
+                Glyph(if (selected && enabled) Glyphs.check else trailing, null, if (selected && enabled) fg else Ink.mute, 16.dp)
+            }
+        }
+        return
+    }
     if (Ink.isMaterial) {
         val cs = MaterialTheme.colorScheme
         Surface(
@@ -806,6 +933,22 @@ fun StreamlinedPill(
     inverted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (Ink.isLiquidGlass) {
+        val fg = if (inverted) Color.White else Ink.black
+        Row(
+            modifier
+                .liquidGlassSurface(cornerRadius = 999.dp, tinted = inverted)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Glyph(icon, null, fg, 13.dp)
+                Spacer(Modifier.width(4.dp))
+            }
+            BasicText(text, style = Ink.small.copy(color = fg, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        }
+        return
+    }
     if (Ink.isMaterial) {
         val cs = MaterialTheme.colorScheme
         Surface(
@@ -928,6 +1071,29 @@ fun HkClock() {
 
 @Composable
 fun FieldLine(value: String, hint: String, onValue: (String) -> Unit) {
+    if (Ink.isLiquidGlass) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .liquidGlassSurface(cornerRadius = 22.dp, well = true)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) BasicText(hint, style = Ink.meta)
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValue,
+                    textStyle = Ink.body,
+                    singleLine = true,
+                    cursorBrush = SolidColor(LiquidGlassTokens.accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        return
+    }
     if (Ink.isMaterial) {
         OutlinedTextField(
             value = value,
@@ -1070,6 +1236,16 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
             .background(Color(0x73000000).copy(alpha = 0.45f * progress.value))
             .clickable(remember { MutableInteractionSource() }, null) { onClose() },
     ) {
+        val dialogMod = if (Ink.isLiquidGlass) {
+            Modifier
+                .padding(horizontal = 14.dp, vertical = 18.dp)
+                .liquidGlassSurface(cornerRadius = 28.dp, elevated = true)
+        } else {
+            Modifier
+                .clip(sheetShape)
+                .background(Ink.paper)
+                .border(Ink.lineWidth, Ink.line, sheetShape)
+        }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1078,9 +1254,7 @@ fun HelpSheet(topic: Help, onClose: () -> Unit) {
                     translationY = (1f - progress.value) * 240f
                     alpha = progress.value.coerceIn(0f, 1f)
                 }
-                .clip(sheetShape)
-                .background(Ink.paper)
-                .border(Ink.lineWidth, Ink.line, sheetShape)
+                .then(dialogMod)
                 .padding(horizontal = 24.dp, vertical = 16.dp)
                 .clickable(remember { MutableInteractionSource() }, null) {},
         ) {
@@ -1138,11 +1312,11 @@ private val GaiSpectrumPositions = floatArrayOf(
  */
 @Composable
 fun Modifier.gaiFlowingHalo(
-    enabled: Boolean = Ink.colorTheme == ColorTheme.GoogleAiEra,
+    enabled: Boolean = !Ink.isLiquidGlass && Ink.colorTheme == ColorTheme.GoogleAiEra,
     cornerRadius: Dp = 999.dp,
     intensity: Float = 1f,
 ): Modifier {
-    if (!enabled) return this
+    if (!enabled || Ink.isLiquidGlass) return this
     val dark = Ink.night
     val reduce = Ink.reduceMotion
     val angle = if (reduce) {
@@ -1211,7 +1385,7 @@ fun Modifier.gaiFlowingHalo(
  */
 @Composable
 fun GaiEnergyField(modifier: Modifier = Modifier) {
-    if (Ink.colorTheme != ColorTheme.GoogleAiEra) return
+    if (Ink.isLiquidGlass || Ink.colorTheme != ColorTheme.GoogleAiEra) return
     val dark = Ink.night
     val reduce = Ink.reduceMotion
     val driftA: Float

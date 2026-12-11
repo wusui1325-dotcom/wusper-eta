@@ -445,11 +445,11 @@ private fun ArrivalColumn(content: androidx.compose.foundation.lazy.LazyListScop
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = androidx.compose.foundation.lazy.rememberLazyListState(),
-            contentPadding = PaddingValues(bottom = 14.dp),
+            contentPadding = PaddingValues(bottom = if (Ink.isLiquidGlass) 104.dp else 14.dp),
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = if (Ink.isLiquidGlass) 16.dp else 20.dp),
             content = content,
         )
     }
@@ -498,20 +498,27 @@ private fun ArrivalLine(
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "cardBg",
     )
-    val vPad = if (Ink.isElder) 15.dp else 12.dp
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(vertical = if (Ink.isFrameless) 5.dp else 4.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+    val vPad = if (Ink.isElder) 15.dp else if (Ink.isLiquidGlass) 14.dp else 12.dp
+    val cardScale = if (Ink.isLiquidGlass) rememberLiquidPress(pressed, 0.978f) else scale
+    val cardMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 24.dp, pressed = pressed)
+    } else {
+        Modifier
             .clip(Ink.cardShape)
             .background(cardBg)
             .border(Ink.lineWidth, Ink.line, Ink.cardShape)
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = if (Ink.isLiquidGlass) 6.dp else if (Ink.isFrameless) 5.dp else 4.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .then(cardMod)
             .clickable(open, indication = null, onClick = onOpen)
-            .padding(horizontal = 14.dp, vertical = vPad),
+            .padding(horizontal = if (Ink.isLiquidGlass) 15.dp else 14.dp, vertical = vPad),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -519,11 +526,13 @@ private fun ArrivalLine(
         ) {
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val routePillMod = if (Ink.isLiquidGlass) {
+                        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true)
+                    } else {
+                        Modifier.clip(PillShape).background(Ink.accent)
+                    }
                     Row(
-                        Modifier
-                            .clip(PillShape)
-                            .background(Ink.accent)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        routePillMod.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Glyph(row.icon, null, Ink.onAccent, 14.dp)
@@ -620,6 +629,14 @@ private fun BoundButton(onClick: () -> Unit) {
         animationSpec = tween(if (Ink.reduceMotion) 0 else 130),
         label = "flipGlyph",
     )
+    val flipMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = pressed, pressed = pressed)
+    } else {
+        Modifier
+            .clip(CircleShape)
+            .background(fill)
+            .border(Ink.lineWidth, if (pressed) Ink.accent else Ink.line, CircleShape)
+    }
     Box(
         Modifier
             .size(diameter)
@@ -628,9 +645,7 @@ private fun BoundButton(onClick: () -> Unit) {
                 scaleY = scale
                 rotationZ = rotation
             }
-            .clip(CircleShape)
-            .background(fill)
-            .border(Ink.lineWidth, if (pressed) Ink.accent else Ink.line, CircleShape)
+            .then(flipMod)
             .semantics {
                 contentDescription = cd
                 role = Role.Button
@@ -663,11 +678,13 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
                     val secondary = mins.getOrNull(1)
                     Row(verticalAlignment = Alignment.Bottom) {
                         if (primary <= 1) {
+                            val beaconMod = if (Ink.isLiquidGlass) {
+                                Modifier.liquidGlassSurface(cornerRadius = 999.dp, tinted = true)
+                            } else {
+                                Modifier.clip(PillShape).background(Ink.accent)
+                            }
                             Row(
-                                Modifier
-                                    .clip(PillShape)
-                                    .background(Ink.accent)
-                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                beaconMod.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 LivePulseDot(active = true, size = 5.dp, color = Ink.onAccent)
@@ -712,14 +729,17 @@ private fun MinuteCluster(state: EtaState, etas: List<EtaSlot>, onHelp: (Help) -
 
 @Composable
 internal fun FailLine(onRetry: () -> Unit) {
+    val failMod = if (Ink.isLiquidGlass) {
+        Modifier.liquidGlassSurface(cornerRadius = 22.dp)
+    } else {
+        Modifier.clip(Ink.cardShape).background(Ink.wash).border(Ink.lineWidth, Ink.line, Ink.cardShape)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 12.dp)
-            .clip(Ink.cardShape)
-            .background(Ink.wash)
-            .border(Ink.lineWidth, Ink.line, Ink.cardShape)
+            .then(failMod)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Glyph(Glyphs.info, null, Ink.black, 16.dp)
