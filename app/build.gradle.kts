@@ -115,5 +115,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(project(":liquid-glass"))
     implementation(libs.maps)
+    implementation(libs.app.update)
+    implementation(libs.app.update.ktx)
     testImplementation(libs.junit)
 }

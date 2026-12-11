@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.PlayUpdate
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.Tab
 import kotlin.math.abs
@@ -242,6 +243,12 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         OnboardingWizard(model)
         return
     }
+
+    val activity = context as? Activity
+    LaunchedEffect(Unit) {
+        PlayUpdate.check(context)
+    }
+
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.locateGranted()
     }
@@ -261,6 +268,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars),
         ) {
+            UpdateBanner()
             AnimatedContent(
                 targetState = stage,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -654,3 +662,37 @@ private fun selectionCover(position: Float, index: Int): Float {
     val span = (1f - abs(position - index)).coerceIn(0f, 1f)
     return span * span * (3f - 2f * span)
 }
+
+@Composable
+private fun UpdateBanner() {
+    if (!PlayUpdate.showBanner) return
+    val context = LocalContext.current
+    val activity = context as? Activity
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Ink.accent)
+            .clickable {
+                activity?.let { PlayUpdate.openUpdate(it) }
+            }
+            .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 14.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            stringResource(R.string.update_available),
+            style = Ink.body.copy(color = Ink.onAccent),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Ink.onAccent.copy(alpha = 0.18f))
+                .clickable { PlayUpdate.dismiss() }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Glyph(Glyphs.close, stringResource(R.string.update_dismiss), Ink.onAccent, 14.dp)
+        }
+    }
+}
+
