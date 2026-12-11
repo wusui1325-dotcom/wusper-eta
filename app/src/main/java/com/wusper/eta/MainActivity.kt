@@ -5,7 +5,6 @@ import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -14,6 +13,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.UiPrefs
@@ -28,32 +28,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         Ink.night = nightMode
         UiPrefs.loadIntoInk(this)
         window.decorView.setBackgroundColor(Ink.paper.toArgb())
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            splashScreen.setOnExitAnimationListener { splashView ->
-                if (Ink.reduceMotion) {
-                    splashView.remove()
-                } else {
-                    splashView.animate()
-                        .alpha(0f)
-                        .setDuration(150L)
-                        .setInterpolator(DecelerateInterpolator())
-                        .setListener(object : AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: Animator) {
-                                splashView.remove()
-                            }
-                            override fun onAnimationCancel(animation: Animator) {
-                                splashView.remove()
-                            }
-                        })
-                        .start()
-                }
-            }
-        }
         val onboardingDone = UiPrefs.onboardingDone(this)
         val early = Boot.snapshotNow()
         val board = early ?: centralBoard()
@@ -63,6 +43,27 @@ class MainActivity : ComponentActivity() {
             held = it
         }
         model.boardWaitMs = 0L
+        // Keep splash until cached board/prefs are applied so the first reveal already shows info.
+        splash.setKeepOnScreenCondition { !model.splashReady }
+        splash.setOnExitAnimationListener { splashView ->
+            if (Ink.reduceMotion) {
+                splashView.remove()
+            } else {
+                splashView.view.animate()
+                    .alpha(0f)
+                    .setDuration(150L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .setListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            splashView.remove()
+                        }
+                        override fun onAnimationCancel(animation: Animator) {
+                            splashView.remove()
+                        }
+                    })
+                    .start()
+            }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // Match first-frame status/nav icons to liquid-glass wallpaper polarity when that style is active.
         val barDark = if (Ink.isLiquidGlass) {
@@ -76,6 +77,9 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = lightBars
         }
         setContent { Root(model) }
+        // Start loading under the splash so content is ready when it dismisses.
+        model.start(applicationContext)
+        model.openWidget(intent)
         val observer = window.decorView.viewTreeObserver
         observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -91,8 +95,6 @@ class MainActivity : ComponentActivity() {
                         reportFullyDrawn()
                     } catch (_: Exception) {
                     }
-                    model.start(applicationContext)
-                    model.openWidget(intent)
                 }
                 return true
             }

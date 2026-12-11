@@ -33,6 +33,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     var pinSupported by mutableStateOf(false)
     var pendingBootSnapshot: Boolean = false
     var started by mutableStateOf(false)
+    /** False until prefs + boot snapshot are applied so splash can cover first content paint. */
+    var splashReady by mutableStateOf(false)
     var tab by mutableStateOf(initial.tab)
     var filter by mutableStateOf(Filter.All)
     var lat by mutableStateOf(initial.lat)
@@ -151,7 +153,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     val openStop: Stop? get() = stops.firstOrNull { it.key == openKey }
 
     fun start(context: Context) {
-        if (started) return
+        if (started) {
+            splashReady = true
+            return
+        }
         started = true
         app = context.applicationContext
         scope.launch {
@@ -187,6 +192,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     lastUpdatedAt = bootSnap.at
                 }
             }
+            // Cached board is on screen under the splash; dismiss splash before network ETA work.
+            splashReady = true
             launch(Dispatchers.IO) {
                 val supported = try {
                     com.wusper.eta.widget.EtaWidgets.pinSupported(ctx)

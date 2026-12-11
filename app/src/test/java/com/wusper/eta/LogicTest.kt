@@ -2,6 +2,7 @@ package com.wusper.eta
 
 import androidx.compose.ui.graphics.vector.VectorPath
 import com.wusper.eta.ui.Glyphs
+import com.wusper.eta.ui.capsuleDragPageOffset
 
 import com.wusper.eta.data.AlongStop
 import com.wusper.eta.data.Stop
@@ -410,4 +411,41 @@ class LogicTest {
             }
         }
     }
+
+    @Test
+    fun capsuleDragOffset_staysOnPageBeforeHalfway() {
+        val (page, offset) = capsuleDragPageOffset(2.4f, 4)
+        assertEquals(2, page)
+        assertEquals(0.4f, offset, 1e-5f)
+    }
+
+    @Test
+    fun capsuleDragOffset_foldsPastHalfwayIntoNextPage() {
+        val (page, offset) = capsuleDragPageOffset(2.6f, 4)
+        assertEquals(3, page)
+        assertEquals(-0.4f, offset, 1e-5f)
+    }
+
+    @Test
+    fun capsuleDragOffset_clampsAtLastPage() {
+        // Position is coerced into 0..lastIndex first, so 4.9 → 4.0 → page 4 offset 0.
+        val (page, offset) = capsuleDragPageOffset(4.9f, 4)
+        assertEquals(4, page)
+        assertEquals(0f, offset, 1e-5f)
+    }
+
+    @Test
+    fun capsuleDragOffset_lastPageHalfFromPrevious() {
+        val (page, offset) = capsuleDragPageOffset(3.6f, 4)
+        assertEquals(4, page)
+        assertEquals(-0.4f, offset, 1e-5f)
+    }
+
+    @Test
+    fun capsuleDragOffset_clampsAtFirstPage() {
+        val (page, offset) = capsuleDragPageOffset(-0.2f, 4)
+        assertEquals(0, page)
+        assertEquals(0f, offset, 1e-5f)
+    }
+
 }

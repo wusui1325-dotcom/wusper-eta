@@ -119,5 +119,6 @@ dependencies {
     implementation(libs.app.update.ktx)
     implementation(libs.okhttp)
     implementation(libs.profileinstaller)
+    implementation(libs.splashscreen)
     testImplementation(libs.junit)
 }

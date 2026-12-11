@@ -51,10 +51,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -107,7 +109,6 @@ import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.Tab
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.floor
 
 private data class CapsuleItem(val tab: Tab, val icon: ImageVector, val label: Int)
 
@@ -447,17 +448,28 @@ private fun MainShell(model: AppModel) {
         initialPage = model.tab.ordinal.coerceIn(0, streamTabs.lastIndex),
     ) { streamTabs.size }
     val streamNav = Ink.isStandard
+    // Capsule drag suppresses pager→tab sync so intermediate pages do not cancel programmatic scrolls.
+    var capsuleDragging by remember { mutableStateOf(false) }
     if (streamNav) {
-        LaunchedEffect(model.tab) {
+        LaunchedEffect(model.tab, capsuleDragging) {
+            if (capsuleDragging) return@LaunchedEffect
             val target = model.tab.ordinal.coerceIn(0, streamTabs.lastIndex)
-            if (streamPagerState.isScrollInProgress) return@LaunchedEffect
-            if (streamPagerState.currentPage != target || streamPagerState.targetPage != target) {
+            // Do not early-return on isScrollInProgress — that dropped taps and left the pager stuck.
+            // Interrupt any in-flight scroll and go to the selected tab.
+            if (
+                streamPagerState.settledPage != target ||
+                streamPagerState.currentPage != target ||
+                streamPagerState.targetPage != target
+            ) {
                 if (Ink.reduceMotion) streamPagerState.scrollToPage(target)
                 else streamPagerState.animateScrollToPage(target)
             }
         }
         LaunchedEffect(streamPagerState) {
-            snapshotFlow { streamPagerState.currentPage }.collectLatest { page ->
+            // settledPage only advances when a scroll finishes, so intermediate pages during
+            // animateScrollToPage do not rewrite model.tab and cancel the animation mid-flight.
+            snapshotFlow { streamPagerState.settledPage to capsuleDragging }.collectLatest { (page, dragging) ->
+                if (dragging) return@collectLatest
                 val next = streamTabs.getOrNull(page) ?: return@collectLatest
                 if (model.tab != next) model.select(next)
             }
@@ -508,6 +520,7 @@ private fun MainShell(model: AppModel) {
                     onSelect = { model.select(it) },
                     pagerState = streamPagerState,
                     dragFollowEnabled = true,
+                    onDragActiveChange = { capsuleDragging = it },
                 )
                 else -> CapsuleBar(tab = model.tab, onSelect = { model.select(it) })
             }
@@ -571,13 +584,18 @@ private fun SectionBody(
         val pagerState = rememberPagerState(initialPage = model.tab.ordinal.coerceIn(0, tabs.lastIndex)) { tabs.size }
         LaunchedEffect(model.tab) {
             val target = model.tab.ordinal.coerceIn(0, tabs.lastIndex)
-            if (pagerState.isScrollInProgress) return@LaunchedEffect
-            if (pagerState.currentPage != target || pagerState.targetPage != target) {
+            // Same fix as classic streamline: never drop a tab tap while a scroll is in progress,
+            // and do not let intermediate currentPage values rewrite model.tab mid-animation.
+            if (
+                pagerState.settledPage != target ||
+                pagerState.currentPage != target ||
+                pagerState.targetPage != target
+            ) {
                 if (Ink.reduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
             }
         }
         LaunchedEffect(pagerState) {
-            snapshotFlow { pagerState.currentPage }.collectLatest { page ->
+            snapshotFlow { pagerState.settledPage }.collectLatest { page ->
                 val next = tabs.getOrNull(page) ?: return@collectLatest
                 if (model.tab != next) {
                     // Keep select() side-effects (ETA refresh) when the user swipes.
@@ -711,11 +729,13 @@ private fun CapsuleBar(
     onSelect: (Tab) -> Unit,
     pagerState: PagerState? = null,
     dragFollowEnabled: Boolean = false,
+    onDragActiveChange: ((Boolean) -> Unit)? = null,
 ) {
     val index = capsuleItems.indexOfFirst { it.tab == tab }.coerceAtLeast(0)
     val shift = remember { Animatable(index.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val dragScrollMutex = remember { Mutex() }
     val lastIndex = (capsuleItems.size - 1).coerceAtLeast(0)
 
     if (pagerState != null) {
@@ -779,6 +799,7 @@ private fun CapsuleBar(
                     }
                     onSelect(capsuleItems[nearest].tab)
                     dragging = false
+                    onDragActiveChange?.invoke(false)
                 }
             }
 
@@ -824,7 +845,7 @@ private fun CapsuleBar(
                     }
                 }
             }
-            // Drawn above the clickable tab row so the long-press drag actually receives pointers.
+            // Drawn above the clickable tab row so horizontal drag receives pointers immediately.
             // Covers only the currently selected capsule; other tabs keep their normal taps.
             if (dragFollowEnabled && pagerState != null) {
                 Box(
@@ -836,37 +857,24 @@ private fun CapsuleBar(
                         .width(pillWidth)
                         .height(pillHeight)
                         .pointerInput(step, lastIndex, pagerState) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { dragging = true },
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    dragging = true
+                                    onDragActiveChange?.invoke(true)
+                                },
                                 onDragCancel = { settleToNearest() },
                                 onDragEnd = { settleToNearest() },
-                                onDrag = { change, dragAmount ->
+                                onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
-                                    val next = (shift.value + dragAmount.x / step)
+                                    val next = (shift.value + dragAmount / step)
                                         .coerceIn(0f, lastIndex.toFloat())
+                                    // Serialize scrollToPage so concurrent drag events cannot race the pager.
                                     scope.launch {
-                                        shift.snapTo(next)
-                                        // PagerState.scrollToPage only accepts pageOffsetFraction in -0.5..0.5.
-                                        // When the capsule is past halfway, fold into the next page with a negative offset.
-                                        var page = kotlin.math.floor(next.toDouble()).toInt()
-                                        var offset = next - page
-                                        if (offset > 0.5f) {
-                                            if (page < lastIndex) {
-                                                page += 1
-                                                offset -= 1f
-                                            } else {
-                                                offset = 0.5f
-                                            }
-                                        } else if (offset < -0.5f) {
-                                            if (page > 0) {
-                                                page -= 1
-                                                offset += 1f
-                                            } else {
-                                                offset = -0.5f
-                                            }
+                                        dragScrollMutex.withLock {
+                                            shift.snapTo(next)
+                                            val (page, offset) = capsuleDragPageOffset(next, lastIndex)
+                                            pagerState.scrollToPage(page, offset)
                                         }
-                                        page = page.coerceIn(0, lastIndex)
-                                        pagerState.scrollToPage(page, offset.coerceIn(-0.5f, 0.5f))
                                     }
                                 },
                             )
