@@ -1614,7 +1614,7 @@ fun BackgroundImagePicker(
                 BgActionRowCard(
                     icon = Glyphs.photo,
                     title = stringResource(R.string.bg_custom),
-                    subtitle = stringResource(if (mode == LiquidBgMode.Custom && hasCustom) R.string.bg_custom_ready else R.string.bg_custom_sub),
+                    subtitle = if (mode == LiquidBgMode.Custom && hasCustom) stringResource(R.string.bg_custom_ready) else null,
                     selected = mode == LiquidBgMode.Custom,
                     thumb = customThumb,
                     modifier = Modifier.weight(1.35f),

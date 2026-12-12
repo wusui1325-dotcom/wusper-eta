@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -702,76 +701,19 @@ private fun StopEtaRow(
             .fillMaxWidth()
             .clickable(rowClick, indication = null, onClick = onToggle),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .width(34.dp)
-                    .fillMaxHeight(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .width(2.dp)
-                            .weight(1f)
-                            .background(if (isFirst) Color.Transparent else trackColor),
-                    )
-                    Box(
-                        Modifier
-                            .width(2.dp)
-                            .weight(1f)
-                            .background(if (isLast && !open) Color.Transparent else trackColor),
-                    )
-                }
-                val outerRingBg = when {
-                    isNearest && Ink.isLiquidGlass -> glassPalette.well
-                    isNearest -> Ink.paper
-                    else -> nodeBg
-                }
-                val outerBorderColor = when {
-                    nodeSolid && Ink.isLiquidGlass -> glassPalette.brand
-                    nodeSolid -> Ink.accent
-                    Ink.isLiquidGlass -> glassPalette.border
-                    else -> Ink.line
-                }
-                Box(
-                    Modifier
-                        .size(if (isNearest) 32.dp else 28.dp)
-                        .clip(CircleShape)
-                        .background(outerRingBg)
-                        .border(if (isNearest) 2.dp else if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, outerBorderColor, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(if (isNearest) 24.dp else 28.dp)
-                            .clip(CircleShape)
-                            .background(nodeBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            if (stop.seq > 0) stop.seq.toString() else "",
-                            style = Ink.small.copy(
-                                color = nodeFg,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                            ),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(10.dp))
+        // Overlay spine: avoid intrinsic height with SubcomposeLayout descendants (AnimatedVisibility).
+        Box(Modifier.fillMaxWidth()) {
             Row(
-                Modifier
-                    .weight(1f)
-                    .padding(vertical = if (Ink.isElder) 14.dp else 12.dp),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Spacer(Modifier.width(44.dp))
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .padding(vertical = if (Ink.isElder) 14.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 Column(Modifier.weight(1f)) {
                     BasicText(
                         stop.name,
@@ -944,6 +886,66 @@ private fun StopEtaRow(
                         Glyph(Glyphs.chevron, null, if (open) Ink.onAccent else Ink.black, 16.dp)
                     }
                 }
+                }
+            }
+
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(34.dp)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .width(2.dp)
+                            .weight(1f)
+                            .background(if (isFirst) Color.Transparent else trackColor),
+                    )
+                    Box(
+                        Modifier
+                            .width(2.dp)
+                            .weight(1f)
+                            .background(if (isLast && !open) Color.Transparent else trackColor),
+                    )
+                }
+                val outerRingBg = when {
+                    isNearest && Ink.isLiquidGlass -> glassPalette.well
+                    isNearest -> Ink.paper
+                    else -> nodeBg
+                }
+                val outerBorderColor = when {
+                    nodeSolid && Ink.isLiquidGlass -> glassPalette.brand
+                    nodeSolid -> Ink.accent
+                    Ink.isLiquidGlass -> glassPalette.border
+                    else -> Ink.line
+                }
+                Box(
+                    Modifier
+                        .size(if (isNearest) 32.dp else 28.dp)
+                        .clip(CircleShape)
+                        .background(outerRingBg)
+                        .border(if (isNearest) 2.dp else if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth, outerBorderColor, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(if (isNearest) 24.dp else 28.dp)
+                            .clip(CircleShape)
+                            .background(nodeBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            if (stop.seq > 0) stop.seq.toString() else "",
+                            style = Ink.small.copy(
+                                color = nodeFg,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                            ),
+                        )
+                    }
+                }
             }
         }
         // Non-liquid-glass keeps the inline expand panel. Liquid glass uses GlassDropdownMenu above.
@@ -961,26 +963,22 @@ private fun StopEtaRow(
                     shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
                 },
             ) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        if (!isLast) {
-                            Box(Modifier.width(2.dp).fillMaxHeight().background(trackColor))
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .padding(bottom = 12.dp)
-                            .clip(FieldShape14)
-                            .background(Ink.wash)
-                            .border(Ink.lineWidth, Ink.line, FieldShape14),
-                    ) {
-                        Column(
+                Box(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.width(44.dp))
+                        Box(
                             Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .weight(1f)
+                                .padding(bottom = 12.dp)
+                                .clip(FieldShape14)
+                                .background(Ink.wash)
+                                .border(Ink.lineWidth, Ink.line, FieldShape14),
                         ) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
                             if (extra.isNotEmpty()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Glyph(Glyphs.clock, null, Ink.black, 15.dp)
@@ -1009,6 +1007,18 @@ private fun StopEtaRow(
                                     )
                                 }
                             }
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .width(34.dp)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!isLast) {
+                            Box(Modifier.width(2.dp).fillMaxHeight().background(trackColor))
                         }
                     }
                 }

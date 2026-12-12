@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -590,69 +589,20 @@ private fun SpatialDetailStopRow(
             .fillMaxWidth()
             .clickable(remember(stop.seq, stop.id) { MutableInteractionSource() }, null, onClick = onToggle),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Left Vertical Transit Spine
-            Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .width(2.5.dp)
-                            .weight(1f)
-                            .background(if (isFirst) Color.Transparent else accent.copy(alpha = 0.42f)),
-                    )
-                    Box(
-                        Modifier
-                            .width(2.5.dp)
-                            .weight(1f)
-                            .background(if (isLast && !open) Color.Transparent else accent.copy(alpha = 0.42f)),
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(if (isNearest) 32.dp else 26.dp)
-                        .clip(CircleShape)
-                        .background(if (isNearest) accent.copy(alpha = 0.22f) else Color.Transparent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (nodeHighlight) accent else theme.wellBg)
-                            .border(
-                                width = if (isNearest) 1.8.dp else 0.8.dp,
-                                color = if (nodeHighlight) Color.White.copy(alpha = 0.45f) else theme.hairline,
-                                shape = CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            if (stop.seq > 0) stop.seq.toString() else "",
-                            style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
-                                color = if (nodeHighlight) Color.White else theme.inkSecondary,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.width(10.dp))
-
+        // Overlay spine: do not use intrinsic height with SubcomposeLayout descendants.
+        Box(Modifier.fillMaxWidth()) {
             Row(
-                Modifier
-                    .weight(1f)
-                    .padding(vertical = if (Ink.isElder) 14.dp else 12.dp),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Spacer(Modifier.width(44.dp)) // 34dp spine + 10dp gap
+
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .padding(vertical = if (Ink.isElder) 14.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BasicText(
@@ -754,6 +704,62 @@ private fun SpatialDetailStopRow(
                 ) {
                     Glyph(if (saved) Glyphs.favOn else Glyphs.saved, favCd, if (saved) Color.White else theme.inkSecondary, 14.5.dp)
                 }
+                }
+            }
+
+            // Left Vertical Transit Spine
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(34.dp)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .width(2.5.dp)
+                            .weight(1f)
+                            .background(if (isFirst) Color.Transparent else accent.copy(alpha = 0.42f)),
+                    )
+                    Box(
+                        Modifier
+                            .width(2.5.dp)
+                            .weight(1f)
+                            .background(if (isLast && !open) Color.Transparent else accent.copy(alpha = 0.42f)),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(if (isNearest) 32.dp else 26.dp)
+                        .clip(CircleShape)
+                        .background(if (isNearest) accent.copy(alpha = 0.22f) else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (nodeHighlight) accent else theme.wellBg)
+                            .border(
+                                width = if (isNearest) 1.8.dp else 0.8.dp,
+                                color = if (nodeHighlight) Color.White.copy(alpha = 0.45f) else theme.hairline,
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            if (stop.seq > 0) stop.seq.toString() else "",
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                color = if (nodeHighlight) Color.White else theme.inkSecondary,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    }
+                }
             }
         }
 
@@ -763,17 +769,13 @@ private fun SpatialDetailStopRow(
             enter = if (Ink.reduceMotion) EnterTransition.None else expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
             exit = if (Ink.reduceMotion) ExitTransition.None else shrinkVertically(tween(170, easing = FastOutSlowInEasing)) + fadeOut(tween(120)),
         ) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.width(34.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    if (!isLast) {
-                        Box(Modifier.width(2.5.dp).fillMaxHeight().background(accent.copy(alpha = 0.42f)))
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .padding(bottom = 12.dp)
+            Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(44.dp))
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .padding(bottom = 12.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(theme.wellBg)
                         .border(0.7.dp, theme.hairline, RoundedCornerShape(18.dp))
@@ -875,6 +877,18 @@ private fun SpatialDetailStopRow(
                             Spacer(Modifier.width(4.dp))
                             Glyph(Glyphs.chevronRight, null, accent, 13.dp)
                         }
+                    }
+                }
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(34.dp)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!isLast) {
+                        Box(Modifier.width(2.5.dp).fillMaxHeight().background(accent.copy(alpha = 0.42f)))
                     }
                 }
             }

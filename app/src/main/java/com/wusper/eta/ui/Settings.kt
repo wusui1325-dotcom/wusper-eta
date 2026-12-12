@@ -333,7 +333,6 @@ private fun SettingsHubPage(
                 StreamlinedRowButton(
                     icon = Glyphs.widget,
                     label = stringResource(R.string.settings_menu_tools),
-                    subtitle = stringResource(R.string.settings_menu_tools_sub),
                     grouped = isGlass,
                 ) { model.settingsSection = SettingsRoute.TOOLS }
             }
@@ -360,7 +359,6 @@ private fun AppearanceSubPage(
         item(key = "sub-header-appearance") {
             SettingsSubHeader(
                 title = stringResource(R.string.settings_menu_appearance),
-                subtitle = stringResource(R.string.settings_menu_appearance_sub),
                 onBack = { model.settingsSection = null },
             )
         }
@@ -373,7 +371,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.design,
                         label = classicLabel,
-                        subtitle = stringResource(R.string.layout_classic_sub),
                         selected = !Ink.uiReorg,
                         trailing = null,
                         grouped = isGlass,
@@ -394,7 +391,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.spatialLayout,
                         label = focusLabel,
-                        subtitle = stringResource(R.string.layout_focus_sub),
                         selected = Ink.uiReorg,
                         trailing = null,
                         grouped = isGlass,
@@ -427,7 +423,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.design,
                         label = stringResource(R.string.design_standard),
-                        subtitle = stringResource(R.string.design_standard_sub),
                         selected = Ink.designStyle == DesignStyle.Standard,
                         trailing = null,
                         grouped = isGlass,
@@ -436,7 +431,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.frameless,
                         label = stringResource(R.string.design_frameless),
-                        subtitle = stringResource(R.string.design_frameless_sub),
                         selected = Ink.designStyle == DesignStyle.Frameless,
                         trailing = null,
                         grouped = isGlass,
@@ -445,7 +439,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.elder,
                         label = stringResource(R.string.design_elder),
-                        subtitle = stringResource(R.string.design_elder_sub),
                         selected = Ink.designStyle == DesignStyle.SimpleElder,
                         trailing = null,
                         grouped = isGlass,
@@ -454,7 +447,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.material,
                         label = stringResource(R.string.design_material),
-                        subtitle = stringResource(R.string.design_material_sub),
                         selected = Ink.designStyle == DesignStyle.Material,
                         trailing = null,
                         grouped = isGlass,
@@ -463,7 +455,6 @@ private fun AppearanceSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.liquidGlass,
                         label = stringResource(R.string.design_liquid_glass),
-                        subtitle = stringResource(R.string.design_liquid_glass_sub),
                         selected = Ink.designStyle == DesignStyle.LiquidGlass,
                         trailing = null,
                         grouped = isGlass,
@@ -490,7 +481,6 @@ private fun ThemeBgSubPage(
         item(key = "sub-header-theme") {
             SettingsSubHeader(
                 title = stringResource(R.string.settings_menu_theme_bg),
-                subtitle = stringResource(R.string.settings_menu_theme_bg_sub),
                 onBack = { model.settingsSection = null },
             )
         }
@@ -505,7 +495,6 @@ private fun ThemeBgSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.palette,
                         label = stringResource(R.string.theme_mono),
-                        subtitle = stringResource(R.string.theme_mono_sub),
                         selected = themeEnabled && Ink.colorTheme == ColorTheme.Mono,
                         trailing = null,
                         enabled = themeEnabled,
@@ -515,7 +504,6 @@ private fun ThemeBgSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.palette,
                         label = stringResource(R.string.theme_yellow_purple),
-                        subtitle = stringResource(R.string.theme_yellow_purple_sub),
                         selected = themeEnabled && Ink.colorTheme == ColorTheme.YellowPurple,
                         trailing = null,
                         enabled = themeEnabled,
@@ -525,7 +513,6 @@ private fun ThemeBgSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.sparkle,
                         label = stringResource(R.string.theme_google_ai_era),
-                        subtitle = stringResource(R.string.theme_google_ai_era_sub),
                         selected = themeEnabled && Ink.colorTheme == ColorTheme.GoogleAiEra,
                         trailing = null,
                         enabled = themeEnabled,
@@ -535,7 +522,6 @@ private fun ThemeBgSubPage(
                     StreamlinedRowButton(
                         icon = Glyphs.palette,
                         label = stringResource(R.string.theme_dreamy_violet_blue),
-                        subtitle = stringResource(R.string.theme_dreamy_violet_blue_sub),
                         selected = themeEnabled && Ink.colorTheme == ColorTheme.DreamyVioletBlue,
                         trailing = null,
                         enabled = themeEnabled,
@@ -583,7 +569,6 @@ private fun LanguageSubPage(
         item(key = "sub-header-lang") {
             SettingsSubHeader(
                 title = stringResource(R.string.settings_menu_lang),
-                subtitle = stringResource(R.string.settings_menu_lang_sub),
                 onBack = { model.settingsSection = null },
             )
         }
@@ -616,13 +601,13 @@ private fun LanguageSubPage(
                         }
                     }
                 } else {
-                    LanguageChoice("繁體中文", "香港及台灣繁體介面與繁體站名", lang == UiPrefs.HANT) {
+                    LanguageChoice("繁體中文", lang == UiPrefs.HANT) {
                         applyLanguage(context, UiPrefs.HANT)
                     }
-                    LanguageChoice("简体中文", "简体中文界面与简体站名、全国地铁", lang == UiPrefs.HANS) {
+                    LanguageChoice("简体中文", lang == UiPrefs.HANS) {
                         applyLanguage(context, UiPrefs.HANS)
                     }
-                    LanguageChoice("English", "English UI, stops, destinations & metro names", lang == UiPrefs.EN) {
+                    LanguageChoice("English", lang == UiPrefs.EN) {
                         applyLanguage(context, UiPrefs.EN)
                     }
                 }
@@ -685,7 +670,6 @@ private fun AccessibilitySubPage(
         item(key = "sub-header-a11y") {
             SettingsSubHeader(
                 title = stringResource(R.string.settings_menu_a11y),
-                subtitle = stringResource(R.string.settings_menu_a11y_sub),
                 onBack = { model.settingsSection = null },
             )
         }
@@ -742,7 +726,6 @@ private fun ToolsSubPage(
         item(key = "sub-header-tools") {
             SettingsSubHeader(
                 title = stringResource(R.string.settings_menu_tools),
-                subtitle = stringResource(R.string.settings_menu_tools_sub),
                 onBack = { model.settingsSection = null },
             )
         }
@@ -796,7 +779,7 @@ private fun ToolsSubPage(
 @Composable
 private fun SettingsSubHeader(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     onBack: () -> Unit,
 ) {
     val backCd = stringResource(R.string.label_back)
@@ -835,15 +818,17 @@ private fun SettingsSubHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            BasicText(
-                subtitle,
-                style = Ink.meta.copy(
-                    color = if (Ink.isLiquidGlass || Ink.uiReorg) theme.inkSecondary else Ink.mute,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                BasicText(
+                    subtitle,
+                    style = Ink.meta.copy(
+                        color = if (Ink.isLiquidGlass || Ink.uiReorg) theme.inkSecondary else Ink.mute,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -892,11 +877,10 @@ private fun SectionLabel(icon: ImageVector, label: String, onHelp: (() -> Unit)?
 }
 
 @Composable
-private fun LanguageChoice(label: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+private fun LanguageChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     StreamlinedRowButton(
         icon = Glyphs.language,
         label = label,
-        subtitle = subtitle,
         selected = selected,
         trailing = null,
         onClick = onClick,
