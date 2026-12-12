@@ -19,6 +19,7 @@ class TransitApi {
         BusLocale.ensureLoaded()
         val url = "$WUSPER/nearby-routes?lat=$lat&lng=$lng&radius_m=$radius&include_gmb=1"
         val rows = JSONObject(get(url)).optJSONArray("routes")
+        BusLocale.warmNearbyRows(rows)
         NearbyPage(group(rows), boundsOf(rows))
     }
 
@@ -95,6 +96,7 @@ class TransitApi {
                 }
             },
             routes = (o.optJSONArray("routes") ?: JSONArray()).let { arr ->
+                BusLocale.warmNearbyRows(arr)
                 buildList {
                     for (i in 0 until arr.length()) {
                         val r = arr.optJSONObject(i) ?: continue
@@ -114,6 +116,7 @@ class TransitApi {
                                     fallbackTc = r.str("dest_tc").ifBlank { r.str("dest") },
                                     fallbackSc = r.str("dest_sc"),
                                     fallbackEn = r.str("dest_en"),
+                                    routeId = r.str("route_id"),
                                 ),
                                 stopId = "",
                                 routeId = r.str("route_id"),
@@ -166,7 +169,9 @@ class TransitApi {
             val url = "$WUSPER/routes-at?lat=$lat&lng=$lng&stop_id=${enc(stopId)}&co=${enc(co)}&include_gmb=$gmb"
             val o = JSONObject(get(url))
             val stop = o.optJSONObject("stop")
-            val routes = parseRouteArray(o.optJSONArray("routes"), stopId)
+            val routeRows = o.optJSONArray("routes")
+            BusLocale.warmNearbyRows(routeRows)
+            val routes = parseRouteArray(routeRows, stopId)
             val nameTc = stop?.str("name_tc").orEmpty()
             val nameEn = stop?.str("name_en").orEmpty()
             Stop(
@@ -427,6 +432,7 @@ class TransitApi {
                         fallbackTc = row.str("dest_tc").ifBlank { row.str("dest") },
                         fallbackSc = row.str("dest_sc"),
                         fallbackEn = row.str("dest_en"),
+                        routeId = row.str("route_id"),
                     ),
                     stopId = id,
                     stopName = BusLocale.localizeStop(
@@ -487,6 +493,7 @@ class TransitApi {
                     fallbackTc = row.str("dest_tc").ifBlank { row.str("dest") },
                     fallbackSc = row.str("dest_sc"),
                     fallbackEn = row.str("dest_en"),
+                    routeId = row.str("route_id"),
                 ),
                 stopId = id,
                 routeId = row.str("route_id"),
@@ -533,6 +540,7 @@ class TransitApi {
                     fallbackTc = row.str("dest_tc").ifBlank { row.str("dest") },
                     fallbackSc = row.str("dest_sc"),
                     fallbackEn = row.str("dest_en"),
+                    routeId = row.str("route_id"),
                 ),
                 stopId = stopId,
                 routeId = row.str("route_id"),

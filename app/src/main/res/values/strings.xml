@@ -198,7 +198,7 @@
     <string name="liquid_glass_confirm_title">開啟液態玻璃？</string>
     <string name="liquid_glass_confirm">仍要開啟</string>
     <string name="liquid_glass_cancel">取消</string>
-    <string name="design_elder_hint">大字、少細節、突出班次同到站時間，適合長者</string>
+    <string name="design_elder_hint">大字、少細節、突出班次與到站時間，適合長者</string>
     <string name="bg_section">背景圖片</string>
     <string name="bg_random">每次開啟隨機</string>
     <string name="bg_random_sub">預設於兩張內建高畫質背景間隨機切換</string>

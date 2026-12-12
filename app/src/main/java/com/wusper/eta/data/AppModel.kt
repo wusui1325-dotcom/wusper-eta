@@ -238,10 +238,15 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 if (savedRoutes.isEmpty() && routeFav.isEmpty() && recentRoutes.isEmpty()) {
                     val prefsTriple = withContext(Dispatchers.IO) {
                         com.wusper.eta.Boot.awaitLocal()
-                        val saved = com.wusper.eta.Boot.savedRoutes ?: UiPrefs.savedRoutes(ctx)
+                        var saved = com.wusper.eta.Boot.savedRoutes ?: UiPrefs.savedRoutes(ctx)
+                        var recents = com.wusper.eta.Boot.recentRoutes ?: UiPrefs.recentRoutes(ctx)
+                        if (com.wusper.eta.Boot.savedRoutes == null || com.wusper.eta.Boot.recentRoutes == null) {
+                            BusLocale.warmFavorites(saved + recents)
+                            saved = BusLocale.localizeFavs(saved)
+                            recents = BusLocale.localizeFavs(recents)
+                        }
                         val favIds = com.wusper.eta.Boot.routeFav
                             ?: if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(ctx)
-                        val recents = com.wusper.eta.Boot.recentRoutes ?: UiPrefs.recentRoutes(ctx)
                         Triple(favIds, saved, recents)
                     }
                     routeFav = prefsTriple.first

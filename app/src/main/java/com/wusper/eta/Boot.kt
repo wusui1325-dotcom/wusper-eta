@@ -57,6 +57,9 @@ class Boot : ContentProvider() {
             try {
                 TransitApi.warmClient()
                 BusLocale.ensureLoaded()
+                val saved = savedRoutes.orEmpty()
+                val recent = recentRoutes.orEmpty()
+                BusLocale.warmFavorites(saved + recent)
                 savedRoutes = savedRoutes?.let { BusLocale.localizeFavs(it) }
                 recentRoutes = recentRoutes?.let { BusLocale.localizeFavs(it) }
             } catch (_: Throwable) {

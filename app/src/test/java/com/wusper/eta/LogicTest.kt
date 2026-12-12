@@ -574,4 +574,96 @@ class LogicTest {
         }
     }
 
+
+    @Test
+    fun busLocaleResolvesCtbAndGmbNames() {
+        BusLocale.resetForTest()
+        BusLocale.seedForTest(
+            routeKeys = mapOf(
+                "CTB|12A|O" to Triple("麥當勞道", "麦当劳道", "MacDonnell Road"),
+                "CTB|11|I" to Triple("中環碼頭", "中环码头", "Central (Ferry Piers)"),
+                "GMB|2006474|1" to Triple("舊山頂道(循環線)", "旧山顶道(循环线)", "Old Peak Road (Circular)"),
+                "GMB|2000997|1" to Triple("中環(交易廣場)", "中环(交易广场)", "Central (Exchange Square)"),
+            ),
+            stops = mapOf(
+                "CTB|001024" to Triple("遮打大廈, 遮打道", "遮打大厦, 遮打道", "Chater House, Chater Road"),
+                "GMB|20000296" to Triple("畢打街環球大廈外", "毕打街环球大厦外", "Pedder Street outside World Wide House"),
+                "GMB|20000024" to Triple("畢打街, 近中環站 D1 出口", "毕打街, 近中环站 D1 出口", "Pedder Street, near Central Station Exit D1"),
+            ),
+        )
+        val prev = TransitLocale.currentLang
+        try {
+            TransitLocale.currentLang = UiPrefs.EN
+            assertEquals(
+                "MacDonnell Road",
+                BusLocale.localizeDest("CTB", "12A", "O", "1", "麥當勞道"),
+            )
+            assertEquals(
+                "Central (Ferry Piers)",
+                BusLocale.localizeDest("CTB", "11", "I", "1", "中環碼頭"),
+            )
+            assertEquals(
+                "Chater House, Chater Road",
+                BusLocale.localizeStop("CTB", "001024", "遮打大廈, 遮打道"),
+            )
+            assertEquals(
+                "Old Peak Road (Circular)",
+                BusLocale.localizeDest("GMB", "2", "1", "1", "舊山頂道(循環線)", routeId = "2006474"),
+            )
+            assertEquals(
+                "Central (Exchange Square)",
+                BusLocale.localizeDest("GMB", "22", "1", "1", "中環(交易廣場)", routeId = "2000997"),
+            )
+            assertEquals(
+                "Pedder Street outside World Wide House",
+                BusLocale.localizeStop("GMB", "20000296", "畢打街環球大廈外"),
+            )
+
+            TransitLocale.currentLang = UiPrefs.HANS
+            assertEquals("麦当劳道", BusLocale.localizeDest("CTB", "12A", "O", "1", "麥當勞道"))
+            assertEquals("旧山顶道(循环线)", BusLocale.localizeDest("GMB", "2", "1", "1", "舊山頂道(循環線)", routeId = "2006474"))
+            assertEquals("遮打大厦, 遮打道", BusLocale.localizeStop("CTB", "001024", "遮打大廈, 遮打道"))
+            assertEquals("毕打街环球大厦外", BusLocale.localizeStop("GMB", "20000296", "畢打街環球大廈外"))
+        } finally {
+            TransitLocale.currentLang = prev
+            BusLocale.resetForTest()
+        }
+    }
+
+    @Test
+    fun busLocaleRelocalizesGmbFavoriteWithRouteId() {
+        BusLocale.resetForTest()
+        BusLocale.seedForTest(
+            routeKeys = mapOf(
+                "GMB|2002283|1" to Triple("寶雲道(循環線)", "宝云道(循环线)", "Bowen Road (Circular)"),
+            ),
+            stops = mapOf(
+                "GMB|20000024" to Triple("畢打街, 近中環站 D1 出口", "毕打街, 近中环站 D1 出口", "Pedder Street, near Central Station Exit D1"),
+            ),
+        )
+        val fav = FavRoute(
+            id = "stop|bus|GMB|9|1|1|2002283|20000024",
+            title = "9",
+            dest = "寶雲道(循環線)",
+            stopName = "畢打街, 近中環站 D1 出口",
+            co = "GMB",
+            route = "9",
+            dir = "1",
+            serviceType = "1",
+            routeId = "2002283",
+            region = "HKI",
+            stopId = "20000024",
+        )
+        val prev = TransitLocale.currentLang
+        try {
+            TransitLocale.currentLang = UiPrefs.EN
+            val en = BusLocale.localizeFav(fav)
+            assertEquals("Bowen Road (Circular)", en.dest)
+            assertEquals("Pedder Street, near Central Station Exit D1", en.stopName)
+        } finally {
+            TransitLocale.currentLang = prev
+            BusLocale.resetForTest()
+        }
+    }
+
 }
