@@ -44,3 +44,9 @@ Lcom/onemorethink/liquidglass/engine/GlassLensKt;
 Lcom/onemorethink/liquidglass/components/GlassCardKt;
 Lcom/onemorethink/liquidglass/components/GlassButtonKt;
 Lcom/onemorethink/liquidglass/components/GlassTabsKt;
+Lcom/wusper/eta/ui/SpatialTokensKt;
+Lcom/wusper/eta/ui/SpatialShellKt;
+Lcom/wusper/eta/ui/SpatialHomeKt;
+Lcom/wusper/eta/ui/SpatialPanesKt;
+Lcom/wusper/eta/ui/SpatialDetailKt;
+

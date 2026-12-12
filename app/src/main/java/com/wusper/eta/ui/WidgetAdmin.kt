@@ -133,17 +133,19 @@ fun WidgetAdminPane(model: AppModel) {
     val usage = remember(revision) { RouteUsage.read(context) }
     val scrollState = rememberScrollState()
     val isGlass = Ink.isLiquidGlass
+    val floatingChrome = isGlass || Ink.uiReorg
+    val topOverlayClearance = if (Ink.uiReorg) SpatialTopOverlayClearance else LiquidTopOverlayPadding
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .then(if (isGlass) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+                .then(if (floatingChrome) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
                 .padding(
-                    start = if (isGlass) 16.dp else 20.dp,
-                    end = if (isGlass) 16.dp else 20.dp,
-                    top = if (isGlass) LiquidTopOverlayPadding + 4.dp else 10.dp,
+                    start = if (floatingChrome) 16.dp else 20.dp,
+                    end = if (floatingChrome) 16.dp else 20.dp,
+                    top = if (floatingChrome) topOverlayClearance + 4.dp else 10.dp,
                     bottom = 28.dp,
                 ),
             verticalArrangement = Arrangement.spacedBy(10.dp),

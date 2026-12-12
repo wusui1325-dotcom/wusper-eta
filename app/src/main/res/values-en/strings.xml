@@ -209,4 +209,22 @@
     <string name="ob_step_4_tag">Step 4 / 5 · Background</string>
     <string name="ob_bg_title">Choose Background</string>
     <string name="ob_bg_sub">Defaults to randomizing the two built-in full-res wallpapers, or pick from device media</string>
+
+    <string name="exp_section">Experimental</string>
+    <string name="exp_badge">LABS</string>
+    <string name="exp_ui_reorg">UI Layout Reorg (iOS 26 Spatial)</string>
+    <string name="exp_ui_reorg_sub">Detached dual-island dock, next-departure hero, grouped stop decks &amp; full-bleed map sheet</string>
+    <string name="spatial_next_departure">Next Departure</string>
+    <string name="spatial_up_next">Up Next</string>
+    <string name="spatial_nearby_stops">Nearby Stops</string>
+    <string name="spatial_rail_live">Rail Live</string>
+    <string name="spatial_saved_pinned">Pinned Routes</string>
+    <string name="spatial_search_title">Spotlight Search</string>
+    <string name="spatial_search_quick">Recent &amp; Nearby</string>
+    <string name="spatial_nav_title">Journey Planner</string>
+    <string name="spatial_stops_count">%1$d stops</string>
+    <string name="spatial_minutes_unit">min</string>
+    <string name="spatial_arriving_now">Arriving</string>
+    <string name="spatial_plan_cta">Plan Best Route</string>
+    <string name="spatial_nearby_count">%1$d routes</string>
 </resources>

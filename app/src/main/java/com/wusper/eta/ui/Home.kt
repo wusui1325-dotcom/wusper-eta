@@ -81,10 +81,10 @@ import com.wusper.eta.data.dedupeDisplayedRoutes
 import com.wusper.eta.data.filterNearbyRoutes
 import com.wusper.eta.data.formatMeters
 
-private enum class Live { None, Bus, Fav }
+internal enum class Live { None, Bus, Fav }
 
 @Immutable
-private data class Arrival(
+internal data class Arrival(
     val key: String,
     val route: String,
     val dest: String,
@@ -102,14 +102,14 @@ private data class Arrival(
 )
 
 @Immutable
-private sealed class Flip {
+internal sealed class Flip {
     @Immutable
     data class Bus(val route: Route) : Flip()
     @Immutable
     data class Mtr(val sta: String, val line: String) : Flip()
 }
 
-private fun modeIcon(co: String): ImageVector = when (co) {
+internal fun modeIcon(co: String): ImageVector = when (co) {
     "KMB" -> Glyphs.kmb
     "CTB" -> Glyphs.ctb
     "GMB" -> Glyphs.gmb
@@ -326,14 +326,14 @@ fun MtrHome(model: AppModel) {
     }
 }
 
-private fun flipOf(model: AppModel, flip: Flip) {
+internal fun flipOf(model: AppModel, flip: Flip) {
     when (flip) {
         is Flip.Bus -> model.flipBus(flip.route)
         is Flip.Mtr -> model.flipMtr(flip.sta, flip.line)
     }
 }
 
-private fun Arrival.shown(model: AppModel): Arrival {
+internal fun Arrival.shown(model: AppModel): Arrival {
     val boardKey = this.boardKey
     if (boardKey != null) {
         val board = model.mtrLive[boardKey] ?: return this
@@ -364,7 +364,7 @@ private fun projectMtr(row: Arrival, board: TrainBoard, side: String?): Arrival 
     return if (next.dest == row.dest && next.state == row.state && next.etas == row.etas && next.focus == row.focus) row else next
 }
 
-private fun busArrivals(
+internal fun busArrivals(
     stops: List<Stop>,
     lat: Double,
     lng: Double,
@@ -437,7 +437,7 @@ private fun distanceOf(lat: Double, lng: Double, fallback: Int, userLat: Double,
     return fallback
 }
 
-private fun mtrArrivals(
+internal fun mtrArrivals(
     stations: List<com.wusper.eta.data.MtrStop>,
     lat: Double,
     lng: Double,
@@ -498,10 +498,10 @@ private fun mtrLine(sta: String, stop: String, line: MtrLine, sides: Map<String,
     )
 }
 
-private fun List<Arrival>.byLiveEtaThenDistance(): List<Arrival> =
+internal fun List<Arrival>.byLiveEtaThenDistance(): List<Arrival> =
     sortedWith(compareBy({ if (it.noDeparture) 1 else 0 }, { it.meters }))
 
-private val Arrival.noDeparture: Boolean
+internal val Arrival.noDeparture: Boolean
     get() = state == EtaState.Ready && etas.none { it.minutes != null }
 
 @Composable

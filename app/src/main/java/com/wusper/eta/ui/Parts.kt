@@ -127,6 +127,7 @@ object Ink {
     val sessionRandomBgIndex: Int = kotlin.random.Random.nextInt(2)
     var colorTheme by mutableStateOf(ColorTheme.Mono)
     var designStyle by mutableStateOf(DesignStyle.Standard)
+    var uiReorg by mutableStateOf(false)
     var materialScheme by mutableStateOf<ColorScheme?>(null)
     private val sans = FontFamily.SansSerif
 

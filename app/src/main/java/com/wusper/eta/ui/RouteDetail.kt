@@ -1032,7 +1032,7 @@ private fun RouteStopMap(
 }
 
 @Composable
-private fun GoogleRouteMap(
+internal fun GoogleRouteMap(
     stops: List<DetailStop>,
     hereLat: Double,
     hereLng: Double,

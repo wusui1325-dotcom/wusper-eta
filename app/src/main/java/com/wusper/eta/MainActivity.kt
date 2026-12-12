@@ -9,8 +9,8 @@ import android.util.Log
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.SnapshotStore
@@ -30,10 +30,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splash = installSplashScreen()
-        // Zero-frame splash: never stall on a pre-draw hold or fade animation.
-        splash.setKeepOnScreenCondition { false }
-        splash.setOnExitAnimationListener { splashView -> splashView.remove() }
+        // Theme.WusperEta handles zero-icon, 0ms splash natively without core-splashscreen theme-swap overhead.
         super.onCreate(savedInstanceState)
 
         val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -56,7 +53,11 @@ class MainActivity : ComponentActivity() {
         if (Ink.isLiquidGlass) {
             Ink.liquidDark = barDark
         }
-        val stageColor = if (Ink.isLiquidGlass) LiquidGlassPalettes.forTheme(barDark).stage else Ink.paper
+        val stageColor = when {
+            Ink.isLiquidGlass -> LiquidGlassPalettes.forTheme(barDark).stage
+            Ink.uiReorg && !Ink.isStandard -> if (barDark) Color(0xFF0A0C12) else Color(0xFFF2F4F8)
+            else -> Ink.paper
+        }
         window.decorView.setBackgroundColor(stageColor.toArgb())
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val lightBars = !barDark

@@ -22,6 +22,7 @@ object UiPrefs {
     private const val DESIGN_STYLE = "design_style"
     private const val ONBOARDING_DONE = "onboarding_done"
     private const val LIQUID_BG_MODE = "liquid_bg_mode"
+    private const val UI_REORG = "ui_reorg"
     private const val CUSTOM_BG_FILE = "liquid_glass_bg.img"
     const val HANT = "zh-TW"
     const val HANS = "zh-CN"
@@ -52,6 +53,15 @@ object UiPrefs {
         Ink.colorTheme = ColorTheme.fromKey(prefs.getString(COLOR_THEME, null))
         Ink.designStyle = DesignStyle.fromKey(prefs.getString(DESIGN_STYLE, null))
         Ink.liquidBgMode = LiquidBgMode.fromKey(prefs.getString(LIQUID_BG_MODE, null))
+        Ink.uiReorg = prefs.getBoolean(UI_REORG, false)
+    }
+
+    fun uiReorg(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(UI_REORG, false)
+
+    fun setUiReorg(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(UI_REORG, on).apply()
+        Ink.uiReorg = on
     }
 
     fun setLanguage(context: Context, tag: String) {

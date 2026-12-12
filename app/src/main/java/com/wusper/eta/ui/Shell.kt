@@ -14,6 +14,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import android.os.Build
@@ -82,6 +83,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -250,8 +252,18 @@ fun Root(model: AppModel) {
         if (Ink.night != dark) Ink.night = dark
     }
     LiquidGlassThemeHost(dark = dark) {
-        WusperMaterialTheme {
-            RootInner(model, dark)
+        if (Ink.isMaterial) {
+            WusperMaterialTheme {
+                RootInner(model, dark)
+            }
+        } else {
+            SideEffect {
+                if (Ink.materialScheme != null) Ink.materialScheme = null
+            }
+            val fg = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.foreground else Ink.black
+            CompositionLocalProvider(LocalContentColor provides fg) {
+                RootInner(model, dark)
+            }
         }
     }
 }
@@ -291,10 +303,12 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         model.rail != null -> RootStage.Rail
         else -> RootStage.Main
     }
+    val uiReorg = Ink.uiReorg
+    val edgeToEdge = Ink.isLiquidGlass || (uiReorg && stage != RootStage.Rail)
     val popupOverlay = rememberGlassPopupOverlayController()
     LiquidGlassRootScene(Modifier.fillMaxSize(), popupController = popupOverlay) {
         GaiEnergyField()
-        val rootColMod = if (Ink.isLiquidGlass) {
+        val rootColMod = if (edgeToEdge) {
             Modifier.fillMaxSize()
         } else {
             Modifier
@@ -302,7 +316,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
                 .windowInsetsPadding(WindowInsets.statusBars)
         }
         Column(rootColMod) {
-            if (!Ink.isLiquidGlass) {
+            if (!edgeToEdge) {
                 UpdateBanner()
             }
             AnimatedContent(
@@ -339,13 +353,13 @@ private fun RootInner(model: AppModel, dark: Boolean) {
                 label = "rootStage",
             ) { current ->
                 when (current) {
-                    RootStage.Detail -> RouteDetailPane(model, Modifier.fillMaxSize())
-                    RootStage.Stop -> BoardPane(model)
+                    RootStage.Detail -> if (uiReorg) SpatialRouteDetailPane(model, Modifier.fillMaxSize()) else RouteDetailPane(model, Modifier.fillMaxSize())
+                    RootStage.Stop -> if (uiReorg) SpatialStopBoardPane(model) else BoardPane(model)
                     RootStage.Rail -> RailPane(model, Modifier.fillMaxSize())
-                    RootStage.Main -> MainShell(model)
+                    RootStage.Main -> if (uiReorg) SpatialMainShell(model) else MainShell(model)
                 }
             }
-            if (!Ink.isLiquidGlass) {
+            if (!edgeToEdge) {
                 Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
             }
         }
@@ -353,7 +367,8 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         if (help != null) HelpSheet(help) { model.help = null }
     }
     val hasGlassPopup = Ink.isLiquidGlass && popupOverlay.hasOpenPopups
-    BackHandler(enabled = hasGlassPopup || model.help != null || model.detail != null || model.stopPage != null || model.rail != null || model.widgetSizes || model.widgetPage || model.showSettings || model.showMap) {
+    val spatialSearchOpen = uiReorg && model.tab == Tab.Search && !model.showSettings && !model.showMap
+    BackHandler(enabled = hasGlassPopup || model.help != null || model.detail != null || model.stopPage != null || model.rail != null || model.widgetSizes || model.widgetPage || model.showSettings || model.showMap || spatialSearchOpen) {
         when {
             hasGlassPopup -> popupOverlay.dismissTop()
             model.help != null -> model.help = null
@@ -364,6 +379,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
             model.widgetPage -> model.widgetPage = false
             model.showSettings -> model.closeSettings()
             model.showMap -> model.closeMap()
+            spatialSearchOpen -> model.select(Tab.Bus)
         }
     }
 }

@@ -59,8 +59,10 @@ fun SettingsPane(model: AppModel) {
         return
     }
     val isGlass = Ink.isLiquidGlass
-    val statusTop = if (isGlass) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp
-    val navBottom = if (isGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val floatingChrome = isGlass || Ink.uiReorg
+    val statusTop = if (floatingChrome) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp
+    val navBottom = if (floatingChrome) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val topOverlayClearance = if (Ink.uiReorg) SpatialTopOverlayClearance else LiquidTopOverlayPadding
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -68,10 +70,10 @@ fun SettingsPane(model: AppModel) {
                 .widthIn(max = 640.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(
-                start = if (isGlass) 16.dp else 20.dp,
-                end = if (isGlass) 16.dp else 20.dp,
-                top = if (isGlass) statusTop + LiquidTopOverlayPadding + 4.dp else 12.dp,
-                bottom = if (isGlass) navBottom + 28.dp else 32.dp,
+                start = if (floatingChrome) 16.dp else 20.dp,
+                end = if (floatingChrome) 16.dp else 20.dp,
+                top = if (floatingChrome) statusTop + topOverlayClearance + 4.dp else 12.dp,
+                bottom = if (floatingChrome) navBottom + 28.dp else 32.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(if (isGlass) 12.dp else 8.dp),
         ) {
@@ -100,10 +102,10 @@ fun SettingsPane(model: AppModel) {
                                     .height(68.dp),
                             )
                             GlassBadge(
-                                text = "LIQUID GLASS",
+                                text = if (Ink.uiReorg) "iOS 26 SPATIAL" else "LIQUID GLASS",
                                 color = palette.brandSolid,
                                 speed = 0f,
-                                width = 112.dp,
+                                width = 128.dp,
                                 height = 22.dp,
                             )
                         }
@@ -119,6 +121,59 @@ fun SettingsPane(model: AppModel) {
                             .height(84.dp),
                     )
                 }
+            }
+
+            // Experimental Features Section (UI Layout Reorg — iOS 26 Spatial Redesign)
+            item(key = "settings-experimental") {
+                val toast = LocalGlassToast.current
+                val expLabel = stringResource(R.string.exp_ui_reorg)
+                val badgeLabel = stringResource(R.string.exp_badge)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    ) {
+                        SectionHead(Glyphs.labs, stringResource(R.string.exp_section), null)
+                        if (isGlass) {
+                            GlassBadge(
+                                text = badgeLabel,
+                                color = LocalLiquidGlassPalette.current.brandSolid,
+                                speed = 0f,
+                                width = 56.dp,
+                                height = 20.dp,
+                            )
+                        } else {
+                            StreamlinedPill(badgeLabel, inverted = true)
+                        }
+                    }
+                    SettingsGroupContainer(grouped = isGlass) {
+                        StreamlinedRowButton(
+                            icon = Glyphs.spatialLayout,
+                            label = expLabel,
+                            subtitle = stringResource(R.string.exp_ui_reorg_sub),
+                            selected = Ink.uiReorg,
+                            trailing = null,
+                            toggle = true,
+                            grouped = isGlass,
+                        ) {
+                            val next = !Ink.uiReorg
+                            UiPrefs.setUiReorg(context, next)
+                            if (isGlass) {
+                                toast?.show(
+                                    title = expLabel,
+                                    type = if (next) GlassToastType.Success else GlassToastType.Info,
+                                    durationMs = 1500L,
+                                    gather = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!isGlass) {
+                item(key = "div-exp") { SettingsSectionBreak() }
             }
 
             // Color Theme Section (disabled when Liquid Glass is active)
