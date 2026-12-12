@@ -154,6 +154,7 @@ internal fun spatialMtrLineColor(lineCode: String): Color = when (lineCode.upper
     "SIL" -> Color(0xFFB5BE00) // South Island Line
     "TKL" -> Color(0xFF7D499D) // Tseung Kwan O Line
     "DRL" -> Color(0xFFF173AC) // Disneyland Resort Line
+    "HSR" -> Color(0xFFD97706) // High Speed Rail (Vibrant Express)
     "LRT" -> Color(0xFFC59300) // Light Rail
     else -> Color(0xFF007AFF)
 }

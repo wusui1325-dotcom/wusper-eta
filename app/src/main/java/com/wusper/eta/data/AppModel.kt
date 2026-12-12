@@ -49,6 +49,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     var help by mutableStateOf<Help?>(null)
     var showMap by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
+    var settingsSection by mutableStateOf<String?>(null)
     var widgetSizes by mutableStateOf(false)
     var widgetPage by mutableStateOf(false)
     var failed by mutableStateOf(false)
@@ -99,6 +100,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         private set
     private var railFromSearch = false
     var atlas by mutableStateOf<RailAtlas?>(null)
+        private set
+    var railIndexVersion by mutableStateOf(0)
         private set
     var etaOrder by mutableStateOf(0)
     var mtrOrder by mutableStateOf(0)
@@ -343,12 +346,14 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         if (index != null) return
         val ctx = app ?: return
         index = withContext(Dispatchers.IO) { com.wusper.eta.Boot.getOrLoadIndex(ctx) ?: MtrIndex.load(ctx) }
+        railIndexVersion++
     }
 
     private suspend fun ensureLightIndex() {
         if (light != null) return
         val ctx = app ?: return
         light = withContext(Dispatchers.IO) { LightRailIndex.load(ctx) }
+        railIndexVersion++
     }
 
     fun onForeground() {
@@ -459,12 +464,14 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
 
     fun openSettings() {
         showSettings = true
+        settingsSection = null
         showMap = false
         widgetSizes = false
     }
 
     fun closeSettings() {
         showSettings = false
+        settingsSection = null
         widgetPage = false
     }
 
@@ -479,11 +486,16 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     fun openLocalMap() {
         showMap = false
         showSettings = false
+        settingsSection = null
         widgetSizes = false
         widgetPage = false
         detail = null
         rail = RailFocus.Map(false)
         ensureAtlas()
+        scope.launch {
+            ensureMtrIndex()
+            ensureLightIndex()
+        }
     }
 
     fun showRailMap(light: Boolean) {
@@ -494,6 +506,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     fun openNation() {
         showMap = false
         showSettings = false
+        settingsSection = null
         widgetSizes = false
         widgetPage = false
         detail = null
@@ -526,6 +539,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         railFromSearch = false
         rail = RailFocus.Station(kind, id, lightMap)
         ensureAtlas()
+        scope.launch {
+            if (kind == "LRT") ensureLightIndex() else ensureMtrIndex()
+        }
     }
 
     // Opens a rail station page directly (e.g. from search); back returns to where it was opened.
@@ -535,6 +551,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         railFromSearch = true
         rail = RailFocus.Station(kind, id, kind == "LRT")
         ensureAtlas()
+        scope.launch {
+            if (kind == "LRT") ensureLightIndex() else ensureMtrIndex()
+        }
     }
 
     fun closeRail() {
@@ -573,13 +592,29 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         )
     }
 
-    fun heavyStations(): List<MtrIndex.Station> = index?.stations.orEmpty()
+    fun heavyStations(): List<MtrIndex.Station> {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = railIndexVersion
+        return index?.stations.orEmpty()
+    }
 
-    fun heavyStation(id: String): MtrIndex.Station? = index?.station(id)
+    fun heavyStation(id: String): MtrIndex.Station? {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = railIndexVersion
+        return index?.station(id)
+    }
 
-    fun lightStops(): List<LightRailIndex.Stop> = light?.stops.orEmpty()
+    fun lightStops(): List<LightRailIndex.Stop> {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = railIndexVersion
+        return light?.stops.orEmpty()
+    }
 
-    fun lightStop(id: String): LightRailIndex.Stop? = light?.byId(id)
+    fun lightStop(id: String): LightRailIndex.Stop? {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = railIndexVersion
+        return light?.byId(id)
+    }
 
     fun exitsOf(id: String): List<RailExit> = if (id.isBlank()) emptyList() else atlas?.exits?.get(id).orEmpty()
 
@@ -932,7 +967,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                         RouteFocus.Bus(
                             focus.route.copy(
                                 dir = other.dir,
-                                dest = other.destTc,
+                                dest = other.dest(),
                                 state = EtaState.Loading,
                                 etas = emptyList(),
                             ),
@@ -1818,14 +1853,22 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
             val live = calls?.filter { it.route == number }.orEmpty()
             val dirs = visits.map { it.dir }.distinct()
             var preferred = visits.minByOrNull { visit ->
-                val times = live.filter { lrtDestMatch(it.dest, visit.destTc) }.mapNotNull { it.minutes }
+                val times = live.filter {
+                    lrtDestMatch(it.destTc, visit.destTc) || lrtDestMatch(it.destEn, visit.destEn) || lrtDestMatch(it.dest, visit.dest())
+                }.mapNotNull { it.minutes }
                 times.minOrNull() ?: Int.MAX_VALUE
             } ?: visits.firstOrNull()
-            if (preferred != null && atDestinationTerminus(stop.name, preferred.destTc)) {
-                val away = visits.firstOrNull { it.dir != preferred!!.dir && !atDestinationTerminus(stop.name, it.destTc) }
+            if (preferred != null && (atDestinationTerminus(stop.nameTc, preferred.destTc) || atDestinationTerminus(stop.name, preferred.dest()))) {
+                val away = visits.firstOrNull {
+                    it.dir != preferred!!.dir &&
+                        !atDestinationTerminus(stop.nameTc, it.destTc) &&
+                        !atDestinationTerminus(stop.name, it.dest())
+                }
                 if (away != null) preferred = away
             }
-            val dest = preferred?.destTc ?: live.firstOrNull()?.dest.orEmpty()
+            val dest = preferred?.dest() ?: live.firstOrNull()?.dest.orEmpty()
+            val matchTc = preferred?.destTc.orEmpty()
+            val matchEn = preferred?.destEn.orEmpty()
             val dir = preferred?.dir ?: "S"
             val route = Route(
                 co = "LRT",
@@ -1840,7 +1883,12 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 etas = if (calls == null) {
                     emptyList()
                 } else {
-                    val directed = live.filter { dest.isBlank() || lrtDestMatch(it.dest, dest) }
+                    val directed = live.filter {
+                        dest.isBlank() ||
+                            lrtDestMatch(it.dest, dest) ||
+                            (matchTc.isNotBlank() && lrtDestMatch(it.destTc, matchTc)) ||
+                            (matchEn.isNotBlank() && lrtDestMatch(it.destEn, matchEn))
+                    }
                     val times = (directed.ifEmpty { live }).mapNotNull { it.minutes }
                     if (times.isEmpty()) listOf(EtaSlot(null, false)) else times.take(3).map { EtaSlot(it, false) }
                 },
@@ -1852,7 +1900,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     route = number,
                     dir = other.dir,
                     serviceType = "1",
-                    dest = other.destTc,
+                    dest = other.dest(),
                     stopId = stop.id,
                     stopName = stop.name,
                     routeId = "",

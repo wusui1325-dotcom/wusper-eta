@@ -1,0 +1,1080 @@
+package com.wusper.eta.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.components.GlassTabOption
+import com.onemorethink.liquidglass.components.GlassTabs
+import com.onemorethink.liquidglass.components.GlassTabsSize
+import com.wusper.eta.R
+import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.MetroCity
+import com.wusper.eta.data.MetroNetwork
+import com.wusper.eta.data.MetroStore
+import com.wusper.eta.data.RailExit
+import com.wusper.eta.data.RailFocus
+import com.wusper.eta.data.TransitLocale
+import com.wusper.eta.data.UiPrefs
+import com.wusper.eta.data.atDestinationTerminus
+import com.wusper.eta.data.planMetro
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Complete Focus (iOS 26 Spatial) coverage for all Rail & National Metro screens:
+ * - [SpatialSystemMapPane]: Full-bleed interactive MTR / LRT map with floating orbs & bottom switcher.
+ * - [SpatialStationPane]: Full-bleed Apple Maps station sheet with official line color pills,
+ *   interactive Exit Filter strip (all 99 MTR stations!), and grouped serving routes.
+ * - [SpatialMetroCityPane]: Editorial masthead + 2-column Bento grid of localized mainland/HK cities.
+ * - [SpatialMetroMapPane]: Full-bleed official metro map with floating Browse/Plan pill.
+ */
+@Composable
+internal fun SpatialRailPane(model: AppModel, modifier: Modifier = Modifier) {
+    when (val page = model.rail) {
+        is RailFocus.Map -> SpatialSystemMapPane(model, page.light, modifier)
+        is RailFocus.Station -> SpatialStationPane(model, page, modifier)
+        RailFocus.Nation -> SpatialMetroCityPane(model, modifier)
+        is RailFocus.Metro -> SpatialMetroMapPane(model, page, modifier)
+        null -> Unit
+    }
+}
+
+@Composable
+private fun SpatialSystemMapPane(model: AppModel, light: Boolean, modifier: Modifier) {
+    val theme = rememberSpatialTheme()
+    val mtrLabel = stringResource(R.string.rail_mtr)
+    val lrtLabel = stringResource(R.string.rail_lrt)
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+    ) {
+        OfficialArt(
+            asset = if (light) "lrt_system_map.png" else "mtr_system_map.png",
+            sheet = if (light) "lrt" else "mtr",
+            onStation = { id -> model.openRailStation(if (light) "LRT" else "MTR", id) },
+            onLine = { line ->
+                if (light) {
+                    model.openLightRoute(line.code, line.dir, TransitLocale.script(line.dest), line.stop)
+                } else {
+                    val label = TransitLocale.mtrLineName(line.code, line.name.ifBlank { line.code })
+                    model.openHeavyLine(line.code, label)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Top Floating Chrome (Back Orb + Title Capsule)
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SpatialOrbButton(
+                icon = Glyphs.back,
+                cd = stringResource(R.string.label_back),
+                size = 44.dp,
+                iconSize = 18.dp,
+            ) { model.closeRail() }
+
+            SpatialChromeCapsule(
+                modifier = Modifier.weight(1f).height(44.dp),
+                cornerRadius = 999.dp,
+                elevation = 16.dp,
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(if (light) spatialMtrLineColor("LRT") else Color(0xFFAF272F)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(if (light) Glyphs.lightRail else Glyphs.mtr, null, Color.White, 14.dp)
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    BasicText(
+                        if (light) lrtLabel else mtrLabel,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (15f * Ink.effectiveScale).sp,
+                            color = theme.ink,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Bottom Floating MTR / LRT Mode Switcher
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 14.dp),
+        ) {
+            SpatialChromeCapsule(
+                cornerRadius = 999.dp,
+                elevation = 18.dp,
+            ) {
+                if (theme.isGlass) {
+                    GlassTabs(
+                        options = listOf(
+                            GlassTabOption(
+                                value = false,
+                                label = mtrLabel,
+                                icon = { Glyph(Glyphs.mtr, null, LocalContentColor.current, 15.dp) },
+                            ),
+                            GlassTabOption(
+                                value = true,
+                                label = lrtLabel,
+                                icon = { Glyph(Glyphs.lightRail, null, LocalContentColor.current, 15.dp) },
+                            ),
+                        ),
+                        value = light,
+                        onValueChange = { model.showRailMap(it) },
+                        size = GlassTabsSize.Md,
+                        modifier = Modifier.padding(3.dp),
+                    )
+                } else {
+                    Row(
+                        Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SpatialSegmentPill(Glyphs.mtr, mtrLabel, selected = !light) { model.showRailMap(false) }
+                        SpatialSegmentPill(Glyphs.lightRail, lrtLabel, selected = light) { model.showRailMap(true) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Rebuilt iOS 26 Spatial MTR / Light Rail Station Detail Page:
+ * - Full-bleed edge-to-edge top map behind floating circular Back orb + Station capsule.
+ * - Overlapping 32dp rounded spatial sheet with grabber, official colored line badges,
+ *   interactive Exit Filter strip (All / A / B / C...) with bold exit markers & landmarks,
+ *   and grouped serving line/route rows!
+ */
+@Composable
+private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifier: Modifier) {
+    val theme = rememberSpatialTheme()
+    val lang = Ink.lang
+    val heavy = if (page.kind == "LRT") null else model.heavyStation(page.id)
+    val stop = if (page.kind == "LRT") model.lightStop(page.id) else null
+    val name = heavy?.name ?: stop?.name ?: page.id
+    val secondary = heavy?.secondaryName
+        ?: (if (lang == UiPrefs.EN) stop?.nameTc else stop?.nameEn).orEmpty()
+    val lat = heavy?.lat ?: stop?.lat ?: 0.0
+    val lng = heavy?.lng ?: stop?.lng ?: 0.0
+    val heavyStation = page.kind != "LRT"
+    val exits = model.exitsOf(if (heavyStation) page.id else "")
+    var selectedExitGroup by remember(page.id) { mutableStateOf<String?>(null) }
+    var mapExpanded by remember(page.id) { mutableStateOf(false) }
+
+    val primaryAccent = when {
+        heavy != null && heavy.lines.isNotEmpty() -> spatialMtrLineColor(heavy.lines.first())
+        !heavyStation -> spatialMtrLineColor("LRT")
+        else -> theme.accent
+    }
+
+    val exitGroups = remember(exits) {
+        exits.map { e -> e.exit.firstOrNull()?.uppercaseChar()?.toString() ?: e.exit }.distinct()
+    }
+    val visibleExits = remember(exits, selectedExitGroup) {
+        val g = selectedExitGroup
+        if (g == null) exits else exits.filter { it.exit.startsWith(g, ignoreCase = true) }
+    }
+
+    val hasCoords = lat != 0.0 && lng != 0.0
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+    ) {
+        val mapHeight = when {
+            !hasCoords -> 0.dp
+            mapExpanded -> (maxHeight * 0.56f).coerceIn(280.dp, 460.dp)
+            else -> (maxHeight * 0.36f).coerceIn(190.dp, 310.dp)
+        }
+        val sheetOverlap = 26.dp
+
+        // 1. Full-Bleed Station Map behind Status Bar
+        if (hasCoords) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(mapHeight)
+                    .align(Alignment.TopCenter),
+            ) {
+                StationMap(lat, lng, name, Modifier.fillMaxSize())
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                            ),
+                        ),
+                )
+            }
+        }
+
+        // 2. Top Floating Overlay (Back Orb · Station Pill · Expand/Collapse Map Orb)
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SpatialOrbButton(
+                icon = Glyphs.back,
+                cd = stringResource(R.string.label_back),
+                size = 44.dp,
+                iconSize = 18.dp,
+            ) { model.closeRail() }
+
+            SpatialChromeCapsule(
+                modifier = Modifier.weight(1f),
+                cornerRadius = 999.dp,
+                elevation = 16.dp,
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(primaryAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(if (heavyStation) Glyphs.mtr else Glyphs.lightRail, null, Color.White, 15.dp)
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        BasicText(
+                            name,
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (15.5f * Ink.effectiveScale).sp,
+                                color = theme.ink,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (secondary.isNotBlank() && !secondary.equals(name, ignoreCase = true)) {
+                            BasicText(
+                                secondary,
+                                style = TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = (11.5f * Ink.effectiveScale).sp,
+                                    color = theme.inkSecondary,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hasCoords) {
+                SpatialOrbButton(
+                    icon = if (mapExpanded) Glyphs.toBottom else Glyphs.map,
+                    cd = stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
+                    selected = mapExpanded,
+                    size = 44.dp,
+                    iconSize = 18.dp,
+                ) { mapExpanded = !mapExpanded }
+            }
+        }
+
+        // 3. Overlapping Elevated Apple Maps Sheet
+        val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
+        val sheetTopPad = if (hasCoords) {
+            (mapHeight - sheetOverlap).coerceAtLeast(156.dp)
+        } else {
+            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + SpatialTopOverlayClearance
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = sheetTopPad),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(22.dp, SpatialSheet32, clip = false)
+                    .clip(SpatialSheet32)
+                    .background(sheetBg)
+                    .border(
+                        width = 0.9.dp,
+                        color = if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
+                        shape = SpatialSheet32,
+                    ),
+            ) {
+                // Sheet Grabber
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            if (hasCoords) mapExpanded = !mapExpanded
+                        }
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(40.dp)
+                            .height(4.5.dp)
+                            .clip(PillShape)
+                            .background(theme.inkSecondary.copy(alpha = 0.34f)),
+                    )
+                }
+
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .widthIn(max = 640.dp)
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
+                    ) {
+                        // Station Title + Official MTR Line Color Pills
+                        item(key = "sp-sta-hero") {
+                            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        BasicText(
+                                            name,
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.SansSerif,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = (24f * Ink.effectiveScale).sp,
+                                                letterSpacing = (-0.6).sp,
+                                                color = theme.ink,
+                                            ),
+                                        )
+                                        if (secondary.isNotBlank() && !secondary.equals(name, ignoreCase = true)) {
+                                            BasicText(
+                                                secondary,
+                                                style = TextStyle(
+                                                    fontFamily = FontFamily.SansSerif,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = (13f * Ink.effectiveScale).sp,
+                                                    color = theme.inkSecondary,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    if (exits.isNotEmpty()) {
+                                        Box(
+                                            Modifier
+                                                .clip(PillShape)
+                                                .background(primaryAccent.copy(alpha = 0.16f))
+                                                .border(0.7.dp, primaryAccent.copy(alpha = 0.30f), PillShape)
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        ) {
+                                            BasicText(
+                                                stringResource(R.string.spatial_exits_count, exits.size),
+                                                style = TextStyle(
+                                                    fontFamily = FontFamily.SansSerif,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = (12f * Ink.effectiveScale).sp,
+                                                    color = primaryAccent,
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (heavy != null && heavy.lines.isNotEmpty()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(heavy.lines.zip(heavy.lineNames), key = { "pill-${it.first}" }) { (code, label) ->
+                                            val lineColor = spatialMtrLineColor(code)
+                                            Row(
+                                                Modifier
+                                                    .clip(PillShape)
+                                                    .background(lineColor)
+                                                    .border(0.75.dp, Color.White.copy(alpha = 0.32f), PillShape)
+                                                    .clickable(remember { MutableInteractionSource() }, null) {
+                                                        model.openHeavyLine(code, label)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Glyph(Glyphs.mtr, null, Color.White, 13.5.dp)
+                                                Spacer(Modifier.width(5.dp))
+                                                BasicText(
+                                                    label,
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = (12.5f * Ink.effectiveScale).sp,
+                                                        color = Color.White,
+                                                    ),
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Glyph(Glyphs.chevronRight, null, Color.White.copy(alpha = 0.85f), 12.dp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Station Exits Section with Interactive A/B/C... Filter Strip
+                        if (exits.isNotEmpty()) {
+                            item(key = "sp-exits-head") {
+                                SpatialSectionEyebrow(
+                                    icon = Glyphs.exit,
+                                    title = stringResource(R.string.rail_exit),
+                                    badge = stringResource(R.string.spatial_exits_count, exits.size),
+                                )
+                            }
+                            if (exitGroups.size > 1) {
+                                item(key = "sp-exits-filter") {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        contentPadding = PaddingValues(bottom = 10.dp),
+                                    ) {
+                                        item(key = "ex-all") {
+                                            SpatialExitFilterPill(
+                                                label = stringResource(R.string.spatial_exits_all),
+                                                selected = selectedExitGroup == null,
+                                                accent = primaryAccent,
+                                            ) { selectedExitGroup = null }
+                                        }
+                                        items(exitGroups, key = { "ex-g-$it" }) { grp ->
+                                            SpatialExitFilterPill(
+                                                label = grp,
+                                                selected = selectedExitGroup == grp,
+                                                accent = primaryAccent,
+                                            ) { selectedExitGroup = if (selectedExitGroup == grp) null else grp }
+                                        }
+                                    }
+                                }
+                            }
+                            item(key = "sp-exits-deck") {
+                                SpatialDeckColumn(cornerRadius = 26.dp) {
+                                    visibleExits.forEachIndexed { idx, exit ->
+                                        if (idx > 0) SpatialInsetHairline(startIndent = 64.dp)
+                                        SpatialExitRow(exit = exit, accent = primaryAccent, lang = lang)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Serving Heavy Rail Lines Deck
+                        if (heavy != null && heavy.lines.isNotEmpty()) {
+                            item(key = "sp-lines-head") {
+                                SpatialSectionEyebrow(
+                                    icon = Glyphs.mtr,
+                                    title = stringResource(R.string.spatial_serving_lines),
+                                    badge = "${heavy.lines.size}",
+                                )
+                            }
+                            item(key = "sp-lines-deck") {
+                                SpatialDeckColumn(cornerRadius = 26.dp) {
+                                    heavy.lines.zip(heavy.lineNames).forEachIndexed { idx, (code, label) ->
+                                        if (idx > 0) SpatialInsetHairline(startIndent = 30.dp)
+                                        val lc = spatialMtrLineColor(code)
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable(remember { MutableInteractionSource() }, null) {
+                                                    model.openHeavyLine(code, label)
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .width(5.dp)
+                                                    .height(30.dp)
+                                                    .clip(PillShape)
+                                                    .background(lc),
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                BasicText(
+                                                    label,
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = (15.5f * Ink.effectiveScale).sp,
+                                                        color = theme.ink,
+                                                    ),
+                                                )
+                                                BasicText(
+                                                    code,
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontSize = (11.5f * Ink.effectiveScale).sp,
+                                                        color = theme.inkSecondary,
+                                                    ),
+                                                )
+                                            }
+                                            Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 16.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Serving Light Rail Routes Deck
+                        if (stop != null) {
+                            val routes = stop.routes.groupBy { it.route }.map { (_, visits) ->
+                                visits.firstOrNull { !atDestinationTerminus(stop.nameTc, it.destTc) } ?: visits.first()
+                            }
+                            if (routes.isNotEmpty()) {
+                                item(key = "sp-lrt-head") {
+                                    SpatialSectionEyebrow(
+                                        icon = Glyphs.lightRail,
+                                        title = stringResource(R.string.spatial_serving_lines),
+                                        badge = "${routes.size}",
+                                    )
+                                }
+                                item(key = "sp-lrt-deck") {
+                                    SpatialDeckColumn(cornerRadius = 26.dp) {
+                                        routes.forEachIndexed { idx, visit ->
+                                            if (idx > 0) SpatialInsetHairline(startIndent = 72.dp)
+                                            val destText = visit.dest(lang)
+                                            val bound = if (destText.isBlank()) "" else stringResource(R.string.bound_to, destText)
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(remember { MutableInteractionSource() }, null) {
+                                                        model.openLightRoute(visit.route, visit.dir, destText, stop.id)
+                                                    }
+                                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                SpatialRouteSquircle(
+                                                    code = visit.route,
+                                                    accentColor = spatialMtrLineColor("LRT"),
+                                                    icon = Glyphs.lightRail,
+                                                )
+                                                Spacer(Modifier.width(12.dp))
+                                                BasicText(
+                                                    bound.ifBlank { visit.route },
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = (15f * Ink.effectiveScale).sp,
+                                                        color = theme.ink,
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 16.dp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpatialExitFilterPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val theme = rememberSpatialTheme()
+    val bg = if (selected) accent else theme.wellBg
+    val fg = if (selected) Color.White else theme.ink
+    Box(
+        Modifier
+            .clip(PillShape)
+            .background(bg)
+            .border(0.75.dp, if (selected) Color.White.copy(alpha = 0.34f) else theme.hairline, PillShape)
+            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = (13f * Ink.effectiveScale).sp,
+                color = fg,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SpatialExitRow(exit: RailExit, accent: Color, lang: String) {
+    val theme = rememberSpatialTheme()
+    val places = remember(exit, lang) { exit.localizedPlaces(lang) }
+    val exitBg = Color(0xFFF5B400) // Authentic Hong Kong MTR exit sign amber-gold
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            Modifier
+                .widthIn(min = 38.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(exitBg)
+                .border(0.75.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(11.dp))
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                exit.exit,
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = (14f * Ink.effectiveScale).sp,
+                    color = Color(0xFF14171F),
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            BasicText(
+                stringResource(R.string.spatial_exit_prefix, exit.exit),
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (14f * Ink.effectiveScale).sp,
+                    color = accent,
+                ),
+            )
+            places.forEach { place ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(4.5.dp)
+                            .clip(CircleShape)
+                            .background(theme.inkSecondary.copy(alpha = 0.55f)),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    BasicText(
+                        place,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = (13.5f * Ink.effectiveScale).sp,
+                            lineHeight = (18f * Ink.effectiveScale).sp,
+                            color = theme.ink,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Rebuilt iOS 26 National Metro City Selector:
+ * - Floating circular Back orb + Editorial Display Masthead + 2-column Bento City Cards!
+ * - Automatically displays localized city names (Traditional / Simplified / English).
+ */
+@Composable
+private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
+    val context = LocalContext.current
+    val theme = rememberSpatialTheme()
+    val lang = Ink.lang
+    var cities by remember { mutableStateOf<List<MetroCity>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val allowed = withContext(Dispatchers.IO) { MetroStore.officialCityIds(context) }
+        val local = withContext(Dispatchers.IO) { MetroStore.bundledCities(context) }
+        cities = local.filter { it.id in allowed }
+    }
+    val cityPairs = remember(cities) { cities.chunked(2) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(
+                top = statusTop + 66.dp,
+                bottom = navBottom + 28.dp,
+            ),
+        ) {
+            item(key = "sp-city-head") {
+                SpatialMasthead(
+                    title = stringResource(R.string.rail_nation),
+                    eyebrow = if (cities.isNotEmpty()) stringResource(R.string.spatial_cities_count, cities.size) else null,
+                )
+            }
+            itemsIndexed(cityPairs, key = { idx, pair -> "cp-$idx-${pair.first().id}" }) { _, pair ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { city ->
+                        val title = city.displayName(lang)
+                        val sub = when (lang) {
+                            UiPrefs.EN -> city.name
+                            else -> city.nameEn
+                        }
+                        SpatialGlassDeck(
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = 24.dp,
+                            interactive = true,
+                            elevation = 8.dp,
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(remember { MutableInteractionSource() }, null) {
+                                        model.openMetro(city.id, city.key, title)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.accentSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Glyph(Glyphs.city, null, theme.accent, 17.dp)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    BasicText(
+                                        title,
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = (15.5f * Ink.effectiveScale).sp,
+                                            color = theme.ink,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (sub.isNotBlank() && !sub.equals(title, ignoreCase = true)) {
+                                        BasicText(
+                                            sub,
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.SansSerif,
+                                                fontSize = (11.5f * Ink.effectiveScale).sp,
+                                                color = theme.inkSecondary,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Floating Top Back Orb
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SpatialOrbButton(
+                icon = Glyphs.back,
+                cd = stringResource(R.string.label_back),
+                size = 44.dp,
+                iconSize = 18.dp,
+            ) { model.closeRail() }
+        }
+    }
+}
+
+@Composable
+private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier) {
+    val context = LocalContext.current
+    val theme = rememberSpatialTheme()
+    val lang = Ink.lang
+    var network by remember(page.id) { mutableStateOf<MetroNetwork?>(null) }
+    var poster by remember(page.id) { mutableStateOf<ImageBitmap?>(null) }
+    var planning by remember(page.id) { mutableStateOf(false) }
+    var start by remember(page.id) { mutableStateOf<String?>(null) }
+    var end by remember(page.id) { mutableStateOf<String?>(null) }
+    var picked by remember(page.id) { mutableStateOf<String?>(null) }
+    var emphasis by remember(page.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(page.id, page.key) {
+        val now = System.currentTimeMillis()
+        val cached = withContext(Dispatchers.IO) { MetroStore.read(context, page.id, page.key, now) }
+        if (cached != null) {
+            network = cached
+            return@LaunchedEffect
+        }
+        val fresh = withContext(Dispatchers.IO) { MetroStore.fetch(page.id, page.key) }
+        if (fresh != null) {
+            withContext(Dispatchers.IO) { MetroStore.write(context, fresh, System.currentTimeMillis()) }
+            network = fresh
+        } else {
+            network = null
+        }
+    }
+    LaunchedEffect(page.id, page.key) {
+        val spec = withContext(Dispatchers.IO) { MetroStore.poster(context, page.id) } ?: return@LaunchedEffect
+        val assetName = spec.asset
+        if (assetName != null) {
+            val bytes = withContext(Dispatchers.IO) {
+                context.assets.open(assetName).use { it.readBytes() }
+            }
+            poster = decodePoster(bytes)
+            return@LaunchedEffect
+        }
+        val url = spec.url ?: return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val cached = withContext(Dispatchers.IO) { MetroStore.readPoster(context, page.id, page.key, now) }
+        if (cached != null) {
+            poster = decodePoster(cached)
+            return@LaunchedEffect
+        }
+        val fresh = withContext(Dispatchers.IO) { MetroStore.fetchPoster(url) }
+        if (fresh != null) {
+            withContext(Dispatchers.IO) { MetroStore.writePoster(context, page.id, page.key, fresh, System.currentTimeMillis()) }
+            poster = decodePoster(fresh)
+        }
+    }
+    val ride = remember(network, start, end, planning) {
+        val net = network
+        val from = start
+        val to = end
+        if (!planning || net == null || from == null || to == null) null else planMetro(net, from, to)
+    }
+
+    Box(modifier.fillMaxSize().background(Color(0xFFF4F6F8))) {
+        val art = poster
+        if (art != null) {
+            PosterArt(art, Modifier.fillMaxSize())
+        }
+
+        // Top Floating Chrome (Back + City Title Capsule + Browse/Plan Switch)
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SpatialOrbButton(
+                icon = Glyphs.back,
+                cd = stringResource(R.string.label_back),
+                size = 44.dp,
+                iconSize = 18.dp,
+            ) { model.closeRail() }
+
+            SpatialChromeCapsule(
+                modifier = Modifier.weight(1f).height(44.dp),
+                cornerRadius = 999.dp,
+                elevation = 16.dp,
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Glyph(Glyphs.city, null, theme.accent, 17.dp)
+                    Spacer(Modifier.width(8.dp))
+                    BasicText(
+                        page.name,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (15f * Ink.effectiveScale).sp,
+                            color = theme.ink,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            SpatialOrbButton(
+                icon = if (planning) Glyphs.locate else Glyphs.plan,
+                cd = stringResource(if (planning) R.string.metro_browse else R.string.metro_plan),
+                selected = planning,
+                size = 44.dp,
+                iconSize = 18.dp,
+            ) {
+                planning = !planning
+                if (planning) {
+                    picked = null
+                    emphasis = null
+                } else {
+                    start = null
+                    end = null
+                }
+            }
+        }
+
+        val info = network
+        if (info != null && ((!planning && picked != null) || (planning && start != null && end != null && ride != null))) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                SpatialGlassDeck(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp, elevation = 16.dp) {
+                    if (!planning && picked != null) {
+                        StationCard(info, lang, picked!!, emphasis) { lineId ->
+                            emphasis = if (emphasis == lineId) null else lineId
+                        }
+                    } else if (ride != null) {
+                        RideCard(info, lang, ride)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpatialSegmentPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val theme = rememberSpatialTheme()
+    val bg = if (selected) theme.accent else Color.Transparent
+    val fg = if (selected) Color.White else theme.ink
+    Row(
+        Modifier
+            .clip(PillShape)
+            .background(bg)
+            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(icon, null, fg, 15.dp)
+        Spacer(Modifier.width(6.dp))
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = (13f * Ink.effectiveScale).sp,
+                color = fg,
+            ),
+        )
+    }
+}

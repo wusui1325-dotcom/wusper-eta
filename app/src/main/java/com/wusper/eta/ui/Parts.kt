@@ -105,6 +105,7 @@ import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
+import com.wusper.eta.data.UiPrefs
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -128,6 +129,7 @@ object Ink {
     var colorTheme by mutableStateOf(ColorTheme.Mono)
     var designStyle by mutableStateOf(DesignStyle.Standard)
     var uiReorg by mutableStateOf(false)
+    var lang by mutableStateOf(UiPrefs.HANT)
     var materialScheme by mutableStateOf<ColorScheme?>(null)
     private val sans = FontFamily.SansSerif
 
@@ -656,6 +658,10 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed)
+    val hintTitle = stringResource(R.string.map_hint_title)
+    val hintTap = stringResource(R.string.map_hint_tap)
+    val hintPinch = stringResource(R.string.map_hint_pinch)
+    val hintDrag = stringResource(R.string.map_hint_drag)
     if (Ink.isLiquidGlass) {
         val palette = LocalLiquidGlassPalette.current
         Box(modifier.padding(12.dp)) {
@@ -676,7 +682,7 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Glyph(Glyphs.info, null, palette.foreground, 14.dp)
                         Spacer(Modifier.width(5.dp))
-                        BasicText("點擊站點 / 縮放手勢", style = Ink.small.copy(color = palette.foreground))
+                        BasicText(hintTitle, style = Ink.small.copy(color = palette.foreground))
                     }
                     AnimatedVisibility(
                         visible = expanded,
@@ -685,9 +691,9 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
                     ) {
                         Column {
                             Spacer(Modifier.height(4.dp))
-                            BasicText("點擊任意站或線路查看", style = Ink.meta.copy(color = palette.mutedForeground))
-                            BasicText("雙指捏合或伸開以縮放", style = Ink.meta.copy(color = palette.mutedForeground), modifier = Modifier.padding(top = 2.dp))
-                            BasicText("單指按住並拖動以移動", style = Ink.meta.copy(color = palette.mutedForeground), modifier = Modifier.padding(top = 2.dp))
+                            BasicText(hintTap, style = Ink.meta.copy(color = palette.mutedForeground))
+                            BasicText(hintPinch, style = Ink.meta.copy(color = palette.mutedForeground), modifier = Modifier.padding(top = 2.dp))
+                            BasicText(hintDrag, style = Ink.meta.copy(color = palette.mutedForeground), modifier = Modifier.padding(top = 2.dp))
                         }
                     }
                 }
@@ -711,7 +717,7 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Glyphs.info, null, Ink.black, 14.dp)
             Spacer(Modifier.width(5.dp))
-            BasicText("點擊站點 / 縮放手勢", style = Ink.small)
+            BasicText(hintTitle, style = Ink.small)
         }
         AnimatedVisibility(
             visible = expanded,
@@ -720,9 +726,9 @@ fun MapGestureHints(modifier: Modifier = Modifier) {
         ) {
             Column {
                 Spacer(Modifier.height(4.dp))
-                BasicText("點擊任意站或線路查看", style = Ink.meta)
-                BasicText("雙指捏合或伸開以縮放", style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
-                BasicText("單指按住並拖動以移動", style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
+                BasicText(hintTap, style = Ink.meta)
+                BasicText(hintPinch, style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
+                BasicText(hintDrag, style = Ink.meta, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }

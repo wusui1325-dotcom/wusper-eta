@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Luminous deep midnight-sapphire studio canvas (never dead pitch black) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#FF141E33"
+                android:centerColor="#FF0F1626"
+                android:endColor="#FF0A101D"
+                android:type="linear" />
+        </shape>
+    </item>
+    <!-- Subtle top pill chrome silhouette -->
+    <item
+        android:top="44dp"
+        android:left="16dp"
+        android:right="132dp"
+        android:height="42dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#1FFFFFFF" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+    <!-- Subtle hero card silhouette -->
+    <item
+        android:top="138dp"
+        android:left="16dp"
+        android:right="16dp"
+        android:height="154dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#1AFFFFFF" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Subtle deck silhouette -->
+    <item
+        android:top="312dp"
+        android:left="16dp"
+        android:right="16dp"
+        android:height="220dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#12FFFFFF" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+</layer-list>

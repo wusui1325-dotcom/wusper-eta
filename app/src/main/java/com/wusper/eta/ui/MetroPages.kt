@@ -174,13 +174,14 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                 ),
             ) {
                 items(cities, key = { it.id }, contentType = { "city" }) { city ->
+                    val cityLabel = city.displayName(Ink.lang)
                     val shape = RoundedCornerShape(16.dp)
                     val rowContent: @Composable () -> Unit = {
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable(remember { MutableInteractionSource() }, indication = null) {
-                                    model.openMetro(city.id, city.key, city.name)
+                                    model.openMetro(city.id, city.key, cityLabel)
                                 }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -196,7 +197,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                                 Glyph(Glyphs.city, null, Ink.black, 15.dp)
                             }
                             Spacer(Modifier.width(10.dp))
-                            BasicText(city.name, style = Ink.title, maxLines = 1, modifier = Modifier.weight(1f))
+                            BasicText(cityLabel, style = Ink.title, maxLines = 1, modifier = Modifier.weight(1f))
                             Glyph(Glyphs.chevronRight, null, Ink.mute, 16.dp)
                         }
                     }
@@ -565,7 +566,7 @@ private fun parseHex(raw: String): Color {
 }
 
 @Composable
-private fun PosterArt(image: ImageBitmap, modifier: Modifier) {
+internal fun PosterArt(image: ImageBitmap, modifier: Modifier) {
     var scale by remember(image) { mutableFloatStateOf(1f) }
     var pan by remember(image) { mutableStateOf(Offset.Zero) }
     var viewport by remember(image) { mutableStateOf(IntSize.Zero) }
@@ -680,7 +681,7 @@ private fun posterPoint(point: Offset, viewW: Float, viewH: Float, imgW: Int, im
     return Offset((point.x - ox) / (fit * scale), (point.y - oy) / (fit * scale))
 }
 
-private fun decodePoster(bytes: ByteArray): ImageBitmap? {
+internal fun decodePoster(bytes: ByteArray): ImageBitmap? {
     if (!isRasterImage(bytes)) return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -693,7 +694,7 @@ private fun decodePoster(bytes: ByteArray): ImageBitmap? {
 }
 
 @Composable
-private fun StationCard(
+internal fun StationCard(
     network: MetroNetwork,
     lang: String,
     name: String,
@@ -773,7 +774,7 @@ private fun StationCard(
 }
 
 @Composable
-private fun RideCard(network: MetroNetwork, lang: String, ride: MetroRide) {
+internal fun RideCard(network: MetroNetwork, lang: String, ride: MetroRide) {
     Column(
         Modifier
             .fillMaxWidth()

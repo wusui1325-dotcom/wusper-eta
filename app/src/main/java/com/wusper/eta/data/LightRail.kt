@@ -35,16 +35,20 @@ class LightRailIndex(val stops: List<Stop>) {
         val ranked = ArrayList<Pair<Int, Route>>()
         for (stop in stops) {
             for (visit in stop.routes) {
+                val destLocalized = visit.dest()
                 val key = "${visit.route}|${visit.dir}|${visit.destTc}"
                 if (!seen.add(key)) continue
-                val rank = routeSearchRank(query, visit.route, visit.destTc) ?: continue
+                val rank = routeSearchRank(query, visit.route, destLocalized)
+                    ?: routeSearchRank(query, visit.route, visit.destTc)
+                    ?: routeSearchRank(query, visit.route, visit.destEn)
+                    ?: continue
                 ranked.add(
                     rank to Route(
                         co = "LRT",
                         route = visit.route,
                         dir = visit.dir,
                         serviceType = "1",
-                        dest = visit.destTc,
+                        dest = destLocalized,
                         stopId = stop.id,
                         routeId = "",
                         region = "",
@@ -59,7 +63,8 @@ class LightRailIndex(val stops: List<Stop>) {
 
     fun searchStops(query: String): List<com.wusper.eta.data.Stop> {
         return stops.mapNotNull { stop ->
-            if (!matchesStopName(query, stop.name, stop.nameEn)) return@mapNotNull null
+            val matchLocal = matchesStopName(query, stop.name, stop.nameEn) || matchesStopName(query, stop.nameTc, stop.nameEn)
+            if (!matchLocal) return@mapNotNull null
             com.wusper.eta.data.Stop(
                 key = "LRT|${stop.id}",
                 co = "LRT",
@@ -74,7 +79,7 @@ class LightRailIndex(val stops: List<Stop>) {
                         route = visit.route,
                         dir = visit.dir,
                         serviceType = "1",
-                        dest = visit.destTc,
+                        dest = visit.dest(),
                         stopId = stop.id,
                         routeId = "",
                         region = "",
@@ -93,19 +98,28 @@ class LightRailIndex(val stops: List<Stop>) {
         val seq: Int,
         val destTc: String,
         val destEn: String,
-    )
+    ) {
+        fun dest(lang: String = TransitLocale.currentLang): String =
+            TransitLocale.pick(destTc, "", destEn, lang)
+    }
 
     data class Stop(
         val id: String,
         val code: String,
-        val name: String,
+        val nameTc: String,
         val nameEn: String,
         val lat: Double,
         val lng: Double,
         val routes: List<Visit>,
-    )
+    ) {
+        val name: String
+            get() = TransitLocale.pick(nameTc, "", nameEn).ifBlank { id }
+    }
 
-    data class RouteStop(val stop: Stop, val seq: Int, val destTc: String, val destEn: String)
+    data class RouteStop(val stop: Stop, val seq: Int, val destTc: String, val destEn: String) {
+        fun dest(lang: String = TransitLocale.currentLang): String =
+            TransitLocale.pick(destTc, "", destEn, lang)
+    }
 
     companion object {
         fun load(context: Context): LightRailIndex {
@@ -137,7 +151,7 @@ class LightRailIndex(val stops: List<Stop>) {
                         Stop(
                             id = id,
                             code = o.optString("code"),
-                            name = o.optString("name_tc").ifBlank { id },
+                            nameTc = o.optString("name_tc").ifBlank { id },
                             nameEn = o.optString("name_en"),
                             lat = o.optDouble("lat", 0.0),
                             lng = o.optDouble("lng", 0.0),

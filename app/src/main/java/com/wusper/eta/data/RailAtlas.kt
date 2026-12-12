@@ -6,9 +6,15 @@ import org.json.JSONObject
 
 data class NamedStop(val id: String, val zh: String, val en: String)
 
-data class RailLine(val code: String, val nameTc: String, val nameEn: String, val paths: List<List<String>>)
+data class RailLine(val code: String, val nameTc: String, val nameEn: String, val paths: List<List<String>>) {
+    fun localizedName(lang: String = TransitLocale.currentLang): String =
+        TransitLocale.mtrLineName(code, nameTc, lang)
+}
 
-data class RailExit(val exit: String, val places: List<String>)
+data class RailExit(val exit: String, val places: List<String>) {
+    fun localizedPlaces(lang: String = TransitLocale.currentLang): List<String> =
+        places.map { TransitLocale.script(it, lang) }
+}
 
 class RailAtlas(
     val lines: List<RailLine>,

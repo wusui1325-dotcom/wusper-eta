@@ -210,10 +210,25 @@
     <string name="ob_bg_title">Choose Background</string>
     <string name="ob_bg_sub">Defaults to randomizing the two built-in full-res wallpapers, or pick from device media</string>
 
-    <string name="exp_section">Experimental</string>
-    <string name="exp_badge">LABS</string>
-    <string name="exp_ui_reorg">UI Layout Reorg (iOS 26 Spatial)</string>
-    <string name="exp_ui_reorg_sub">Detached dual-island dock, next-departure hero, grouped stop decks &amp; full-bleed map sheet</string>
+    <string name="layout_section">Interface Layout</string>
+    <string name="layout_classic">Classic</string>
+    <string name="layout_classic_sub">Familiar list hierarchy and bottom navigation bar</string>
+    <string name="layout_focus">Focus</string>
+    <string name="layout_focus_sub">iOS 26 spatial layout: dual-island dock, hero countdown, stop decks &amp; full-bleed map sheets</string>
+
+    <string name="settings_menu_appearance">Interface &amp; Style</string>
+    <string name="settings_menu_appearance_sub">Interface layout (Classic / Focus) &amp; design style</string>
+    <string name="settings_menu_theme_bg">Color &amp; Wallpaper</string>
+    <string name="settings_menu_theme_bg_sub">Color palette theme &amp; background image</string>
+    <string name="settings_menu_lang">Language &amp; Region</string>
+    <string name="settings_menu_lang_sub">UI, stop names, directions, MTR exits &amp; metro cities</string>
+    <string name="settings_menu_a11y">Accessibility &amp; Motion</string>
+    <string name="settings_menu_a11y_sub">Large text, high contrast &amp; reduced motion</string>
+    <string name="settings_menu_tools">Location, Map &amp; Widgets</string>
+    <string name="settings_menu_tools_sub">Relocate, map overview, home widgets &amp; setup guide</string>
+    <string name="settings_a11y_default">Default</string>
+    <string name="settings_lang_note">Updates app interface, bus &amp; rail stop names, bound directions, MTR exits, and metro city names together</string>
+
     <string name="spatial_next_departure">Next Departure</string>
     <string name="spatial_up_next">Up Next</string>
     <string name="spatial_nearby_stops">Nearby Stops</string>
@@ -227,4 +242,17 @@
     <string name="spatial_arriving_now">Arriving</string>
     <string name="spatial_plan_cta">Plan Best Route</string>
     <string name="spatial_nearby_count">%1$d routes</string>
+    <string name="spatial_exits_count">%1$d exits</string>
+    <string name="spatial_exits_all">All</string>
+    <string name="spatial_exit_prefix">Exit %1$s</string>
+    <string name="spatial_serving_lines">Serving Lines</string>
+    <string name="spatial_nearest_stop">Nearest</string>
+    <string name="spatial_map_expand">Expand map</string>
+    <string name="spatial_map_collapse">Collapse map</string>
+    <string name="spatial_no_routes_stop">No route data for this stop</string>
+    <string name="spatial_cities_count">%1$d cities</string>
+    <string name="map_hint_title">Tap Station / Zoom Gestures</string>
+    <string name="map_hint_tap">Tap any station or line to inspect</string>
+    <string name="map_hint_pinch">Pinch with two fingers to zoom</string>
+    <string name="map_hint_drag">Drag with one finger to pan</string>
 </resources>

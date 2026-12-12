@@ -165,9 +165,12 @@ fun vehicleKind(route: String, instruction: String, vehicle: String, co: String)
         company == "MTR" ||
         kind in setOf("SUBWAY", "RAIL", "METRO_RAIL", "HEAVY_RAIL", "COMMUTER_TRAIN", "HIGH_SPEED_TRAIN", "MONORAIL", "TRAM") ||
         text.contains("港鐵") ||
+        text.contains("港铁") ||
         text.contains("地下鐵") ||
+        text.contains("地铁") ||
         route.contains("綫") ||
-        route.contains("線")
+        route.contains("線") ||
+        route.contains("线")
     ) {
         return "rail"
     }
@@ -199,11 +202,17 @@ fun otherBound(bounds: List<BoundHit>, route: Route): BoundHit? {
 
 private val terminusSuffixes = listOf(
     "公共運輸交匯處",
+    "公共运输交汇处",
     "巴士總站",
+    "巴士总站",
     "專線小巴總站",
+    "专线小巴总站",
     "小巴總站",
+    "小巴总站",
     "轉車站",
+    "转车站",
     "總站",
+    "总站",
     "落客站",
     "站",
     "Public Transport Interchange",

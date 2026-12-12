@@ -210,10 +210,25 @@
     <string name="ob_bg_title">选择背景图片</string>
     <string name="ob_bg_sub">默认每次开启随机展示两张内置原画质背景，也可改用设备相册照片</string>
 
-    <string name="exp_section">实验性功能</string>
-    <string name="exp_badge">LABS</string>
-    <string name="exp_ui_reorg">UI 排版重组（iOS 26 空间重构）</string>
-    <string name="exp_ui_reorg_sub">全新浮动双岛导航、焦点首班仪表、按站分组玻璃甲板与全屏地图抽屉</string>
+    <string name="layout_section">界面逻辑</string>
+    <string name="layout_classic">经典</string>
+    <string name="layout_classic_sub">熟悉的传统列表与底部导航编排</string>
+    <string name="layout_focus">焦点</string>
+    <string name="layout_focus_sub">iOS 26 空间重构：浮动双岛、首班大卡、按站分组与全屏地图抽屉</string>
+
+    <string name="settings_menu_appearance">界面与外观</string>
+    <string name="settings_menu_appearance_sub">界面逻辑（经典／焦点）与设计风格</string>
+    <string name="settings_menu_theme_bg">色彩与背景</string>
+    <string name="settings_menu_theme_bg_sub">配色主题与背景图片设置</string>
+    <string name="settings_menu_lang">语言与地区</string>
+    <string name="settings_menu_lang_sub">界面、站名、前往方向、港铁出口与全国地铁</string>
+    <string name="settings_menu_a11y">无障碍与动效</string>
+    <string name="settings_menu_a11y_sub">特大字体、高对比度与减少动态效果</string>
+    <string name="settings_menu_tools">定位、地图与小组件</string>
+    <string name="settings_menu_tools_sub">重新定位、地图总览、桌面小组件与引导向导</string>
+    <string name="settings_a11y_default">标准默认</string>
+    <string name="settings_lang_note">切换语言后将同时更新应用界面、巴士／铁路站名、前往方向、港铁出口与全国地铁城市名称</string>
+
     <string name="spatial_next_departure">即将进站</string>
     <string name="spatial_up_next">焦点班次</string>
     <string name="spatial_nearby_stops">附近站点</string>
@@ -227,4 +242,17 @@
     <string name="spatial_arriving_now">即将到达</string>
     <string name="spatial_plan_cta">规划最佳路线</string>
     <string name="spatial_nearby_count">%1$d 条路线</string>
+    <string name="spatial_exits_count">%1$d 个出口</string>
+    <string name="spatial_exits_all">全部</string>
+    <string name="spatial_exit_prefix">%1$s 出口</string>
+    <string name="spatial_serving_lines">途经线路</string>
+    <string name="spatial_nearest_stop">最近</string>
+    <string name="spatial_map_expand">展开地图</string>
+    <string name="spatial_map_collapse">收起地图</string>
+    <string name="spatial_no_routes_stop">暂无此站线路数据</string>
+    <string name="spatial_cities_count">%1$d 个城市</string>
+    <string name="map_hint_title">点击站点 / 缩放手势</string>
+    <string name="map_hint_tap">点击任意站或线路查看</string>
+    <string name="map_hint_pinch">双指捏合或展开以缩放</string>
+    <string name="map_hint_drag">单指按住并拖动以移动</string>
 </resources>

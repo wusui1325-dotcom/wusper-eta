@@ -8,7 +8,16 @@ import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class MetroCity(val id: String, val key: String, val name: String)
+data class MetroCity(
+    val id: String,
+    val key: String,
+    val name: String,
+    val nameSc: String = "",
+    val nameEn: String = "",
+) {
+    fun displayName(lang: String = TransitLocale.currentLang): String =
+        TransitLocale.pick(name, nameSc, nameEn, lang)
+}
 
 data class MetroNames(val zh: String, val hant: String, val en: String) {
     fun pick(lang: String): String = when (lang) {
@@ -182,7 +191,7 @@ fun planMetro(network: MetroNetwork, fromName: String, toName: String): MetroRid
         if (riding == null || riding.lineId != step.lineId) {
             riding?.let { segments.add(it) }
             val line = lineById[step.lineId] ?: continue
-            current = MetroSeg(step.lineId, line.names.hant.ifBlank { line.name }, step.fromSt, step.toSt, listOf(step.fromSt, step.toSt))
+            current = MetroSeg(step.lineId, line.names.pick(TransitLocale.currentLang).ifBlank { line.name }, step.fromSt, step.toSt, listOf(step.fromSt, step.toSt))
         } else {
             current = riding.copy(to = step.toSt, path = riding.path + step.toSt)
         }
@@ -442,9 +451,11 @@ fun parseCities(text: String): List<MetroCity> {
             val row = arr.optJSONObject(i) ?: continue
             val id = row.optString("id")
             val key = row.optString("key")
-            val name = row.optString("name")
+            val name = row.optString("name_tc").ifBlank { row.optString("name") }
+            val nameSc = row.optString("name_sc")
+            val nameEn = row.optString("name_en")
             if (id.isBlank() || key.isBlank() || name.isBlank()) continue
-            add(MetroCity(id, key, name))
+            add(MetroCity(id, key, name, nameSc, nameEn))
         }
     }
 }

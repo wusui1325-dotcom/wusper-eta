@@ -19,7 +19,17 @@ object SnapshotStore {
     private const val BIN_MAGIC = 0x57535032 // "WSP2"
     private const val BIN_VERSION = 1
 
+    fun clear(context: Context) {
+        try {
+            File(context.filesDir, BIN_FILE).delete()
+            File(context.filesDir, FILE).delete()
+        } catch (_: Exception) {
+        }
+    }
+
     fun hasCache(context: Context): Boolean {
+        val savedLang = UiPrefs.snapshotLang(context)
+        if (savedLang != null && savedLang != TransitLocale.currentLang) return false
         val bin = File(context.filesDir, BIN_FILE)
         if (bin.isFile && bin.length() in 16..MAX_BYTES) return true
         val json = File(context.filesDir, FILE)
@@ -27,6 +37,10 @@ object SnapshotStore {
     }
 
     fun read(context: Context): Snapshot {
+        val savedLang = UiPrefs.snapshotLang(context)
+        if (savedLang != null && savedLang != TransitLocale.currentLang) {
+            return centralBoard()
+        }
         val bin = File(context.filesDir, BIN_FILE)
         if (bin.isFile && bin.length() in 16..MAX_BYTES) {
             readBinary(bin)?.let { return paint(it) }
@@ -49,6 +63,7 @@ object SnapshotStore {
                 tmp.copyTo(dest, overwrite = true)
                 tmp.delete()
             }
+            UiPrefs.setSnapshotLang(context, TransitLocale.currentLang)
         } catch (_: Exception) {
             tmp.delete()
         }

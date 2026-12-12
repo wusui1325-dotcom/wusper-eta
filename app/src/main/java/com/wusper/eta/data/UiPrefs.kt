@@ -23,6 +23,7 @@ object UiPrefs {
     private const val ONBOARDING_DONE = "onboarding_done"
     private const val LIQUID_BG_MODE = "liquid_bg_mode"
     private const val UI_REORG = "ui_reorg"
+    private const val SNAPSHOT_LANG = "snapshot_lang"
     private const val CUSTOM_BG_FILE = "liquid_glass_bg.img"
     const val HANT = "zh-TW"
     const val HANS = "zh-CN"
@@ -30,11 +31,13 @@ object UiPrefs {
 
     /** Warms up SharedPreferences on a background thread during process boot. */
     fun preload(context: Context) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT)
+        val lang = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
+        TransitLocale.currentLang = lang
     }
 
     fun wrap(base: Context): Context {
         val lang = base.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
+        TransitLocale.currentLang = lang
         val locale = Locale.forLanguageTag(lang)
         Locale.setDefault(locale)
         val config = Configuration(base.resources.configuration)
@@ -45,8 +48,18 @@ object UiPrefs {
     fun language(context: Context): String =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
 
+    fun snapshotLang(context: Context): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(SNAPSHOT_LANG, null)
+
+    fun setSnapshotLang(context: Context, lang: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(SNAPSHOT_LANG, lang).apply()
+    }
+
     fun loadIntoInk(context: Context) {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val lang = prefs.getString(LANG, HANT) ?: HANT
+        TransitLocale.currentLang = lang
+        Ink.lang = lang
         Ink.textScale = if (prefs.getBoolean(LARGE, false)) 1.28f else 1f
         Ink.highContrast = prefs.getBoolean(CONTRAST, false)
         Ink.reduceMotion = prefs.getBoolean(MOTION, false)
@@ -65,6 +78,8 @@ object UiPrefs {
     }
 
     fun setLanguage(context: Context, tag: String) {
+        TransitLocale.currentLang = tag
+        Ink.lang = tag
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LANG, tag).commit()
     }
 

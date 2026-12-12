@@ -4,107 +4,170 @@
     {
       "id": "8100",
       "name": "香港",
-      "key": "xianggang"
+      "key": "xianggang",
+      "name_tc": "香港",
+      "name_sc": "香港",
+      "name_en": "Hong Kong"
     },
     {
       "id": "1100",
       "name": "北京",
-      "key": "beijing"
+      "key": "beijing",
+      "name_tc": "北京",
+      "name_sc": "北京",
+      "name_en": "Beijing"
     },
     {
       "id": "3100",
       "name": "上海",
-      "key": "shanghai"
+      "key": "shanghai",
+      "name_tc": "上海",
+      "name_sc": "上海",
+      "name_en": "Shanghai"
     },
     {
       "id": "1200",
       "name": "天津",
-      "key": "tianjin"
+      "key": "tianjin",
+      "name_tc": "天津",
+      "name_sc": "天津",
+      "name_en": "Tianjin"
     },
     {
       "id": "5000",
       "name": "重慶",
-      "key": "chongqing"
+      "key": "chongqing",
+      "name_tc": "重慶",
+      "name_sc": "重庆",
+      "name_en": "Chongqing"
     },
     {
       "id": "4401",
       "name": "廣州",
-      "key": "guangzhou"
+      "key": "guangzhou",
+      "name_tc": "廣州",
+      "name_sc": "广州",
+      "name_en": "Guangzhou"
     },
     {
       "id": "4403",
       "name": "深圳",
-      "key": "shenzhen"
+      "key": "shenzhen",
+      "name_tc": "深圳",
+      "name_sc": "深圳",
+      "name_en": "Shenzhen"
     },
     {
       "id": "4201",
       "name": "武漢",
-      "key": "wuhan"
+      "key": "wuhan",
+      "name_tc": "武漢",
+      "name_sc": "武汉",
+      "name_en": "Wuhan"
     },
     {
       "id": "3201",
       "name": "南京",
-      "key": "nanjing"
+      "key": "nanjing",
+      "name_tc": "南京",
+      "name_sc": "南京",
+      "name_en": "Nanjing"
     },
     {
       "id": "3205",
       "name": "蘇州",
-      "key": "suzhou"
+      "key": "suzhou",
+      "name_tc": "蘇州",
+      "name_sc": "苏州",
+      "name_en": "Suzhou"
     },
     {
       "id": "6101",
       "name": "西安",
-      "key": "xian"
+      "key": "xian",
+      "name_tc": "西安",
+      "name_sc": "西安",
+      "name_en": "Xi'an"
     },
     {
       "id": "3702",
       "name": "青島",
-      "key": "qingdao"
+      "key": "qingdao",
+      "name_tc": "青島",
+      "name_sc": "青岛",
+      "name_en": "Qingdao"
     },
     {
       "id": "4301",
       "name": "長沙",
-      "key": "changsha"
+      "key": "changsha",
+      "name_tc": "長沙",
+      "name_sc": "长沙",
+      "name_en": "Changsha"
     },
     {
       "id": "3601",
       "name": "南昌",
-      "key": "nanchang"
+      "key": "nanchang",
+      "name_tc": "南昌",
+      "name_sc": "南昌",
+      "name_en": "Nanchang"
     },
     {
       "id": "3302",
       "name": "寧波",
-      "key": "ningbo"
+      "key": "ningbo",
+      "name_tc": "寧波",
+      "name_sc": "宁波",
+      "name_en": "Ningbo"
     },
     {
       "id": "3502",
       "name": "廈門",
-      "key": "xiamen"
+      "key": "xiamen",
+      "name_tc": "廈門",
+      "name_sc": "厦门",
+      "name_en": "Xiamen"
     },
     {
       "id": "2101",
       "name": "瀋陽",
-      "key": "shenyang"
+      "key": "shenyang",
+      "name_tc": "瀋陽",
+      "name_sc": "沈阳",
+      "name_en": "Shenyang"
     },
     {
       "id": "4103",
       "name": "洛陽",
-      "key": "luoyang"
+      "key": "luoyang",
+      "name_tc": "洛陽",
+      "name_sc": "洛阳",
+      "name_en": "Luoyang"
     },
     {
       "id": "3203",
       "name": "徐州",
-      "key": "xuzhou"
+      "key": "xuzhou",
+      "name_tc": "徐州",
+      "name_sc": "徐州",
+      "name_en": "Xuzhou"
     },
     {
       "id": "5101",
       "name": "成都",
-      "key": "chengdu"
+      "key": "chengdu",
+      "name_tc": "成都",
+      "name_sc": "成都",
+      "name_en": "Chengdu"
     },
     {
       "id": "3701",
       "name": "濟南",
-      "key": "jinan"
+      "key": "jinan",
+      "name_tc": "濟南",
+      "name_sc": "济南",
+      "name_en": "Jinan"
     }
   ]
 }

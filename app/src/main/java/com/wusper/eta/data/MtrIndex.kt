@@ -25,28 +25,45 @@ class MtrIndex(val stations: List<Station>) {
         val within = ranked.filter { it.second <= radius }.take(6)
         val chosen = if (within.isNotEmpty()) within else ranked.take(3)
         return chosen.map { (station, meters) ->
-                MtrStop(
-                    sta = station.sta,
-                    name = station.name,
-                    meters = meters,
-                    lat = station.lat,
-                    lng = station.lng,
-                    lines = station.lines.zip(station.lineNames).map { (code, label) ->
-                        MtrLine(code, label, emptyList(), emptyList())
-                    },
-                )
-            }
+            MtrStop(
+                sta = station.sta,
+                name = station.name,
+                meters = meters,
+                lat = station.lat,
+                lng = station.lng,
+                lines = station.lines.zip(station.lineNames).map { (code, label) ->
+                    MtrLine(code, label, emptyList(), emptyList())
+                },
+                nameEn = station.nameEn,
+            )
+        }
     }
 
     data class Station(
         val sta: String,
-        val name: String,
+        val nameTc: String,
         val lines: List<String>,
-        val lineNames: List<String>,
+        val lineNamesTc: List<String>,
         val lat: Double,
         val lng: Double,
         val nameEn: String = "",
-    )
+        val lineNamesEn: List<String> = emptyList(),
+    ) {
+        val name: String
+            get() = TransitLocale.pick(nameTc, "", nameEn).ifBlank { sta }
+
+        val secondaryName: String
+            get() = when (TransitLocale.currentLang) {
+                UiPrefs.EN -> nameTc
+                UiPrefs.HANS -> nameEn
+                else -> nameEn
+            }
+
+        val lineNames: List<String>
+            get() = lines.mapIndexed { idx, code ->
+                TransitLocale.mtrLineName(code, lineNamesTc.getOrElse(idx) { code })
+            }
+    }
 
     companion object {
         fun load(context: Context): MtrIndex {
@@ -60,12 +77,13 @@ class MtrIndex(val stations: List<Station>) {
                     add(
                         Station(
                             sta = sta,
-                            name = o.optString("name_tc").ifBlank { sta },
+                            nameTc = o.optString("name_tc").ifBlank { sta },
                             lines = o.optJSONArray("lines").toStrings(),
-                            lineNames = o.optJSONArray("line_names_tc").toStrings(),
+                            lineNamesTc = o.optJSONArray("line_names_tc").toStrings(),
                             lat = o.optDouble("lat", 0.0),
                             lng = o.optDouble("lng", 0.0),
                             nameEn = o.optString("name_en"),
+                            lineNamesEn = o.optJSONArray("line_names_en").toStrings(),
                         ),
                     )
                 }
@@ -80,12 +98,13 @@ fun mtrLineOrder(code: String): List<String> = when (code) {
     "TWL" -> listOf("CEN", "ADM", "TST", "JOR", "YMT", "MOK", "PRE", "SSP", "CSW", "LCK", "MEF", "LAK", "KWF", "KWH", "TWH", "TSW")
     "KTL" -> listOf("WHA", "HOM", "YMT", "MOK", "PRE", "SKM", "KOT", "LOF", "WTS", "DIH", "CHH", "KOB", "NTK", "KWT", "LAT", "YAT", "TIK")
     "TKL" -> listOf("NOP", "QUB", "YAT", "TIK", "TKO", "HAH", "POA", "LHP")
-    "EAL" -> listOf("ADM", "EXC", "HUH", "MKK", "KOT", "TAW", "SHT", "FOT", "UNI", "TAP", "TWO", "FAN", "SHS", "LOW", "LMC")
+    "EAL" -> listOf("ADM", "EXC", "HUH", "MKK", "KOT", "TAW", "SHT", "FOT", "RAC", "UNI", "TAP", "TWO", "FAN", "SHS", "LOW", "LMC")
     "TML" -> listOf("TUM", "SIH", "TIS", "YUL", "LOP", "KSR", "TWW", "MEF", "NAC", "AUS", "ETS", "HUH", "HOM", "TKW", "SUW", "KAT", "DIH", "HIK", "TAW", "CKT", "STW", "CIO", "SHM", "TSH", "HEO", "MOS", "WKS")
     "TCL" -> listOf("HOK", "KOW", "OLY", "NAC", "LAK", "TSY", "SUN", "TUC")
     "AEL" -> listOf("HOK", "KOW", "TSY", "AIR", "AWE")
     "SIL" -> listOf("ADM", "OCP", "WCH", "LET", "SOH")
     "DRL" -> listOf("SUN", "DIS")
+    "HSR" -> listOf("WEK")
     else -> emptyList()
 }
 

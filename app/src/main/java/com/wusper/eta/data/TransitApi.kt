@@ -74,19 +74,20 @@ class TransitApi {
                         val co = s.str("co")
                         val id = s.str("stop_id")
                         val nameZh = s.str("name_tc")
+                        val nameSc = s.str("name_sc")
                         val nameEn = s.str("name_en")
-                        if (id.isBlank() || (nameZh.isBlank() && nameEn.isBlank())) continue
+                        if (id.isBlank() || (nameZh.isBlank() && nameSc.isBlank() && nameEn.isBlank())) continue
                         add(
                             Stop(
                                 key = "$co|$id",
                                 co = co,
                                 id = id,
-                                name = nameZh.ifBlank { nameEn },
+                                name = TransitLocale.pick(nameZh, nameSc, nameEn).ifBlank { id },
                                 meters = 0,
                                 lat = s.dbl("lat"),
                                 lng = s.dbl("lng"),
                                 routes = emptyList(),
-                                nameEn = nameEn,
+                                nameEn = if (TransitLocale.currentLang == UiPrefs.EN) nameZh else nameEn,
                             ),
                         )
                     }
@@ -104,7 +105,7 @@ class TransitApi {
                                 route = code,
                                 dir = r.str("dir"),
                                 serviceType = r.str("service_type").ifBlank { "1" },
-                                dest = r.str("dest_tc"),
+                                dest = TransitLocale.pickJson(r, "dest"),
                                 stopId = "",
                                 routeId = r.str("route_id"),
                                 region = r.str("region"),
@@ -121,21 +122,27 @@ class TransitApi {
                         val s = arr.optJSONObject(i) ?: continue
                         val sta = s.str("sta")
                         val nameZh = s.str("name_tc")
+                        val nameSc = s.str("name_sc")
                         val nameEn = s.str("name_en")
-                        if (sta.isBlank() || (nameZh.isBlank() && nameEn.isBlank())) continue
+                        if (sta.isBlank() || (nameZh.isBlank() && nameSc.isBlank() && nameEn.isBlank())) continue
                         val codes = s.optJSONArray("lines").textList()
                         val names = s.optJSONArray("line_names_tc").textList()
                         add(
                             MtrStop(
                                 sta = sta,
-                                name = nameZh.ifBlank { nameEn },
+                                name = TransitLocale.pick(nameZh, nameSc, nameEn).ifBlank { sta },
                                 meters = 0,
                                 lat = 0.0,
                                 lng = 0.0,
                                 lines = codes.mapIndexed { index, code ->
-                                    MtrLine(code, names.getOrElse(index) { code }, emptyList(), emptyList())
+                                    MtrLine(
+                                        code,
+                                        TransitLocale.mtrLineName(code, names.getOrElse(index) { code }),
+                                        emptyList(),
+                                        emptyList(),
+                                    )
                                 },
-                                nameEn = nameEn,
+                                nameEn = if (TransitLocale.currentLang == UiPrefs.EN) nameZh else nameEn,
                             ),
                         )
                     }
@@ -151,15 +158,18 @@ class TransitApi {
             val o = JSONObject(get(url))
             val stop = o.optJSONObject("stop")
             val routes = parseRouteArray(o.optJSONArray("routes"), stopId)
+            val nameTc = stop?.str("name_tc").orEmpty()
+            val nameEn = stop?.str("name_en").orEmpty()
             Stop(
                 key = "$co|$stopId",
                 co = co,
                 id = stopId,
-                name = stop?.str("name_tc").orEmpty().ifBlank { stopId },
+                name = TransitLocale.pickJson(stop, "name", fallback = stopId),
                 meters = 0,
                 lat = stop?.dbl("lat") ?: lat,
                 lng = stop?.dbl("lng") ?: lng,
                 routes = routes,
+                nameEn = if (TransitLocale.currentLang == UiPrefs.EN) nameTc else nameEn,
             )
         }
 
@@ -179,7 +189,7 @@ class TransitApi {
                     AlongStop(
                         co = s.str("co").ifBlank { route.co },
                         id = id,
-                        name = s.str("name_tc").ifBlank { id },
+                        name = TransitLocale.pickJson(s, "name", fallback = id),
                         lat = s.dbl("lat"),
                         lng = s.dbl("lng"),
                         seq = readSeq(s, i + 1),
@@ -213,11 +223,17 @@ class TransitApi {
         }
     }
 
-    data class LrtCall(val route: String, val dest: String, val minutes: Int?)
+    data class LrtCall(
+        val route: String,
+        val dest: String,
+        val minutes: Int?,
+        val destTc: String = dest,
+        val destEn: String = dest,
+    )
 
     suspend fun lrt(stationId: String): List<LrtCall>? = withContext(Dispatchers.IO) {
         try {
-            lrtCache.getOrFetch(stationId) {
+            lrtCache.getOrFetch("${TransitLocale.currentLang}:$stationId") {
                 val root = JSONObject(get("https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id=${enc(stationId)}&with_special=1"))
                 if (root.optInt("status", 0) != 1) error("LRT status != 1")
                 if (root.optInt("end_service_status", 0) == 1) return@getOrFetch emptyList()
@@ -232,9 +248,11 @@ class TransitApi {
                             if (row.optInt("end_service_status", 0) == 1) continue
                             val code = row.optString("route_no")
                             if (code.isBlank()) continue
-                            val dest = row.optString("dest_ch").ifBlank { row.optString("dest_en") }
+                            val destTc = row.optString("dest_ch")
+                            val destEn = row.optString("dest_en")
+                            val dest = TransitLocale.pick(destTc, "", destEn)
                             val minutes = lrtMinutes(row.optString("time_ch")) ?: lrtMinutes(row.optString("time_en"))
-                            add(LrtCall(code, dest, minutes))
+                            add(LrtCall(code, dest, minutes, destTc = destTc, destEn = destEn))
                         }
                     }
                 }
@@ -335,13 +353,18 @@ class TransitApi {
         val word = if (dir == "I") "inbound" else "outbound"
         val url = "https://data.etabus.gov.hk/v1/transport/kmb/route/${enc(route)}/$word/${enc(serviceType.ifBlank { "1" })}"
         val data = JSONObject(get(url)).optJSONObject("data") ?: return ""
-        return data.str("dest_tc")
+        return TransitLocale.pickJson(data, "dest")
     }
 
     private fun ctbDest(route: Route): String {
         val url = "https://rt.data.gov.hk/v2/transport/citybus/route/CTB/${enc(route.route)}"
         val data = JSONObject(get(url)).optJSONObject("data") ?: return ""
-        return citybusOppositeDest(route.dir, route.dest, data.str("orig_tc"), data.str("dest_tc"))
+        return citybusOppositeDest(
+            route.dir,
+            route.dest,
+            TransitLocale.pickJson(data, "orig"),
+            TransitLocale.pickJson(data, "dest"),
+        )
     }
 
     private fun gmbDest(route: Route, dir: String): String {
@@ -362,7 +385,7 @@ class TransitApi {
                 for (j in 0 until directions.length()) {
                     val bound = directions.optJSONObject(j) ?: continue
                     if (bound.optInt("route_seq", -1) != seq) continue
-                    val dest = bound.str("dest_tc")
+                    val dest = TransitLocale.pickJson(bound, "dest")
                     if (dest.isNotBlank()) return dest
                 }
             }
@@ -387,9 +410,9 @@ class TransitApi {
                     route = code,
                     dir = dir,
                     serviceType = row.str("service_type").ifBlank { "1" },
-                    dest = row.str("dest_tc"),
+                    dest = TransitLocale.pickJson(row, "dest"),
                     stopId = id,
-                    stopName = row.str("stop_name_tc").ifBlank { id },
+                    stopName = TransitLocale.pickJson(row, "stop_name", fallback = id),
                     routeId = row.str("route_id"),
                     region = row.str("region"),
                     meters = meters,
@@ -413,14 +436,21 @@ class TransitApi {
             val key = "$co|$id"
             val meters = if (row.has("distance_m") && !row.isNull("distance_m")) row.optDouble("distance_m").toInt() else 0
             val stop = order.getOrPut(key) {
-                StopBuilder(key, co, id, row.str("stop_name_tc").ifBlank { id }, meters)
+                StopBuilder(
+                    key = key,
+                    co = co,
+                    id = id,
+                    name = TransitLocale.pickJson(row, "stop_name", fallback = id),
+                    meters = meters,
+                    nameEn = row.str("stop_name_en"),
+                )
             }
             val route = Route(
                 co = co,
                 route = code,
                 dir = row.str("dir"),
                 serviceType = row.str("service_type").ifBlank { "1" },
-                dest = row.str("dest_tc"),
+                dest = TransitLocale.pickJson(row, "dest"),
                 stopId = id,
                 routeId = row.str("route_id"),
                 region = row.str("region"),
@@ -439,6 +469,7 @@ class TransitApi {
                 lat = 0.0,
                 lng = 0.0,
                 routes = builder.routes.sortedWith(compareBy({ routeRank(it.route) }, { it.route }, { it.serviceType })),
+                nameEn = builder.nameEn,
             )
         }.sortedBy { it.meters }.take(16)
     }
@@ -457,7 +488,7 @@ class TransitApi {
                 route = code,
                 dir = row.str("dir"),
                 serviceType = row.str("service_type").ifBlank { "1" },
-                dest = row.str("dest_tc"),
+                dest = TransitLocale.pickJson(row, "dest"),
                 stopId = stopId,
                 routeId = row.str("route_id"),
                 region = row.str("region"),
@@ -611,8 +642,8 @@ class TransitApi {
     private fun namedStop(obj: JSONObject, key: String): String {
         if (!obj.has(key) || obj.isNull(key)) return ""
         return when (val raw = obj.opt(key)) {
-            is String -> raw.trim()
-            is JSONObject -> raw.optString("name_tc").ifBlank { raw.optString("name") }.ifBlank { raw.optString("text") }.trim()
+            is String -> TransitLocale.script(raw.trim())
+            is JSONObject -> TransitLocale.pickJson(raw, "name").ifBlank { TransitLocale.script(raw.optString("text")) }.trim()
             else -> ""
         }
     }
@@ -675,6 +706,7 @@ class TransitApi {
             .post(body)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
+            .header("Accept-Language", TransitLocale.acceptLanguageHeader())
             .header("User-Agent", USER_AGENT)
             .build()
         client.newCall(request).execute().use { response ->
@@ -690,7 +722,7 @@ class TransitApi {
             .url(url)
             .get()
             .header("Accept", "application/json")
-            .header("Accept-Language", "zh-HK,zh-TW;q=0.9")
+            .header("Accept-Language", TransitLocale.acceptLanguageHeader())
             .header("User-Agent", USER_AGENT)
         if (gmb || url.contains("etagmb.gov.hk")) {
             builder.header("Referer", "https://www.etagmb.gov.hk/")
@@ -709,6 +741,7 @@ class TransitApi {
         val id: String,
         val name: String,
         val meters: Int,
+        val nameEn: String = "",
         val routes: MutableList<Route> = mutableListOf(),
     )
 

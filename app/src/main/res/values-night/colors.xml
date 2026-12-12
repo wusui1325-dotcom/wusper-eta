@@ -2,4 +2,5 @@
 <resources>
     <color name="paper">#FF0A0A0B</color>
     <color name="ink">#FFFFFFFF</color>
+    <color name="launch_stage">#FF101829</color>
 </resources>

@@ -268,15 +268,17 @@ private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
 
 @Composable
 private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modifier) {
+    val lang = Ink.lang
     val heavy = if (page.kind == "LRT") null else model.heavyStation(page.id)
     val stop = if (page.kind == "LRT") model.lightStop(page.id) else null
     val name = heavy?.name ?: stop?.name ?: ""
-    val nameEn = heavy?.nameEn ?: stop?.nameEn.orEmpty()
+    val nameEn = heavy?.secondaryName
+        ?: (if (lang == com.wusper.eta.data.UiPrefs.EN) stop?.nameTc else stop?.nameEn).orEmpty()
     val lat = heavy?.lat ?: stop?.lat ?: 0.0
     val lng = heavy?.lng ?: stop?.lng ?: 0.0
     val heavyStation = page.kind != "LRT"
     val exits = model.exitsOf(if (heavyStation) page.id else "")
-    var exitsOpen by remember(page.id) { mutableStateOf(false) }
+    var exitsOpen by remember(page.id) { mutableStateOf(true) }
     val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
@@ -396,12 +398,13 @@ private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modi
                 }
                 if (stop != null) {
                     val routes = stop.routes.groupBy { it.route }.map { (_, visits) ->
-                        visits.firstOrNull { !atDestinationTerminus(stop.name, it.destTc) } ?: visits.first()
+                        visits.firstOrNull { !atDestinationTerminus(stop.nameTc, it.destTc) } ?: visits.first()
                     }
                     items(routes, key = { "lrt-${it.route}" }, contentType = { "route" }) { visit ->
-                        val bound = if (visit.destTc.isBlank()) "" else stringResource(R.string.bound_to, visit.destTc)
+                        val destText = visit.dest(lang)
+                        val bound = if (destText.isBlank()) "" else stringResource(R.string.bound_to, destText)
                         ServingRow(Glyphs.lightRail, visit.route, bound) {
-                            model.openLightRoute(visit.route, visit.dir, visit.destTc, stop.id)
+                            model.openLightRoute(visit.route, visit.dir, destText, stop.id)
                         }
                     }
                 }
@@ -412,6 +415,7 @@ private fun StationPane(model: AppModel, page: RailFocus.Station, modifier: Modi
 
 @Composable
 private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit) {
+    val lang = Ink.lang
     val chevronAngle by animateFloatAsState(
         targetValue = if (open) 180f else 0f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
@@ -429,6 +433,10 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
                 Glyph(Glyphs.exit, null, Ink.black, 18.dp)
                 Spacer(Modifier.width(8.dp))
                 BasicText(stringResource(R.string.rail_exit), style = Ink.title, modifier = Modifier.weight(1f))
+                if (exits.isNotEmpty()) {
+                    BasicText(stringResource(R.string.spatial_exits_count, exits.size), style = Ink.meta)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Box(
                     Modifier
                         .size(28.dp)
@@ -455,8 +463,8 @@ private fun ExitBlock(exits: List<RailExit>, open: Boolean, onToggle: () -> Unit
                                 Hair()
                                 Spacer(Modifier.height(10.dp))
                             }
-                            StreamlinedPill(exit.exit, icon = Glyphs.exit, inverted = true)
-                            exit.places.forEach { place ->
+                            StreamlinedPill(stringResource(R.string.spatial_exit_prefix, exit.exit), icon = Glyphs.exit, inverted = true)
+                            exit.localizedPlaces(lang).forEach { place ->
                                 BasicText(place, style = Ink.meta, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
                             }
                         }
@@ -549,7 +557,7 @@ private fun ServingRow(icon: ImageVector, title: String, bound: String, onClick:
 }
 
 @Composable
-private fun StationMap(lat: Double, lng: Double, name: String, modifier: Modifier) {
+internal fun StationMap(lat: Double, lng: Double, name: String, modifier: Modifier) {
     val context = LocalContext.current
     val mapView = remember(lat, lng) {
         MapView(context).apply {
@@ -607,7 +615,7 @@ private fun stationDot() = BitmapDescriptorFactory.fromBitmap(
 
 private data class ArtStation(val id: String, val x: Float, val y: Float)
 
-private data class ArtLine(
+internal data class ArtLine(
     val code: String,
     val name: String,
     val x: Float,
@@ -630,7 +638,7 @@ private val railImageCache = HashMap<String, ImageBitmap>()
 private val railSheetCache = HashMap<String, ArtSheet>()
 
 @Composable
-private fun OfficialArt(
+internal fun OfficialArt(
     asset: String,
     sheet: String,
     onStation: (String) -> Unit,

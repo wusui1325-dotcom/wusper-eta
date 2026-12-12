@@ -1,6 +1,8 @@
 package com.wusper.eta.data
 
-internal fun centralBoard(): Snapshot {
+internal fun centralBoard(): Snapshot = localizeCentralBoard(centralBoardRaw())
+
+private fun centralBoardRaw(): Snapshot {
     val loading = EtaState.Loading
     return Snapshot(
         at = 0L,
@@ -365,3 +367,58 @@ internal fun centralBoard(): Snapshot {
         plan = null,
     )
 }
+
+private val centralEnNames = mapOf(
+    "中環" to "Central",
+    "中環(中環碼頭)" to "Central (Ferry Piers)",
+    "中環(交易廣場)" to "Central (Exchange Square)",
+    "中環(港澳碼頭)" to "Central (Macau Ferry)",
+    "中環(置地廣場)" to "Central (Landmark)",
+    "中環(香港站)" to "Central (Hong Kong Station)",
+    "中環街市" to "Central Market",
+    "北角碼頭" to "North Point Ferry Pier",
+    "卑路乍街" to "Belcher's Street",
+    "堅尼地城" to "Kennedy Town",
+    "寶馬山" to "Braemar Hill",
+    "德輔道中" to "Des Voeux Road Central",
+    "梨木樹" to "Lei Muk Shue",
+    "歷山大廈, 德輔道中" to "Alexandra House, Des Voeux Rd C",
+    "渣甸山" to "Jardine's Lookout",
+    "畢打街" to "Pedder Street",
+    "畢打街環球大廈外" to "Pedder Street outside World-Wide House",
+    "石圍角" to "Shek Wai Kok",
+    "置地廣場" to "The Landmark",
+    "跑馬地 (上)" to "Happy Valley (Upper)",
+    "遮打大廈, 遮打道" to "Chater House, Chater Road",
+    "香港" to "Hong Kong",
+    "麥當勞道" to "MacDonnell Road",
+)
+
+private fun localizeCentralText(tc: String, lang: String): String =
+    TransitLocale.pick(tc = tc, sc = "", en = centralEnNames[tc].orEmpty(), lang = lang)
+
+private fun localizeCentralBoard(raw: Snapshot): Snapshot {
+    val lang = TransitLocale.currentLang
+    if (lang == UiPrefs.HANT) return raw
+    return raw.copy(
+        stops = raw.stops.map { s ->
+            s.copy(
+                name = localizeCentralText(s.name, lang),
+                nameEn = if (lang == UiPrefs.EN) s.name else centralEnNames[s.name].orEmpty(),
+                routes = s.routes.map { r ->
+                    r.copy(dest = localizeCentralText(r.dest, lang))
+                },
+            )
+        },
+        mtr = raw.mtr.map { m ->
+            m.copy(
+                name = localizeCentralText(m.name, lang),
+                nameEn = if (lang == UiPrefs.EN) m.name else centralEnNames[m.name].orEmpty(),
+                lines = m.lines.map { l ->
+                    l.copy(name = TransitLocale.mtrLineName(l.code, l.name, lang))
+                },
+            )
+        },
+    )
+}
+

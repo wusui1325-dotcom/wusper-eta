@@ -92,7 +92,8 @@ fun DrawScope.recordLayerSafe(
 
 /**
  * Safely records `this@ContentDrawScope.drawContent()` into [layer] using a plain `Density`,
- * restoring `drawContext.density` cleanly after recording so no Compose draw scope is corrupted.
+ * properly redirecting `drawContext.canvas`, `size`, `layoutDirection`, `density`, and
+ * `graphicsLayer` to [layer]'s recording canvas and restoring them in `finally`.
  */
 fun ContentDrawScope.recordContentSafe(
     layer: GraphicsLayer,
@@ -101,23 +102,41 @@ fun ContentDrawScope.recordContentSafe(
 ): Boolean {
     if (layer.isReleased || widthPx < 1 || heightPx < 1) return false
     val plainDensity = Density(density, fontScale)
-    val prevDensity = drawContext.density
+    val targetSize = IntSize(widthPx.coerceIn(1, 4096), heightPx.coerceIn(1, 4096))
+    val outerContext = this@recordContentSafe.drawContext
+    val prevDensity = outerContext.density
+    val prevLayoutDirection = outerContext.layoutDirection
+    val prevCanvas = outerContext.canvas
+    val prevSize = outerContext.size
+    val prevLayer = outerContext.graphicsLayer
     return try {
         layer.record(
             density = plainDensity,
             layoutDirection = layoutDirection,
-            size = IntSize(widthPx.coerceIn(1, 4096), heightPx.coerceIn(1, 4096)),
+            size = targetSize,
         ) {
-            this@recordContentSafe.drawContext.density = plainDensity
+            outerContext.density = plainDensity
+            outerContext.layoutDirection = this.layoutDirection
+            outerContext.canvas = this.drawContext.canvas
+            outerContext.size = this.size
+            outerContext.graphicsLayer = this.drawContext.graphicsLayer
             try {
                 this@recordContentSafe.drawContent()
             } finally {
-                this@recordContentSafe.drawContext.density = prevDensity
+                outerContext.density = prevDensity
+                outerContext.layoutDirection = prevLayoutDirection
+                outerContext.canvas = prevCanvas
+                outerContext.size = prevSize
+                outerContext.graphicsLayer = prevLayer
             }
         }
         true
     } catch (_: Throwable) {
-        drawContext.density = prevDensity
+        outerContext.density = prevDensity
+        outerContext.layoutDirection = prevLayoutDirection
+        outerContext.canvas = prevCanvas
+        outerContext.size = prevSize
+        outerContext.graphicsLayer = prevLayer
         false
     }
 }
@@ -352,11 +371,10 @@ fun GlassBackdropHost(
                                 recordCache.recordedKey = backdropKey
                             }
                         }
-                        if (state.hasContent) {
-                            drawLayer(graphicsLayer)
-                        } else {
-                            this@drawWithContent.drawContent()
-                        }
+                        // Always paint the visible backdrop directly onto the primary display list so
+                        // HWUI layer eviction or MapView SurfaceView hole-punch transitions can NEVER
+                        // blank the background behind Liquid Glass surfaces.
+                        this@drawWithContent.drawContent()
                     } else {
                         this@drawWithContent.drawContent()
                     }

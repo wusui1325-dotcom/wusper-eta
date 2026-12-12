@@ -1215,26 +1215,61 @@ private fun SpatialRideLegRow(leg: RideLeg) {
 }
 
 /**
- * Rebuilt iOS 26 Stop Board Page (opened from Stop Name search).
+ * Rebuilt iOS 26 Spatial Stop Board Page (opened from Stop Name search):
+ * - Full-bleed edge-to-edge top station map (when coordinates exist) behind floating Back, Stop, Fav & Refresh orbs.
+ * - Overlapping 32dp rounded Apple Maps sheet with grabber, route count summary, operator marks,
+ *   live ETA readouts, and clean loading / retry / empty states.
  */
 @Composable
 internal fun SpatialStopBoardPane(model: AppModel) {
     val theme = rememberSpatialTheme()
     val stop = model.stopPageStop
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val isFav = stop != null && model.fav.any { it.key == stop.key }
+    val hasCoords = stop != null && stop.lat != 0.0 && stop.lng != 0.0
+    val allFailed = stop != null && stop.routes.isNotEmpty() && stop.routes.all { r ->
+        (model.etaState[r.key] ?: r.state) == EtaState.Failed
+    }
+    val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
 
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
             .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
     ) {
+        val mapHeight = if (hasCoords) 248.dp else 0.dp
+        val sheetOverlap = 26.dp
+
+        if (hasCoords && stop != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(mapHeight)
+                    .align(Alignment.TopCenter),
+            ) {
+                StationMap(stop.lat, stop.lng, stop.name, Modifier.fillMaxSize())
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(96.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                            ),
+                        ),
+                )
+            }
+        }
+
         // Top Floating Orbs + Stop Title Capsule
         Row(
             Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1247,25 +1282,42 @@ internal fun SpatialStopBoardPane(model: AppModel) {
 
             SpatialChromeCapsule(
                 modifier = Modifier.weight(1f),
-                cornerRadius = 24.dp,
-                elevation = 12.dp,
+                cornerRadius = 999.dp,
+                elevation = 16.dp,
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
-                    BasicText(
-                        stop?.name ?: stringResource(R.string.sec_stops),
-                        style = TextStyle(fontSize = (15.5f * Ink.effectiveScale).sp, fontWeight = FontWeight.Bold, color = theme.ink),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val en = stop?.nameEn.orEmpty()
-                    if (en.isNotBlank() && !en.equals(stop?.name, ignoreCase = true)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(spatialOperatorColor(stop?.co.orEmpty(), theme.accent)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.stopPole, null, Color.White, 14.dp)
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Column(Modifier.weight(1f)) {
                         BasicText(
-                            en,
-                            style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
+                            stop?.name ?: stringResource(R.string.sec_stops),
+                            style = TextStyle(fontSize = (15f * Ink.effectiveScale).sp, fontWeight = FontWeight.Bold, color = theme.ink),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val en = stop?.nameEn.orEmpty()
+                        if (en.isNotBlank() && !en.equals(stop?.name, ignoreCase = true)) {
+                            BasicText(
+                                en,
+                                style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -1288,50 +1340,186 @@ internal fun SpatialStopBoardPane(model: AppModel) {
             ) { model.refresh() }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = navBottom + 24.dp),
-            ) {
-                if (stop != null && stop.routes.isNotEmpty()) {
-                    item(key = "sp-stop-board-${stop.key}") {
-                        SpatialDeckColumn(cornerRadius = 28.dp) {
-                            stop.routes.forEachIndexed { idx, route ->
-                                if (idx > 0) SpatialInsetHairline(startIndent = 72.dp)
-                                val state = model.etaState[route.key] ?: route.state
-                                val etas = model.etaSlots[route.key] ?: route.etas
-                                val accent = spatialOperatorColor(route.co, theme.accent)
+        // Overlapping 32dp Apple Maps Sheet (or full top-padded sheet when no coordinates)
+        val sheetTop = if (hasCoords) (mapHeight - sheetOverlap).coerceAtLeast(160.dp) else (statusTop + SpatialTopOverlayClearance)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = sheetTop)
+                .then(
+                    if (hasCoords) {
+                        Modifier
+                            .clip(SpatialSheet32)
+                            .background(sheetBg)
+                            .border(
+                                0.9.dp,
+                                if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
+                                SpatialSheet32,
+                            )
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (hasCoords) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(40.dp)
+                            .height(4.5.dp)
+                            .clip(PillShape)
+                            .background(theme.inkSecondary.copy(alpha = 0.34f)),
+                    )
+                }
+            }
+
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
+                ) {
+                    if (stop != null) {
+                        item(key = "sp-stop-summary") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    BasicText(
+                                        stop.name,
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = (20f * Ink.effectiveScale).sp,
+                                            letterSpacing = (-0.4).sp,
+                                            color = theme.ink,
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val subParts = buildList {
+                                        if (stop.routes.isNotEmpty()) add(stringResource(R.string.spatial_nearby_count, stop.routes.size))
+                                        if (stop.meters > 0) add(formatMeters(stop.meters))
+                                    }
+                                    if (subParts.isNotEmpty()) {
+                                        Spacer(Modifier.height(3.dp))
+                                        BasicText(
+                                            subParts.joinToString(" · "),
+                                            style = TextStyle(fontSize = (12.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
+                                        )
+                                    }
+                                }
                                 Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable(remember { MutableInteractionSource() }, null) {
-                                            model.openRoute(route)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(theme.wellBg)
+                                        .border(0.6.dp, theme.hairline, PillShape)
+                                        .clickable(remember { MutableInteractionSource() }, null) { model.refresh() }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SpatialRouteSquircle(code = route.route, accentColor = accent, modifier = Modifier.widthIn(min = 52.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        BasicText(
-                                            route.dest.ifBlank { route.co },
-                                            style = TextStyle(fontSize = (15f * Ink.effectiveScale).sp, fontWeight = FontWeight.SemiBold, color = theme.ink),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (route.serviceType != "1") {
-                                            BasicText(
-                                                stringResource(R.string.service_n, route.serviceType),
-                                                style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
-                                            )
+                                    LivePulseDot(active = !model.refreshing, size = 5.5.dp, color = theme.liveGreen)
+                                    Spacer(Modifier.width(6.dp))
+                                    BasicText(
+                                        stringResource(if (model.refreshing) R.string.live_syncing else R.string.live_now),
+                                        style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, fontWeight = FontWeight.Medium, color = theme.inkSecondary),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (stop.routes.isEmpty()) {
+                            item(key = "sp-stop-loading-or-empty") {
+                                if (model.refreshing) {
+                                    SpatialDeckColumn(cornerRadius = 26.dp) {
+                                        repeat(4) { i ->
+                                            if (i > 0) SpatialInsetHairline(startIndent = 72.dp)
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                ShimmerBox(width = 56.dp, height = 28.dp, radius = 12.dp)
+                                                Spacer(Modifier.width(12.dp))
+                                                ShimmerBox(width = 140.dp, height = 16.dp, radius = 6.dp)
+                                                Spacer(Modifier.weight(1f))
+                                                ShimmerBox(width = 44.dp, height = 22.dp, radius = 7.dp)
+                                            }
                                         }
                                     }
-                                    Spacer(Modifier.width(10.dp))
-                                    SpatialEtaReadout(state = state, etas = etas, accentColor = accent) {
-                                        model.help = it
+                                } else {
+                                    EmptyStateCard(Glyphs.bus, stringResource(R.string.spatial_no_routes_stop))
+                                }
+                            }
+                        } else {
+                            if (allFailed) {
+                                item(key = "sp-stop-fail") {
+                                    Box(Modifier.padding(bottom = 10.dp)) {
+                                        FailLine { model.refresh() }
+                                    }
+                                }
+                            }
+                            item(key = "sp-stop-board-${stop.key}") {
+                                SpatialDeckColumn(cornerRadius = 28.dp) {
+                                    stop.routes.forEachIndexed { idx, route ->
+                                        if (idx > 0) SpatialInsetHairline(startIndent = 78.dp)
+                                        val state = model.etaState[route.key] ?: route.state
+                                        val etas = model.etaSlots[route.key] ?: route.etas
+                                        val accent = spatialOperatorColor(route.co, theme.accent)
+                                        val hasBusLogo = route.co.isNotBlank() && route.co != "LRT" && route.co != "MTR"
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable(remember { MutableInteractionSource() }, null) {
+                                                    model.openRoute(route)
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(
+                                                Modifier.width(60.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                            ) {
+                                                SpatialRouteSquircle(
+                                                    code = route.route,
+                                                    accentColor = accent,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                                if (hasBusLogo) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                    OperatorMark(route.co, theme.inkSecondary, 9.5.dp)
+                                                }
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                BasicText(
+                                                    if (route.dest.isNotBlank()) stringResource(R.string.bound_to, route.dest) else route.co,
+                                                    style = TextStyle(fontSize = (15f * Ink.effectiveScale).sp, fontWeight = FontWeight.SemiBold, color = theme.ink),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (route.serviceType != "1") {
+                                                    Spacer(Modifier.height(2.dp))
+                                                    BasicText(
+                                                        stringResource(R.string.service_n, route.serviceType),
+                                                        style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            SpatialEtaReadout(state = state, etas = etas, accentColor = accent) {
+                                                model.help = it
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -304,7 +304,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
         else -> RootStage.Main
     }
     val uiReorg = Ink.uiReorg
-    val edgeToEdge = Ink.isLiquidGlass || (uiReorg && stage != RootStage.Rail)
+    val edgeToEdge = Ink.isLiquidGlass || uiReorg
     val popupOverlay = rememberGlassPopupOverlayController()
     LiquidGlassRootScene(Modifier.fillMaxSize(), popupController = popupOverlay) {
         GaiEnergyField()
@@ -355,7 +355,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
                 when (current) {
                     RootStage.Detail -> if (uiReorg) SpatialRouteDetailPane(model, Modifier.fillMaxSize()) else RouteDetailPane(model, Modifier.fillMaxSize())
                     RootStage.Stop -> if (uiReorg) SpatialStopBoardPane(model) else BoardPane(model)
-                    RootStage.Rail -> RailPane(model, Modifier.fillMaxSize())
+                    RootStage.Rail -> if (uiReorg) SpatialRailPane(model, Modifier.fillMaxSize()) else RailPane(model, Modifier.fillMaxSize())
                     RootStage.Main -> if (uiReorg) SpatialMainShell(model) else MainShell(model)
                 }
             }
@@ -377,6 +377,7 @@ private fun RootInner(model: AppModel, dark: Boolean) {
             model.rail != null -> model.closeRail()
             model.widgetSizes -> model.widgetSizes = false
             model.widgetPage -> model.widgetPage = false
+            model.showSettings && model.settingsSection != null -> model.settingsSection = null
             model.showSettings -> model.closeSettings()
             model.showMap -> model.closeMap()
             spatialSearchOpen -> model.select(Tab.Bus)

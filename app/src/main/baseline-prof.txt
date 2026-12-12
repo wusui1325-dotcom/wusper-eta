@@ -49,4 +49,7 @@ Lcom/wusper/eta/ui/SpatialShellKt;
 Lcom/wusper/eta/ui/SpatialHomeKt;
 Lcom/wusper/eta/ui/SpatialPanesKt;
 Lcom/wusper/eta/ui/SpatialDetailKt;
+Lcom/wusper/eta/ui/SpatialRailKt;
+Lcom/wusper/eta/data/TransitLocale;
+Lcom/wusper/eta/data/ZhConvert;
 

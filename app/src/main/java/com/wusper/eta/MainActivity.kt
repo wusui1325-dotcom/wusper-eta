@@ -69,14 +69,19 @@ class MainActivity : ComponentActivity() {
         val onboardingDone = UiPrefs.onboardingDone(this)
         val waitStart = SystemClock.elapsedRealtime()
         val early = Boot.snapshotNow()
-            ?: if (SnapshotStore.hasCache(this)) (Boot.awaitBoard(12L) ?: SnapshotStore.read(this)) else null
+            ?: if (SnapshotStore.hasCache(this)) Boot.awaitBoard(3L) else null
         val waitMs = SystemClock.elapsedRealtime() - waitStart
         val board = early ?: centralBoard()
 
         val existing = held
         val model = existing ?: AppModel(board, onboardingDone = onboardingDone).also {
             it.bootAt = android.os.Process.getStartElapsedRealtime()
-            it.pendingBootSnapshot = false
+            it.pendingBootSnapshot = early == null && SnapshotStore.hasCache(this)
+            pendingSettingsSection?.let { section ->
+                it.showSettings = true
+                it.settingsSection = section
+                pendingSettingsSection = null
+            }
             held = it
         }
         model.boardWaitMs = waitMs
@@ -99,9 +104,12 @@ class MainActivity : ComponentActivity() {
 
         model.openWidget(intent)
         model.splashReady = true
-        // Kick GPS + live ETA network wave BEFORE setContent so requests fly in parallel with Frame-0 layout.
-        model.start(applicationContext)
+        // Paint Frame 0 FIRST so LocationManager IPC and network coroutine launches NEVER stall first draw!
         setContent { Root(model) }
+        val appCtx = applicationContext
+        window.decorView.post {
+            model.start(appCtx)
+        }
 
         val observer = window.decorView.viewTreeObserver
         observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -155,5 +163,16 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val TAG = "WusperETA"
         private var held: AppModel? = null
+        private var pendingSettingsSection: String? = null
+
+        /** Drops cached model & language-bound snapshots so recreate() rebuilds all transit names in the new language. */
+        fun resetForLanguage(context: Context, reopenSettingsSection: String? = null) {
+            pendingSettingsSection = reopenSettingsSection
+            held?.onBackground()
+            held?.close()
+            held = null
+            Boot.clearForLanguage()
+            SnapshotStore.clear(context.applicationContext)
+        }
     }
 }

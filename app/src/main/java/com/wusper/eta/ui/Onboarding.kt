@@ -302,11 +302,12 @@ private fun LanguageStep() {
         ) {
             if (current != UiPrefs.HANT) {
                 UiPrefs.setLanguage(context, UiPrefs.HANT)
+                com.wusper.eta.MainActivity.resetForLanguage(context)
                 (context as? Activity)?.recreate()
             }
         }
         WizardOptionCard(
-            title = "簡体中文",
+            title = "简体中文",
             subtitle = "简体中文界面",
             selected = current == UiPrefs.HANS,
             leading = {
@@ -315,6 +316,7 @@ private fun LanguageStep() {
         ) {
             if (current != UiPrefs.HANS) {
                 UiPrefs.setLanguage(context, UiPrefs.HANS)
+                com.wusper.eta.MainActivity.resetForLanguage(context)
                 (context as? Activity)?.recreate()
             }
         }
@@ -328,6 +330,7 @@ private fun LanguageStep() {
         ) {
             if (current != UiPrefs.EN) {
                 UiPrefs.setLanguage(context, UiPrefs.EN)
+                com.wusper.eta.MainActivity.resetForLanguage(context)
                 (context as? Activity)?.recreate()
             }
         }
@@ -601,7 +604,7 @@ private fun CompletionStep() {
     val onAccent = Ink.onAccent
 
     val langLabel = when (UiPrefs.language(context)) {
-        UiPrefs.HANS -> "簡体中文"
+        UiPrefs.HANS -> "简体中文"
         UiPrefs.EN -> "English"
         else -> "繁體中文"
     }
