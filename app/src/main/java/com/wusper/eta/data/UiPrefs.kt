@@ -172,7 +172,7 @@ object UiPrefs {
             return emptyList()
         }
         val seen = LinkedHashSet<String>()
-        return buildList {
+        return BusLocale.localizeFavs(buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val rawId = o.optString("id")
@@ -210,7 +210,7 @@ object UiPrefs {
                     ),
                 )
             }
-        }
+        })
     }
 
     fun setSavedRoutes(context: Context, routes: List<FavRoute>) {
@@ -244,7 +244,7 @@ object UiPrefs {
             return emptyList()
         }
         val seen = LinkedHashSet<String>()
-        return buildList {
+        return BusLocale.localizeFavs(buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val id = o.optString("id")
@@ -267,7 +267,7 @@ object UiPrefs {
                     ),
                 )
             }
-        }
+        })
     }
 
     fun setRecentRoutes(context: Context, routes: List<FavRoute>) {

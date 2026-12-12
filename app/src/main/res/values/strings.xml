@@ -208,13 +208,16 @@
     <string name="bg_custom_sub">從相簿選擇自訂照片作為背景</string>
     <string name="bg_custom_ready">已套用裝置照片（點按可更換）</string>
     <string name="bg_none">純淨畫布</string>
-    <string name="ob_step_4_tag">步驟 4 / 5 · 背景圖片</string>
+    <string name="ob_step_4_tag">第 4 步 · 界面邏輯</string>
+    <string name="ob_step_5_tag">第 5 步 · 背景圖片</string>
+    <string name="ob_layout_title">選擇界面邏輯</string>
+    <string name="ob_layout_sub">經典列表或焦點空間編排，稍後仍可在設定中更改</string>
     <string name="ob_bg_title">選擇背景圖片</string>
     <string name="ob_bg_sub">預設每次開啟隨機呈現兩張內建原畫質背景，也可改用裝置相簿照片</string>
 
     <string name="layout_section">界面邏輯</string>
     <string name="layout_classic">經典</string>
-    <string name="layout_classic_sub">熟悉嘅傳統列表與底部導覽編排</string>
+    <string name="layout_classic_sub">熟悉的傳統列表與底部導覽編排</string>
     <string name="layout_focus">焦點</string>
     <string name="layout_focus_sub">iOS 26 空間重構：浮動雙島、首班大卡、按站群組與全屏地圖抽屜</string>
 

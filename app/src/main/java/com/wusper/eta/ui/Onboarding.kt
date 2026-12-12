@@ -85,7 +85,7 @@ import kotlin.math.sin
 
 @Composable
 fun OnboardingWizard(model: AppModel) {
-    val step = model.onboardingStep.coerceIn(0, 4)
+    val step = model.onboardingStep.coerceIn(0, 5)
     val popupOverlay = rememberGlassPopupOverlayController()
 
     val bgColor by animateColorAsState(
@@ -128,7 +128,7 @@ fun OnboardingWizard(model: AppModel) {
                     BasicText("Wusper ETA", style = Ink.title)
                 }
                 Spacer(Modifier.weight(1f))
-                StepDots(current = step, total = 5)
+                StepDots(current = step, total = 6)
             }
 
             Spacer(Modifier.height(20.dp))
@@ -158,7 +158,8 @@ fun OnboardingWizard(model: AppModel) {
                     0 -> LanguageStep()
                     1 -> ThemeStep()
                     2 -> DesignStep()
-                    3 -> BackgroundStep()
+                    3 -> LayoutStep()
+                    4 -> BackgroundStep()
                     else -> CompletionStep()
                 }
             }
@@ -180,11 +181,11 @@ fun OnboardingWizard(model: AppModel) {
                     }
                 }
                 WizardPrimaryButton(
-                    label = stringResource(if (step < 4) R.string.ob_next else R.string.ob_start),
-                    icon = if (step < 4) Glyphs.arrowRight else Glyphs.sparkle,
+                    label = stringResource(if (step < 5) R.string.ob_next else R.string.ob_start),
+                    icon = if (step < 5) Glyphs.arrowRight else Glyphs.sparkle,
                     modifier = Modifier.weight(if (step > 0) 0.64f else 1f),
                 ) {
-                    if (step < 4) {
+                    if (step < 5) {
                         model.onboardingStep = step + 1
                     } else {
                         model.completeOnboarding()
@@ -483,6 +484,46 @@ private fun DesignStep() {
     }
 }
 
+
+@Composable
+private fun LayoutStep() {
+    val context = LocalContext.current
+    val current = Ink.uiReorg
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StepHeading(
+            icon = Glyphs.spatialLayout,
+            stepTag = stringResource(R.string.ob_step_4_tag),
+            title = stringResource(R.string.ob_layout_title),
+            subtitle = stringResource(R.string.ob_layout_sub),
+        )
+        Spacer(Modifier.height(6.dp))
+        WizardOptionCard(
+            title = stringResource(R.string.layout_classic),
+            subtitle = stringResource(R.string.layout_classic_sub),
+            selected = !current,
+            recommended = true,
+            leading = { DesignIconBadge(Glyphs.design, !current) },
+        ) {
+            if (current) UiPrefs.setUiReorg(context, false)
+        }
+        WizardOptionCard(
+            title = stringResource(R.string.layout_focus),
+            subtitle = stringResource(R.string.layout_focus_sub),
+            selected = current,
+            leading = { DesignIconBadge(Glyphs.spatialLayout, current) },
+        ) {
+            if (!current) UiPrefs.setUiReorg(context, true)
+        }
+        Spacer(Modifier.height(4.dp))
+        LiveMiniPreviewCard()
+    }
+}
+
 @Composable
 private fun BackgroundStep() {
     val context = LocalContext.current
@@ -494,7 +535,7 @@ private fun BackgroundStep() {
     ) {
         StepHeading(
             icon = Glyphs.photo,
-            stepTag = stringResource(R.string.ob_step_4_tag),
+            stepTag = stringResource(R.string.ob_step_5_tag),
             title = stringResource(R.string.ob_bg_title),
             subtitle = stringResource(R.string.ob_bg_sub),
         )
@@ -623,6 +664,7 @@ private fun CompletionStep() {
         DesignStyle.Material -> stringResource(R.string.design_material)
         DesignStyle.LiquidGlass -> stringResource(R.string.design_liquid_glass)
     }
+    val layoutLabel = stringResource(if (Ink.uiReorg) R.string.layout_focus else R.string.layout_classic)
     val bgLabel = when (Ink.liquidBgMode) {
         LiquidBgMode.Random -> stringResource(R.string.bg_random)
         LiquidBgMode.Crystal -> stringResource(R.string.bg_crystal)
@@ -756,6 +798,7 @@ private fun CompletionStep() {
                 SummaryRow(Glyphs.language, stringResource(R.string.language), langLabel)
                 SummaryRow(Glyphs.palette, stringResource(R.string.theme_section), themeLabel)
                 SummaryRow(Glyphs.design, stringResource(R.string.design_section), designLabel)
+                SummaryRow(Glyphs.spatialLayout, stringResource(R.string.layout_section), layoutLabel)
                 SummaryRow(Glyphs.photo, stringResource(R.string.bg_section), bgLabel)
             }
         }

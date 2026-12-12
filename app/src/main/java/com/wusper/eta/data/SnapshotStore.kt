@@ -23,6 +23,7 @@ object SnapshotStore {
         try {
             File(context.filesDir, BIN_FILE).delete()
             File(context.filesDir, FILE).delete()
+            UiPrefs.setSnapshotLang(context, "")
         } catch (_: Exception) {
         }
     }

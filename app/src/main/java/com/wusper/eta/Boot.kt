@@ -13,6 +13,7 @@ import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.MtrIndex
 import com.wusper.eta.data.Snapshot
 import com.wusper.eta.data.SnapshotStore
+import com.wusper.eta.data.BusLocale
 import com.wusper.eta.data.TransitApi
 import com.wusper.eta.data.UiPrefs
 import com.wusper.eta.data.centralBoard
@@ -55,6 +56,9 @@ class Boot : ContentProvider() {
 
             try {
                 TransitApi.warmClient()
+                BusLocale.ensureLoaded()
+                savedRoutes = savedRoutes?.let { BusLocale.localizeFavs(it) }
+                recentRoutes = recentRoutes?.let { BusLocale.localizeFavs(it) }
             } catch (_: Throwable) {
             }
 
@@ -134,6 +138,9 @@ class Boot : ContentProvider() {
             snapshot = null
             fromCache = false
             index = null
+            savedRoutes = null
+            routeFav = null
+            recentRoutes = null
         }
 
         /** Returns immediately without blocking the main thread if still loading. */

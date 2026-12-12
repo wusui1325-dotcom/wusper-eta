@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import com.wusper.eta.ui.Glyphs
 import com.wusper.eta.ui.capsuleDragPageOffset
 
+import com.wusper.eta.data.BusLocale
+import com.wusper.eta.data.UiPrefs
+import com.wusper.eta.data.TransitLocale
 import com.wusper.eta.data.AlongStop
 import com.wusper.eta.data.Stop
 import com.wusper.eta.data.resolveStopFares
@@ -506,6 +509,69 @@ class LogicTest {
         assertTrue(clean.stops[0].routes[0].etas.isEmpty())
         assertTrue(clean.mtr[0].lines[0].up.isEmpty())
         assertTrue(clean.mtr[0].lines[0].down.isEmpty())
+    }
+
+    @Test
+    fun busLocaleResolvesEnglishFromCatalog() {
+        BusLocale.resetForTest()
+        BusLocale.seedForTest(
+            routeKeys = mapOf(
+                "KMB|101|O|1" to Triple("堅尼地城", "坚尼地城", "KENNEDY TOWN"),
+            ),
+            stops = mapOf(
+                "KMB|STOP1" to Triple("置地廣場", "置地广场", "THE LANDMARK"),
+            ),
+            texts = mapOf(
+                "德輔道中" to Triple("德輔道中", "德辅道中", "DES VOEUX ROAD CENTRAL"),
+            ),
+        )
+        val prev = TransitLocale.currentLang
+        try {
+            TransitLocale.currentLang = UiPrefs.EN
+            assertEquals("KENNEDY TOWN", BusLocale.localizeDest("KMB", "101", "O", "1", "堅尼地城"))
+            assertEquals("THE LANDMARK", BusLocale.localizeStop("KMB", "STOP1", "置地廣場"))
+            assertEquals("DES VOEUX ROAD CENTRAL", BusLocale.localizeText("德輔道中"))
+
+            TransitLocale.currentLang = UiPrefs.HANS
+            assertEquals("坚尼地城", BusLocale.localizeDest("KMB", "101", "O", "1", "堅尼地城"))
+            assertEquals("置地广场", BusLocale.localizeStop("KMB", "STOP1", "置地廣場"))
+
+            TransitLocale.currentLang = UiPrefs.HANT
+            assertEquals("堅尼地城", BusLocale.localizeDest("KMB", "101", "O", "1", "堅尼地城"))
+        } finally {
+            TransitLocale.currentLang = prev
+            BusLocale.resetForTest()
+        }
+    }
+
+    @Test
+    fun busLocaleRelocalizesFavoriteHeadsigns() {
+        BusLocale.resetForTest()
+        BusLocale.seedForTest(
+            routeKeys = mapOf("KMB|101|O|1" to Triple("堅尼地城", "坚尼地城", "KENNEDY TOWN")),
+            stops = mapOf("KMB|S1" to Triple("置地廣場", "置地广场", "THE LANDMARK")),
+        )
+        val fav = FavRoute(
+            id = "stop|bus|KMB|101|O|1||S1",
+            title = "101",
+            dest = "堅尼地城",
+            stopName = "置地廣場",
+            co = "KMB",
+            route = "101",
+            dir = "O",
+            serviceType = "1",
+            stopId = "S1",
+        )
+        val prev = TransitLocale.currentLang
+        try {
+            TransitLocale.currentLang = UiPrefs.EN
+            val en = BusLocale.localizeFav(fav)
+            assertEquals("KENNEDY TOWN", en.dest)
+            assertEquals("THE LANDMARK", en.stopName)
+        } finally {
+            TransitLocale.currentLang = prev
+            BusLocale.resetForTest()
+        }
     }
 
 }

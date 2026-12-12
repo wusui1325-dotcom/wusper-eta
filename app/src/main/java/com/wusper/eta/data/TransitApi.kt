@@ -16,6 +16,7 @@ import org.json.JSONObject
 
 class TransitApi {
     suspend fun nearby(lat: Double, lng: Double, radius: Int): NearbyPage = withContext(Dispatchers.IO) {
+        BusLocale.ensureLoaded()
         val url = "$WUSPER/nearby-routes?lat=$lat&lng=$lng&radius_m=$radius&include_gmb=1"
         val rows = JSONObject(get(url)).optJSONArray("routes")
         NearbyPage(group(rows), boundsOf(rows))
@@ -105,7 +106,15 @@ class TransitApi {
                                 route = code,
                                 dir = r.str("dir"),
                                 serviceType = r.str("service_type").ifBlank { "1" },
-                                dest = TransitLocale.pickJson(r, "dest"),
+                                dest = BusLocale.localizeDest(
+                                    co = r.str("co"),
+                                    route = code,
+                                    dir = r.str("dir"),
+                                    serviceType = r.str("service_type").ifBlank { "1" },
+                                    fallbackTc = r.str("dest_tc").ifBlank { r.str("dest") },
+                                    fallbackSc = r.str("dest_sc"),
+                                    fallbackEn = r.str("dest_en"),
+                                ),
                                 stopId = "",
                                 routeId = r.str("route_id"),
                                 region = r.str("region"),
@@ -410,9 +419,23 @@ class TransitApi {
                     route = code,
                     dir = dir,
                     serviceType = row.str("service_type").ifBlank { "1" },
-                    dest = TransitLocale.pickJson(row, "dest"),
+                    dest = BusLocale.localizeDest(
+                        co = co,
+                        route = code,
+                        dir = dir,
+                        serviceType = row.str("service_type").ifBlank { "1" },
+                        fallbackTc = row.str("dest_tc").ifBlank { row.str("dest") },
+                        fallbackSc = row.str("dest_sc"),
+                        fallbackEn = row.str("dest_en"),
+                    ),
                     stopId = id,
-                    stopName = TransitLocale.pickJson(row, "stop_name", fallback = id),
+                    stopName = BusLocale.localizeStop(
+                        co = co,
+                        stopId = id,
+                        fallbackTc = row.str("stop_name_tc").ifBlank { row.str("stop_name") },
+                        fallbackSc = row.str("stop_name_sc"),
+                        fallbackEn = row.str("stop_name_en"),
+                    ),
                     routeId = row.str("route_id"),
                     region = row.str("region"),
                     meters = meters,
@@ -440,9 +463,15 @@ class TransitApi {
                     key = key,
                     co = co,
                     id = id,
-                    name = TransitLocale.pickJson(row, "stop_name", fallback = id),
+                    name = BusLocale.localizeStop(
+                        co = co,
+                        stopId = id,
+                        fallbackTc = row.str("stop_name_tc").ifBlank { row.str("stop_name") },
+                        fallbackSc = row.str("stop_name_sc"),
+                        fallbackEn = row.str("stop_name_en"),
+                    ),
                     meters = meters,
-                    nameEn = row.str("stop_name_en"),
+                    nameEn = row.str("stop_name_en").ifBlank { row.str("stop_name_tc") },
                 )
             }
             val route = Route(
@@ -450,7 +479,15 @@ class TransitApi {
                 route = code,
                 dir = row.str("dir"),
                 serviceType = row.str("service_type").ifBlank { "1" },
-                dest = TransitLocale.pickJson(row, "dest"),
+                dest = BusLocale.localizeDest(
+                    co = co,
+                    route = code,
+                    dir = row.str("dir"),
+                    serviceType = row.str("service_type").ifBlank { "1" },
+                    fallbackTc = row.str("dest_tc").ifBlank { row.str("dest") },
+                    fallbackSc = row.str("dest_sc"),
+                    fallbackEn = row.str("dest_en"),
+                ),
                 stopId = id,
                 routeId = row.str("route_id"),
                 region = row.str("region"),
@@ -488,7 +525,15 @@ class TransitApi {
                 route = code,
                 dir = row.str("dir"),
                 serviceType = row.str("service_type").ifBlank { "1" },
-                dest = TransitLocale.pickJson(row, "dest"),
+                dest = BusLocale.localizeDest(
+                    co = co,
+                    route = code,
+                    dir = row.str("dir"),
+                    serviceType = row.str("service_type").ifBlank { "1" },
+                    fallbackTc = row.str("dest_tc").ifBlank { row.str("dest") },
+                    fallbackSc = row.str("dest_sc"),
+                    fallbackEn = row.str("dest_en"),
+                ),
                 stopId = stopId,
                 routeId = row.str("route_id"),
                 region = row.str("region"),
