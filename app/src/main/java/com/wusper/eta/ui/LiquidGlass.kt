@@ -397,7 +397,7 @@ object LiquidBgCache {
     fun resolveMaxDim(context: Context, isGlass: Boolean): Int {
         val metrics = context.resources.displayMetrics
         val screenMax = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
-        return if (isGlass) minOf(1440, screenMax) else minOf(1200, screenMax)
+        return minOf(1080, screenMax)
     }
 
     fun cacheKeyFor(
@@ -479,7 +479,7 @@ object LiquidBgCache {
             val opts = BitmapFactory.Options().apply {
                 inScaled = false
                 inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
             buildLoadedBg(bmp, needFrosted = needFrosted)
@@ -548,7 +548,7 @@ object LiquidBgCache {
             }
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             val bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
             applyExifOrientation(file.absolutePath, bmp)
@@ -558,7 +558,7 @@ object LiquidBgCache {
     private fun buildLoadedBg(sharpBmp: Bitmap, needFrosted: Boolean = true): LoadedLiquidBg {
         val luma = computeAverageLuminance(sharpBmp)
         val frostedBmp = if (needFrosted) {
-            createFrostedBitmap(sharpBmp, maxSide = 240, blurRadius = 4)
+            createFrostedBitmap(sharpBmp, maxSide = 160, blurRadius = 3)
         } else {
             // Standard mode only draws the sharp wallpaper; keep a tiny placeholder to satisfy the data class.
             Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
@@ -917,6 +917,7 @@ private fun FrostedBackdropRecorder(
 
     SideEffect {
         if (!frostedState.isFrosted) frostedState.isFrosted = true
+        if (frostedState.layerScale != 0.25f) frostedState.layerScale = 0.25f
         if (frostedState.surfaceColor != palette.stage) frostedState.surfaceColor = palette.stage
         if (frostedState.isDark != palette.isDark) frostedState.isDark = palette.isDark
     }
@@ -947,8 +948,11 @@ private fun FrostedBackdropRecorder(
             .drawBehind {
                 val layer = frostedState.layer
                 if (size.width < 1f || size.height < 1f || layer.isReleased) return@drawBehind
-                val wPx = size.width.roundToInt().coerceIn(1, 4096)
-                val hPx = size.height.roundToInt().coerceIn(1, 4096)
+                val fullW = size.width.roundToInt().coerceIn(1, 4096)
+                val fullH = size.height.roundToInt().coerceIn(1, 4096)
+                val layerScale = 0.25f
+                val wPx = (fullW * layerScale).roundToInt().coerceIn(32, 1024)
+                val hPx = (fullH * layerScale).roundToInt().coerceIn(32, 1024)
                 val canReuse = recordCache.hasRecorded &&
                     frostedState.hasContent &&
                     recordCache.w == wPx &&
@@ -956,6 +960,7 @@ private fun FrostedBackdropRecorder(
                     recordCache.key == backdropKey
                 if (canReuse) return@drawBehind
 
+                frostedState.layerScale = wPx.toFloat() / fullW.toFloat()
                 val recorded = recordLayerSafe(layer, wPx, hPx) {
                     if (frostedBitmap != null) {
                         val bw = frostedBitmap.width.toFloat().coerceAtLeast(1f)
@@ -1136,9 +1141,11 @@ fun rememberLiquidPress(pressed: Boolean, downScale: Float = 0.98f): Float {
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 26.dp,
+    cornersDp: FloatArray? = null,
     preset: GlassStylePreset? = null,
     tinted: Boolean = false,
     tintedColor: Color = LiquidGlassTokens.accentSolid,
+    tint: Float? = null,
     blur: Float = 0f,
     elevation: Dp = 10.dp,
     /** Enable spring touch-swell physics on directly clickable cards (keep false on static containers). */
@@ -1149,7 +1156,7 @@ fun LiquidGlassCard(
     val palette = LocalLiquidGlassPalette.current
     val frostedBackdrop = LocalLiquidFrostedBackdrop.current ?: LocalGlassBackdrop.current
     val isCustom = Ink.liquidBgMode == LiquidBgMode.Custom
-    val resolvedTint = preset?.tint ?: when {
+    val resolvedTint = tint ?: preset?.tint ?: when {
         tinted -> 0.56f
         palette.isDark -> if (isCustom) 0.36f else 0.28f
         else -> if (isCustom) 0.30f else 0.22f
@@ -1169,6 +1176,7 @@ fun LiquidGlassCard(
             tint = resolvedTint,
             blur = blur,
             cornerRadius = cornerRadius,
+            cornersDp = cornersDp,
             live = false,
             mirrorEnabled = false,
             elevation = elevation,

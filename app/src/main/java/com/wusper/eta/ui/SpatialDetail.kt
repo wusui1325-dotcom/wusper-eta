@@ -289,24 +289,14 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
             }
         }
 
-        // 3. Overlapping iOS 26 Elevated Frosted Apple Maps Sheet (never bleeds home wallpaper over Google Map!)
-        val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
+        // 3. Overlapping iOS 26 Liquid Glass / Elevated Apple Maps Sheet
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = (mapHeight - sheetOverlap).coerceAtLeast(156.dp)),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .shadow(22.dp, SpatialSheet32, clip = false)
-                    .clip(SpatialSheet32)
-                    .background(sheetBg)
-                    .border(
-                        width = 0.9.dp,
-                        color = if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
-                        shape = SpatialSheet32,
-                    ),
+            SpatialGlassSheet(
+                modifier = Modifier.fillMaxSize(),
             ) {
                 // Interactive iOS Sheet Grabber (tap to smoothly expand/collapse map!)
                 Box(
@@ -321,7 +311,13 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
                             .width(42.dp)
                             .height(4.5.dp)
                             .clip(PillShape)
-                            .background(theme.inkSecondary.copy(alpha = 0.36f)),
+                            .background(
+                                if (theme.isGlass) {
+                                    Color.White.copy(alpha = if (theme.isDark) 0.36f else 0.72f)
+                                } else {
+                                    theme.inkSecondary.copy(alpha = 0.36f)
+                                },
+                            ),
                     )
                 }
 
@@ -348,8 +344,8 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
                     Box(
                         Modifier
                             .clip(PillShape)
-                            .background(theme.wellBg)
-                            .border(0.6.dp, theme.hairline, PillShape)
+                            .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f) else theme.wellBg)
+                            .border(0.75.dp, if (theme.isGlass) theme.rimLight else theme.hairline, PillShape)
                             .clickable(remember { MutableInteractionSource() }, null) { mapExpanded = !mapExpanded }
                             .padding(horizontal = 9.dp, vertical = 4.dp),
                     ) {
@@ -362,8 +358,8 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
                     Row(
                         modifier = Modifier
                             .clip(PillShape)
-                            .background(theme.wellBg)
-                            .border(0.6.dp, theme.hairline, PillShape)
+                            .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f) else theme.wellBg)
+                            .border(0.75.dp, if (theme.isGlass) theme.rimLight else theme.hairline, PillShape)
                             .clickable(remember { MutableInteractionSource() }, null) { model.refresh() }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -697,8 +693,22 @@ private fun SpatialDetailStopRow(
                         .size(32.dp)
                         .graphicsLayer { scaleX = favPop.value; scaleY = favPop.value }
                         .clip(CircleShape)
-                        .background(if (saved) accent else theme.wellBg)
-                        .border(0.7.dp, if (saved) Color.White.copy(alpha = 0.34f) else theme.hairline, CircleShape)
+                        .background(
+                            when {
+                                saved -> accent
+                                theme.isGlass -> Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f)
+                                else -> theme.wellBg
+                            },
+                        )
+                        .border(
+                            0.75.dp,
+                            when {
+                                saved -> Color.White.copy(alpha = 0.42f)
+                                theme.isGlass -> theme.rimLight
+                                else -> theme.hairline
+                            },
+                            CircleShape,
+                        )
                         .clickable(remember(stop.seq, stop.id) { MutableInteractionSource() }, null, onClick = onToggleFav),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -777,8 +787,8 @@ private fun SpatialDetailStopRow(
                             .weight(1f)
                             .padding(bottom = 12.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(theme.wellBg)
-                        .border(0.7.dp, theme.hairline, RoundedCornerShape(18.dp))
+                        .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.10f else 0.40f) else theme.wellBg)
+                        .border(0.8.dp, if (theme.isGlass) theme.rimLight else theme.hairline, RoundedCornerShape(18.dp))
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -163,6 +164,66 @@ internal val SpatialSquircle14 = RoundedCornerShape(14.dp)
 internal val SpatialCard28 = RoundedCornerShape(28.dp)
 internal val SpatialCard24 = RoundedCornerShape(24.dp)
 internal val SpatialSheet32 = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+
+/**
+ * Focus Design overlapping 32dp top-rounded detail sheet:
+ * - In Liquid Glass mode (`theme.isGlass`): renders a genuine AGSL refracting [LiquidGlassCard]
+ *   with top-only 32dp corners (`cornersDp = floatArrayOf(32f, 32f, 0f, 0f)`), luminous specular
+ *   top rim highlight, and a subtle readability veil so stop lists, ETAs, and exits remain crisp.
+ * - In other styles: renders the elevated translucent Apple Maps sheet unchanged.
+ */
+@Composable
+internal fun SpatialGlassSheet(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val theme = rememberSpatialTheme()
+    if (theme.isGlass) {
+        val topCorners = remember { floatArrayOf(32f, 32f, 0f, 0f) }
+        val veilColor = if (theme.isDark) Color(0x520B101B) else Color(0x54FFFFFF)
+        val topRimBrush = remember(theme.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (theme.isDark) 0.34f else 0.88f),
+                    Color.White.copy(alpha = if (theme.isDark) 0.08f else 0.22f),
+                    Color.Transparent,
+                ),
+            )
+        }
+        LiquidGlassCard(
+            modifier = modifier,
+            cornerRadius = 32.dp,
+            cornersDp = topCorners,
+            tint = if (theme.isDark) 0.44f else 0.40f,
+            elevation = 22.dp,
+            contentAlignment = Alignment.TopStart,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(SpatialSheet32)
+                    .background(veilColor)
+                    .border(width = 0.9.dp, brush = topRimBrush, shape = SpatialSheet32),
+                content = content,
+            )
+        }
+        return
+    }
+    val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
+    Column(
+        modifier = modifier
+            .shadow(22.dp, SpatialSheet32, clip = false)
+            .clip(SpatialSheet32)
+            .background(sheetBg)
+            .border(
+                width = 0.9.dp,
+                color = if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
+                shape = SpatialSheet32,
+            ),
+        content = content,
+    )
+}
+
 
 /**
  * Primary iOS 26 Spatial Deck container:

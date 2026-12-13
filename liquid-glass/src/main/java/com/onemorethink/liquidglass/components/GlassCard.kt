@@ -34,6 +34,7 @@ fun GlassCard(
     tint: Float? = preset?.tint,
     blur: Float = preset?.blur ?: 3f,
     cornerRadius: Dp = 28.dp,
+    cornersDp: FloatArray? = null,
     live: Boolean = false,
     mirrorEnabled: Boolean = true,
     elevation: Dp = 24.dp,
@@ -56,7 +57,16 @@ fun GlassCard(
             if (elevation > 0.dp) {
                 Modifier.shadow(
                     elevation = elevation,
-                    shape = RoundedCornerShape(cornerRadius),
+                    shape = if (cornersDp != null && cornersDp.size == 4) {
+                        RoundedCornerShape(
+                            topStart = cornersDp[0].dp,
+                            topEnd = cornersDp[1].dp,
+                            bottomEnd = cornersDp[2].dp,
+                            bottomStart = cornersDp[3].dp,
+                        )
+                    } else {
+                        RoundedCornerShape(cornerRadius)
+                    },
                     ambientColor = Color.Black.copy(alpha = 0.08f),
                     spotColor = Color.Black.copy(alpha = 0.12f),
                     clip = false,
@@ -70,6 +80,7 @@ fun GlassCard(
         tint = resolvedTint,
         blur = blur,
         cornerRadius = cornerRadius,
+        cornersDp = cornersDp,
         swell = swell,
         pull = pull,
         isButton = false,

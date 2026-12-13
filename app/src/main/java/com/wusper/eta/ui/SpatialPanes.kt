@@ -1231,7 +1231,6 @@ internal fun SpatialStopBoardPane(model: AppModel) {
     val allFailed = stop != null && stop.routes.isNotEmpty() && stop.routes.all { r ->
         (model.etaState[r.key] ?: r.state) == EtaState.Failed
     }
-    val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
 
     Box(
         Modifier
@@ -1340,27 +1339,16 @@ internal fun SpatialStopBoardPane(model: AppModel) {
             ) { model.refresh() }
         }
 
-        // Overlapping 32dp Apple Maps Sheet (or full top-padded sheet when no coordinates)
+        // Overlapping 32dp Liquid Glass / Apple Maps Sheet (or top-padded glass sheet when no coordinates)
         val sheetTop = if (hasCoords) (mapHeight - sheetOverlap).coerceAtLeast(160.dp) else (statusTop + SpatialTopOverlayClearance)
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = sheetTop)
-                .then(
-                    if (hasCoords) {
-                        Modifier
-                            .clip(SpatialSheet32)
-                            .background(sheetBg)
-                            .border(
-                                0.9.dp,
-                                if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
-                                SpatialSheet32,
-                            )
-                    } else {
-                        Modifier
-                    },
-                ),
+                .padding(top = sheetTop),
         ) {
+            SpatialGlassSheet(
+                modifier = Modifier.fillMaxSize(),
+            ) {
             if (hasCoords) {
                 Box(
                     Modifier
@@ -1525,6 +1513,7 @@ internal fun SpatialStopBoardPane(model: AppModel) {
                             }
                         }
                     }
+                }
                 }
             }
         }

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -57,8 +58,10 @@ class GlassBackdropState(
     var sizePx: Size = Size.Zero
     var hasContent: Boolean = false
     var contentVersion: Long = 0L
-    /** True when [layer] holds a pre-blurred frosted bitmap so scroll coordinate hashes can use 2px steps. */
+    /** True when [layer] holds a pre-blurred frosted bitmap so scroll coordinate hashes can use coarse steps. */
     var isFrosted: Boolean = false
+    /** Resolution scale factor of [layer] relative to screen pixels (e.g. 0.25f for frosted backdrops = 16x less VRAM). */
+    var layerScale: Float = 1f
     var surfaceColor by mutableStateOf(Color(0xFFECECEE))
     var isDark by mutableStateOf(false)
     var frameTick by mutableLongStateOf(0L)
@@ -467,7 +470,17 @@ fun DrawScope.drawGlassLens(
     val devW = (spec.canvasWidthDp * density).roundToInt().coerceIn(2, 4096)
     val devH = (spec.canvasHeightDp * density).roundToInt().coerceIn(2, 4096)
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null && !lensLayer.isReleased) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lensLayer.isReleased) {
+        val useFast = GlassEngineShader.canUseFastShader(spec)
+        val activeShader = if (useFast) {
+            runCatching { GlassEngineShader.acquireFast() }.getOrNull() ?: shader
+        } else {
+            shader ?: runCatching { GlassEngineShader.acquire() }.getOrNull()
+        }
+        if (activeShader == null) {
+            drawGlassLensFallback(spec, padLeftPx, padTopPx)
+            return
+        }
         val hasDynamicEffects = spec.glow != null ||
             spec.light != null ||
             spec.droplet != null ||
@@ -478,20 +491,24 @@ fun DrawScope.drawGlassLens(
         val relX = if (hasBackdrop) hostOriginInRoot.x - backdrop!!.originInRoot.x - padLeftPx else 0f
         val relY = if (hasBackdrop) hostOriginInRoot.y - backdrop!!.originInRoot.y - padTopPx else 0f
         val backdropVer = if (hasBackdrop) backdrop!!.contentVersion else -1L
-        // Quantize scroll-only coordinate hash to 2px for frosted surfaces (imperceptible under pre-blurred
-        // frosted wallpaper or Gaussian blur, cuts scroll re-records by 2x-4x) and 1px for crisp clear lenses.
+        val backdropScale = if (hasBackdrop) backdrop!!.layerScale.coerceIn(0.1f, 1f) else 1f
+        // Quantize scroll-only coordinate hash to 6px for frosted surfaces (imperceptible under 16dp+
+        // pre-blurred frosted wallpaper, cuts scroll re-records by 6x) and 1px for crisp clear lenses.
         val relQScale = when {
             !hasBackdrop -> 0f
-            backdrop!!.isFrosted || spec.blurDp >= 3f -> 0.5f
+            backdrop!!.isFrosted || spec.blurDp >= 3f -> 1f / 6f
             else -> 1f
         }
         val uniformHash = if (cache != null && !hasDynamicEffects) {
-            computeGlassLensCacheHash(
-                spec = spec,
-                relXHalfPx = 0,
-                relYHalfPx = 0,
-                hasBackdropContent = hasBackdrop,
-                density = density,
+            mixHash(
+                computeGlassLensCacheHash(
+                    spec = spec,
+                    relXHalfPx = 0,
+                    relYHalfPx = 0,
+                    hasBackdropContent = hasBackdrop,
+                    density = density,
+                ),
+                if (useFast) 1L else 0L,
             )
         } else {
             0L
@@ -516,7 +533,7 @@ fun DrawScope.drawGlassLens(
 
         if (!canReuse) {
             try {
-                // Reuse compiled RenderEffect + skip 65 JNI bindUniforms calls whenever only scroll relX/relY changed!
+                // Reuse compiled RenderEffect + skip JNI bindUniforms calls whenever only scroll relX/relY changed!
                 val canReuseEffect = cache != null &&
                     !hasDynamicEffects &&
                     cache.cachedEffect != null &&
@@ -526,9 +543,13 @@ fun DrawScope.drawGlassLens(
                 if (canReuseEffect) {
                     lensLayer.renderEffect = cache!!.cachedEffect
                 } else {
-                    GlassEngineShader.bindUniforms(shader, spec, density)
+                    if (useFast) {
+                        GlassEngineShader.bindFastUniforms(activeShader, spec, density)
+                    } else {
+                        GlassEngineShader.bindUniforms(activeShader, spec, density)
+                    }
                     val effect = RenderEffect
-                        .createRuntimeShaderEffect(shader, "uBack")
+                        .createRuntimeShaderEffect(activeShader, "uBack")
                         .asComposeRenderEffect()
                     lensLayer.renderEffect = effect
                     if (cache != null && !hasDynamicEffects) {
@@ -540,7 +561,14 @@ fun DrawScope.drawGlassLens(
                     drawRect(color = spec.surface.toColor(1f))
                     if (hasBackdrop) {
                         translate(left = -relX, top = -relY) {
-                            drawLayer(backdrop!!.layer)
+                            if (backdropScale != 1f) {
+                                val inv = 1f / backdropScale
+                                scale(scaleX = inv, scaleY = inv, pivot = Offset.Zero) {
+                                    drawLayer(backdrop!!.layer)
+                                }
+                            } else {
+                                drawLayer(backdrop!!.layer)
+                            }
                         }
                     }
                 }

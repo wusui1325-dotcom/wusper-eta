@@ -27,7 +27,8 @@ class Boot : ContentProvider() {
         val ctx = context?.applicationContext ?: return true
         startedAt = SystemClock.elapsedRealtime()
 
-        // Thread 1: Ultra-fast board.bin read (~0.5ms) with zero lock contention.
+        // Thread 1: Ultra-fast board.bin + prefs read at NORM_PRIORITY (never starves Main UI Thread on Frame 0!).
+        // All heavy network/locale/glyph warmups wait until after firstFrameDrawn.
         worker = Thread({
             val began = SystemClock.elapsedRealtime()
             try {
@@ -54,6 +55,13 @@ class Boot : ContentProvider() {
                 ready.countDown()
             }
 
+            // Defer heavy OkHttp/SSL/locale/glyph warmups until after Frame 0 is painted!
+            Thread.currentThread().priority = Thread.MIN_PRIORITY + 1
+            try {
+                firstFrameDrawn.await(350L, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+            }
+
             try {
                 TransitApi.warmClient()
                 BusLocale.ensureLoaded()
@@ -66,17 +74,16 @@ class Boot : ContentProvider() {
             }
 
             try {
-                Thread.currentThread().priority = Thread.MIN_PRIORITY + 1
                 Glyphs.prewarm()
             } catch (_: Exception) {
             }
         }, "wusper-boot-board").apply {
-            priority = Thread.MAX_PRIORITY
+            priority = Thread.NORM_PRIORITY
             start()
         }
 
-        // Thread 2: Parallel wallpaper decode + AGSL shader warm right at t=0ms so Frame 0 has
-        // both wallpaper & shader ready instead of waiting sequentially behind board.bin + prefs!
+        // Thread 2: Parallel tiny fast-shader precompile (<1ms) + RGB_565 wallpaper decode at NORM_PRIORITY.
+        // Heavy 810-line uber-shader precompile is deferred until after Frame 0 is drawn.
         Thread({
             try {
                 val style = UiPrefs.designStyle(ctx)
@@ -84,11 +91,14 @@ class Boot : ContentProvider() {
                 if (style == DesignStyle.LiquidGlass) {
                     Thread({
                         try {
+                            GlassEngineShader.precompileFastForMainThread()
+                            Thread.currentThread().priority = Thread.MIN_PRIORITY + 1
+                            firstFrameDrawn.await(400L, TimeUnit.MILLISECONDS)
                             GlassEngineShader.precompileForMainThread()
                         } catch (_: Throwable) {
                         }
                     }, "wusper-boot-shader").apply {
-                        priority = Thread.MAX_PRIORITY - 1
+                        priority = Thread.NORM_PRIORITY
                         start()
                     }
                 }
@@ -98,7 +108,7 @@ class Boot : ContentProvider() {
             } catch (_: Throwable) {
             }
         }, "wusper-boot-media").apply {
-            priority = Thread.MAX_PRIORITY - 1
+            priority = Thread.NORM_PRIORITY
             start()
         }
         return true
@@ -131,6 +141,15 @@ class Boot : ContentProvider() {
         var fromCache: Boolean = false
         private val boardReady = CountDownLatch(1)
         private val ready = CountDownLatch(1)
+        private val firstFrameDrawn = CountDownLatch(1)
+
+        /** Signals background boot threads that Frame 0 is drawn so deferred warmups may begin. */
+        fun notifyFirstFrameDrawn() {
+            firstFrameDrawn.countDown()
+        }
+
+        /** True once board.bin read has finished (cache hit or miss). */
+        fun boardDone(): Boolean = boardReady.count == 0L
         private var worker: Thread? = null
 
         @Volatile

@@ -365,8 +365,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
             }
         }
 
-        // 3. Overlapping Elevated Apple Maps Sheet
-        val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
+        // 3. Overlapping Liquid Glass / Elevated Apple Maps Sheet
         val sheetTopPad = if (hasCoords) {
             (mapHeight - sheetOverlap).coerceAtLeast(156.dp)
         } else {
@@ -377,17 +376,8 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                 .fillMaxSize()
                 .padding(top = sheetTopPad),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .shadow(22.dp, SpatialSheet32, clip = false)
-                    .clip(SpatialSheet32)
-                    .background(sheetBg)
-                    .border(
-                        width = 0.9.dp,
-                        color = if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
-                        shape = SpatialSheet32,
-                    ),
+            SpatialGlassSheet(
+                modifier = Modifier.fillMaxSize(),
             ) {
                 // Sheet Grabber
                 Box(

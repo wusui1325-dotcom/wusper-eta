@@ -67,16 +67,14 @@ class MainActivity : ComponentActivity() {
         }
 
         val onboardingDone = UiPrefs.onboardingDone(this)
-        val waitStart = SystemClock.elapsedRealtime()
+        // Zero-wait Frame 0: pure volatile read, zero latch blocking and zero main-thread disk I/O!
         val early = Boot.snapshotNow()
-            ?: if (SnapshotStore.hasCache(this)) Boot.awaitBoard(3L) else null
-        val waitMs = SystemClock.elapsedRealtime() - waitStart
         val board = early ?: centralBoard()
 
         val existing = held
         val model = existing ?: AppModel(board, onboardingDone = onboardingDone).also {
             it.bootAt = android.os.Process.getStartElapsedRealtime()
-            it.pendingBootSnapshot = early == null && SnapshotStore.hasCache(this)
+            it.pendingBootSnapshot = early == null && (Boot.fromCache || !Boot.boardDone())
             pendingSettingsSection?.let { section ->
                 it.showSettings = true
                 it.settingsSection = section
@@ -84,10 +82,10 @@ class MainActivity : ComponentActivity() {
             }
             held = it
         }
-        model.boardWaitMs = waitMs
+        model.boardWaitMs = 0L
 
         if (existing == null || !existing.started) {
-            // Hydrate saved/recent routes on Frame 0 if Boot already read them or if the Saved/Search tab is active.
+            // Hydrate saved/recent routes on Frame 0 only when already in memory (zero main-thread I/O).
             if (Boot.localReady()) {
                 model.applyLocalBoot(
                     null,
@@ -95,10 +93,6 @@ class MainActivity : ComponentActivity() {
                     Boot.savedRoutes.orEmpty(),
                     Boot.recentRoutes.orEmpty(),
                 )
-            } else if (board.tab == Tab.Saved || board.tab == Tab.Search) {
-                val saved = UiPrefs.savedRoutes(this)
-                val favIds = if (saved.isNotEmpty()) saved.map { it.id }.toSet() else UiPrefs.routeFavorites(this)
-                model.applyLocalBoot(null, favIds, saved, UiPrefs.recentRoutes(this))
             }
         }
 
@@ -121,6 +115,7 @@ class MainActivity : ComponentActivity() {
                     TAG,
                     "first frame ${SystemClock.elapsedRealtime() - model.bootAt}ms parse ${Boot.parseMs}ms wait ${model.boardWaitMs}ms cache ${Boot.fromCache}",
                 )
+                Boot.notifyFirstFrameDrawn()
                 window.decorView.post {
                     try {
                         reportFullyDrawn()

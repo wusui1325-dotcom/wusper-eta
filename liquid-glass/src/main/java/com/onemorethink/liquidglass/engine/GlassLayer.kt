@@ -308,12 +308,26 @@ fun GlassLayerBox(
     val surfaceColor = backdrop?.surfaceColor ?: LocalGlassSurfaceColor.current
     val isDark = backdrop?.isDark ?: LocalGlassIsDark.current
 
-    val haptics = rememberGlassHaptics()
+    val isStaticSurface = !swell && !pull && !isButton && !live && !cohesionEnabled &&
+        droplet == GlassDroplet.None && budTargets.isEmpty()
+    val preferFastShader = isStaticSurface &&
+        material == GlassMaterial.Clear &&
+        optics.bendMode == GlassBendMode.Bezel &&
+        optics.shadow <= 0.001f &&
+        !mirrorEnabled &&
+        blur <= 0.001f
+    val haptics = if (isStaticSurface) null else rememberGlassHaptics()
     val reducedMotion = LocalGlassReducedMotion.current
     val lensLayer = rememberGraphicsLayer()
     val lensCache = remember(lensLayer) { GlassLensCache() }
-    val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { GlassEngineShader.acquire() }.getOrNull() else null
+    val shader = remember(preferFastShader) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                if (preferFastShader) GlassEngineShader.acquireFast() else GlassEngineShader.acquire()
+            }.getOrNull()
+        } else {
+            null
+        }
     }
     val cohesionId = remember(cohesion, cohesionEnabled) {
         if (cohesionEnabled) cohesion?.allocateId() ?: 0 else 0
@@ -329,6 +343,7 @@ fun GlassLayerBox(
     var originTick by remember { mutableLongStateOf(0L) }
     var lastDroplet by remember { mutableStateOf(droplet) }
 
+    if (!isStaticSurface) {
     // Trigger nod when droplet transitions between Apart and Merged
     LaunchedEffect(droplet) {
         if (droplet != lastDroplet) {
@@ -567,6 +582,7 @@ fun GlassLayerBox(
             }
         }
     }
+    } // end if (!isStaticSurface)
 
     // Resolve tint color and dark/light tone (`glass-layer.tsx` lines 791-811)
     val surfaceRgb = surfaceColor.toRgb()
@@ -622,27 +638,33 @@ fun GlassLayerBox(
                 val pos = coords.positionInRoot()
                 originHolder.offset = pos
                 val prev = originHolder.notified
-                if (prev == Offset.Unspecified || abs(pos.x - prev.x) >= 1f || abs(pos.y - prev.y) >= 1f) {
+                val step = if (backdrop?.isFrosted == true) 6f else 1f
+                if (prev == Offset.Unspecified || abs(pos.x - prev.x) >= step || abs(pos.y - prev.y) >= step) {
                     originHolder.notified = pos
                     originTick++
                 }
             }
-            .graphicsLayer {
-                translationX = state.hostTranslateX
-                translationY = state.hostTranslateY
-                scaleX = state.hostScaleX
-                scaleY = state.hostScaleY
-            }
-            .pointerInput(swell, pull, isButton, enabled, disabled, reducedMotion, haptics) {
-                if (!enabled || disabled || (!swell && !isButton)) return@pointerInput
-                val touchSlopPx = viewConfiguration.touchSlop
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    if (isButton) {
-                        haptics.fire(GlassHapticKind.Tap)
-                    }
+            .then(
+                if (isStaticSurface) {
+                    Modifier
+                } else {
+                    Modifier
+                        .graphicsLayer {
+                            translationX = state.hostTranslateX
+                            translationY = state.hostTranslateY
+                            scaleX = state.hostScaleX
+                            scaleY = state.hostScaleY
+                        }
+                        .pointerInput(swell, pull, isButton, enabled, disabled, reducedMotion, haptics) {
+                            if (!enabled || disabled || (!swell && !isButton)) return@pointerInput
+                            val touchSlopPx = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                if (isButton) {
+                                    haptics?.fire(GlassHapticKind.Tap)
+                                }
                     state.onDown(
                         localXDp = (down.position.x - cx) / density,
                         localYDp = (down.position.y - cy) / density,
@@ -663,13 +685,15 @@ fun GlassLayerBox(
                             state.onCancel()
                             break
                         }
-                        state.onMove(
-                            localXDp = (change.position.x - cx) / density,
-                            localYDp = (change.position.y - cy) / density,
-                        )
+                                state.onMove(
+                                    localXDp = (change.position.x - cx) / density,
+                                    localYDp = (change.position.y - cy) / density,
+                                )
+                            }
+                        }
                     }
-                }
-            }
+                },
+            )
             .drawBehind {
                 // Touch reactive states (including draw-only scroll originTick) so draw phase stays synced
                 @Suppress("UNUSED_VARIABLE")
@@ -746,18 +770,30 @@ fun GlassLayerBox(
                 val mirrorPad = min(mirrorReach * 0.65f, 44f)
 
                 val reachX = max((w / 2f) * k + grow * state.growXSpring.x, if (hasSingleDrop && t > 0.001f) dropX + hy else 0f)
-                val padX = max(
-                    max(8f, ceil(reachX - w / 2f + 4f)),
-                    max(max(meltPad, beside), max(outward, max(mirrorPad, if (budSideDp != 0f) ceil(abs(budSideDp)) + 10f else 0f))),
-                )
-                val padTop = max(
-                    max(10f, ceil(hy - h / 2f + 4f)),
-                    max(max(meltPad, ceil(beside / 3f)), max(outward, max(mirrorPad, if (budRiseDp != 0f) ceil(budRiseDp) + 10f else 0f))),
-                )
-                val padBottom = max(
-                    if (!castShadow) padTop else ceil(sh * max(0.8f, below + 0.08f) + 4f) + (if (beside > 0f) 8f else 0f),
-                    max(outward, mirrorPad),
-                )
+                val padX = if (isStaticSurface && !castShadow && mirrorPad <= 0f) {
+                    outward
+                } else {
+                    max(
+                        max(8f, ceil(reachX - w / 2f + 4f)),
+                        max(max(meltPad, beside), max(outward, max(mirrorPad, if (budSideDp != 0f) ceil(abs(budSideDp)) + 10f else 0f))),
+                    )
+                }
+                val padTop = if (isStaticSurface && !castShadow && mirrorPad <= 0f) {
+                    outward
+                } else {
+                    max(
+                        max(10f, ceil(hy - h / 2f + 4f)),
+                        max(max(meltPad, ceil(beside / 3f)), max(outward, max(mirrorPad, if (budRiseDp != 0f) ceil(budRiseDp) + 10f else 0f))),
+                    )
+                }
+                val padBottom = if (isStaticSurface && !castShadow && mirrorPad <= 0f) {
+                    outward
+                } else {
+                    max(
+                        if (!castShadow) padTop else ceil(sh * max(0.8f, below + 0.08f) + 4f) + (if (beside > 0f) 8f else 0f),
+                        max(outward, mirrorPad),
+                    )
+                }
 
                 val unit = sh / GlassConstants.DESIGN_HEIGHT
                 val baseBevel = lerp(GlassConstants.DESIGN_HEIGHT * 0.42f, 62f, pc)
