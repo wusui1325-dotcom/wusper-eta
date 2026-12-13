@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +68,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onemorethink.liquidglass.components.GlassBadge
+import com.onemorethink.liquidglass.components.GlassButton
+import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.LocalGlassToast
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.DetailStop
@@ -158,10 +163,18 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
             .fillMaxSize()
             .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
     ) {
-        val targetMapH = if (mapExpanded) {
-            (maxHeight * 0.60f).coerceIn(280.dp, 480.dp)
+        val targetMapH = if (theme.isGlass) {
+            if (mapExpanded) {
+                (maxHeight * 0.44f).coerceIn(220.dp, 360.dp)
+            } else {
+                (maxHeight * 0.28f).coerceIn(170.dp, 260.dp)
+            }
         } else {
-            (maxHeight * 0.40f).coerceIn(210.dp, 340.dp)
+            if (mapExpanded) {
+                (maxHeight * 0.60f).coerceIn(280.dp, 480.dp)
+            } else {
+                (maxHeight * 0.40f).coerceIn(210.dp, 340.dp)
+            }
         }
         val mapHeight by animateDpAsState(
             targetValue = targetMapH,
@@ -170,330 +183,396 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
         )
         val sheetOverlap = 26.dp
 
-        // 1. Full-Bleed Edge-to-Edge Live Map behind Status Bar
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(mapHeight)
-                .align(Alignment.TopCenter),
-        ) {
-            GoogleRouteMap(
-                stops = model.detailStops,
-                hereLat = model.lat,
-                hereLng = model.lng,
-                focusStopId = focus.focusStopId,
-                pathPoints = model.detailPathPoints,
-                onStop = { key ->
-                    val idx = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
-                    if (idx >= 0) jump(idx)
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Subtle top gradient scrim so floating glass map chrome stays razor-legible
+        val headerRow: @Composable (Modifier) -> Unit = { rowMod ->
+            val glassPalette = LocalLiquidGlassPalette.current
+            Row(
+                modifier = rowMod,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SpatialOrbButton(
+                    icon = Glyphs.back,
+                    cd = stringResource(R.string.label_back),
+                    size = 44.dp,
+                    iconSize = 19.dp,
+                ) { model.closeDetail() }
+
+                SpatialChromeCapsule(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                    cornerRadius = 999.dp,
+                    elevation = 16.dp,
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SpatialRouteSquircle(code = routeLabel, accentColor = accent)
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            BasicText(
+                                text = destLabel.ifBlank { routeLabel },
+                                style = TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = (13.5f * Ink.effectiveScale).sp,
+                                    color = theme.ink,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (busCo.isNotBlank() && busCo != "LRT" && busCo != "MTR") {
+                                OperatorMark(busCo, theme.inkSecondary, 9.5.dp)
+                            }
+                        }
+                        if (nearestFare != null) {
+                            Spacer(Modifier.width(6.dp))
+                            if (theme.isGlass) {
+                                GlassBadge(
+                                    text = nearestFare,
+                                    color = glassPalette.brandSolid,
+                                    speed = 0f,
+                                    width = (nearestFare.length * 8 + 20).coerceIn(52, 92).dp,
+                                    height = 22.dp,
+                                )
+                            } else {
+                                Box(
+                                    Modifier
+                                        .clip(PillShape)
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    BasicText(
+                                        nearestFare,
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = (11.5f * Ink.effectiveScale).sp,
+                                            color = accent,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SpatialOrbButton(
+                    icon = Glyphs.bothWays,
+                    cd = flipLabel,
+                    size = 44.dp,
+                    iconSize = 18.dp,
+                    modifier = Modifier.graphicsLayer { rotationZ = flipRot },
+                ) {
+                    flipTurns += 1
+                    model.switchDetailDirection()
+                    toast?.show(title = flipLabel, durationMs = 1400L, gather = false)
+                }
+            }
+        }
+
+        val sheetContent: @Composable ColumnScope.() -> Unit = {
+            // Interactive iOS Sheet Grabber (tap to smoothly expand/collapse map!)
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
-                        ),
-                    ),
-            )
-        }
-
-        // 2. Floating Map Chrome Overlay (Back Orb · Route+Operator+Fare Pill · Flip Orb)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SpatialOrbButton(
-                icon = Glyphs.back,
-                cd = stringResource(R.string.label_back),
-                size = 44.dp,
-                iconSize = 19.dp,
-            ) { model.closeDetail() }
-
-            SpatialChromeCapsule(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp),
-                cornerRadius = 999.dp,
-                elevation = 16.dp,
-                contentAlignment = Alignment.CenterStart,
+                    .clickable(remember { MutableInteractionSource() }, null) { mapExpanded = !mapExpanded }
+                    .padding(top = 10.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                        .width(42.dp)
+                        .height(4.5.dp)
+                        .clip(PillShape)
+                        .background(
+                            if (theme.isGlass) {
+                                Color.White.copy(alpha = if (theme.isDark) 0.36f else 0.72f)
+                            } else {
+                                theme.inkSecondary.copy(alpha = 0.36f)
+                            },
+                        ),
+                )
+            }
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = if (model.detailStops.isNotEmpty()) {
+                        stringResource(R.string.spatial_stops_count, model.detailStops.size)
+                    } else {
+                        stringResource(R.string.sec_along)
+                    },
+                    style = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (15f * Ink.effectiveScale).sp,
+                        color = theme.ink,
+                    ),
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .clip(PillShape)
+                        .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f) else theme.wellBg)
+                        .border(0.75.dp, if (theme.isGlass) theme.rimLight else theme.hairline, PillShape)
+                        .clickable(remember { MutableInteractionSource() }, null) { mapExpanded = !mapExpanded }
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    BasicText(
+                        stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
+                        style = TextStyle(fontSize = (11f * Ink.effectiveScale).sp, fontWeight = FontWeight.Medium, color = theme.inkSecondary),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier
+                        .clip(PillShape)
+                        .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f) else theme.wellBg)
+                        .border(0.75.dp, if (theme.isGlass) theme.rimLight else theme.hairline, PillShape)
+                        .clickable(remember { MutableInteractionSource() }, null) { model.refresh() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SpatialRouteSquircle(code = routeLabel, accentColor = accent)
-                    Spacer(Modifier.width(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        BasicText(
-                            text = destLabel.ifBlank { routeLabel },
-                            style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = (13.5f * Ink.effectiveScale).sp,
-                                color = theme.ink,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (busCo.isNotBlank() && busCo != "LRT" && busCo != "MTR") {
-                            OperatorMark(busCo, theme.inkSecondary, 9.5.dp)
+                    LivePulseDot(active = !model.refreshing, size = 5.5.dp, color = theme.liveGreen)
+                    Spacer(Modifier.width(6.dp))
+                    BasicText(
+                        text = stringResource(if (model.refreshing) R.string.live_syncing else R.string.live_now),
+                        style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, fontWeight = FontWeight.Medium, color = theme.inkSecondary),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), theme.inkSecondary, 12.5.dp)
+                }
+            }
+
+            SpatialInsetHairline(startIndent = 16.dp)
+
+            if (model.detailReady && model.detailStops.isEmpty()) {
+                Box(Modifier.padding(16.dp)) {
+                    FailLine { model.openDetail(focus) }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        top = 4.dp,
+                        bottom = if (theme.isGlass) 14.dp else (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp),
+                    ),
+                ) {
+                    if (!model.detailReady && model.detailStops.isEmpty()) {
+                        items(6, key = { "sp-det-sk-$it" }) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                                ShimmerBox(width = 180.dp, height = 16.dp, radius = 6.dp)
+                                Spacer(Modifier.height(6.dp))
+                                ShimmerBox(width = 110.dp, height = 12.dp, radius = 5.dp)
+                            }
                         }
                     }
-                    if (nearestFare != null) {
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            Modifier
-                                .clip(PillShape)
-                                .background(accent.copy(alpha = 0.16f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            BasicText(
-                                nearestFare,
-                                style = TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = (11.5f * Ink.effectiveScale).sp,
-                                    color = accent,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                maxLines = 1,
-                            )
+                    itemsIndexed(model.detailStops, key = { _, s -> "${s.seq}|${s.id}" }) { index, stop ->
+                        val rowKey = detailStopKey(stop.seq, stop.id)
+                        val isNearest = nearest?.seq == stop.seq && nearest.id == stop.id
+                        val open = expanded[rowKey] == true
+                        val stopFare = boardingFare(model.detailFares[rowKey])
+                        val stopSaved = model.isStopFav(stop)
+                        val onOpenStationExits: (() -> Unit)? = if (focus is RouteFocus.Mtr) {
+                            {
+                                model.closeDetail()
+                                model.openStation(stop.id, "MTR")
+                            }
+                        } else null
+                        SpatialDetailStopRow(
+                            stop = stop,
+                            accent = accent,
+                            isFirst = index == 0,
+                            isLast = index == model.detailStops.lastIndex,
+                            isNearest = isNearest,
+                            saved = stopSaved,
+                            onToggleFav = { model.toggleStopFav(stop) },
+                            next = model.detailNext[stop.id],
+                            times = model.detailTimes[stop.id].orEmpty(),
+                            transfers = model.detailTransfers[stop.id],
+                            fare = stopFare,
+                            open = open,
+                            showCode = showCodes,
+                            onOpenStationExits = onOpenStationExits,
+                            onToggle = {
+                                val nextOpen = !open
+                                expanded[rowKey] = nextOpen
+                                if (nextOpen) model.ensureTransfers(stop.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        val toolsCapsule: @Composable (Modifier) -> Unit = { barMod ->
+            Box(
+                modifier = barMod,
+                contentAlignment = Alignment.Center,
+            ) {
+                SpatialChromeCapsule(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (theme.isGlass) 58.dp else 60.dp),
+                    cornerRadius = 999.dp,
+                    elevation = 18.dp,
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        SpatialDetailToolPill(Glyphs.bothWays, flipLabel, false, Modifier.weight(1f)) {
+                            flipTurns += 1
+                            model.switchDetailDirection()
+                            toast?.show(title = flipLabel, durationMs = 1400L, gather = false)
+                        }
+                        SpatialDetailToolPill(Glyphs.toTop, stringResource(R.string.tool_top), false, Modifier.weight(1f)) {
+                            jump(0)
+                        }
+                        SpatialDetailToolPill(Glyphs.locate, nearLabel, false, Modifier.weight(1f)) {
+                            onNearAction()
+                        }
+                        SpatialDetailToolPill(Glyphs.toBottom, stringResource(R.string.tool_end), false, Modifier.weight(1f)) {
+                            jump(model.detailStops.lastIndex)
+                        }
+                        SpatialDetailToolPill(Glyphs.codes, stringResource(R.string.tool_code), showCodes, Modifier.weight(1f)) {
+                            showCodes = !showCodes
                         }
                     }
                 }
             }
-
-            SpatialOrbButton(
-                icon = Glyphs.bothWays,
-                cd = flipLabel,
-                size = 44.dp,
-                iconSize = 18.dp,
-                modifier = Modifier.graphicsLayer { rotationZ = flipRot },
-            ) {
-                flipTurns += 1
-                model.switchDetailDirection()
-                toast?.show(title = flipLabel, durationMs = 1400L, gather = false)
-            }
         }
 
-        // 3. Overlapping iOS 26 Liquid Glass / Elevated Apple Maps Sheet
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = (mapHeight - sheetOverlap).coerceAtLeast(156.dp)),
-        ) {
-            SpatialGlassSheet(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                // Interactive iOS Sheet Grabber (tap to smoothly expand/collapse map!)
+        if (theme.isGlass) {
+            val glassPalette = LocalLiquidGlassPalette.current
+            val mapShape = RoundedCornerShape(24.dp)
+            Column(Modifier.fillMaxSize()) {
+                headerRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clickable(remember { MutableInteractionSource() }, null) { mapExpanded = !mapExpanded }
-                        .padding(top = 10.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .height(mapHeight)
+                        .clip(mapShape)
+                        .border(0.85.dp, glassPalette.border, mapShape),
                 ) {
-                    Box(
-                        Modifier
-                            .width(42.dp)
-                            .height(4.5.dp)
-                            .clip(PillShape)
-                            .background(
-                                if (theme.isGlass) {
-                                    Color.White.copy(alpha = if (theme.isDark) 0.36f else 0.72f)
-                                } else {
-                                    theme.inkSecondary.copy(alpha = 0.36f)
-                                },
-                            ),
+                    GoogleRouteMap(
+                        stops = model.detailStops,
+                        hereLat = model.lat,
+                        hereLng = model.lng,
+                        focusStopId = focus.focusStopId,
+                        pathPoints = model.detailPathPoints,
+                        onStop = { key ->
+                            val idx = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
+                            if (idx >= 0) jump(idx)
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-
-                Row(
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                ) {
+                    SpatialGlassSheet(
+                        modifier = Modifier.fillMaxSize(),
+                        floating = true,
+                        content = sheetContent,
+                    )
+                }
+                toolsCapsule(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(
-                        text = if (model.detailStops.isNotEmpty()) {
-                            stringResource(R.string.spatial_stops_count, model.detailStops.size)
-                        } else {
-                            stringResource(R.string.sec_along)
-                        },
-                        style = TextStyle(
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = (15f * Ink.effectiveScale).sp,
-                            color = theme.ink,
-                        ),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier
-                            .clip(PillShape)
-                            .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f) else theme.wellBg)
-                            .border(0.75.dp, if (theme.isGlass) theme.rimLight else theme.hairline, PillShape)
-                            .clickable(remember { MutableInteractionSource() }, null) { mapExpanded = !mapExpanded }
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    ) {
-                        BasicText(
-                            stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
-                            style = TextStyle(fontSize = (11f * Ink.effectiveScale).sp, fontWeight = FontWeight.Medium, color = theme.inkSecondary),
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(if (theme.isGlass) Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f) else theme.wellBg)
-                            .border(0.75.dp, if (theme.isGlass) theme.rimLight else theme.hairline, PillShape)
-                            .clickable(remember { MutableInteractionSource() }, null) { model.refresh() }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LivePulseDot(active = !model.refreshing, size = 5.5.dp, color = theme.liveGreen)
-                        Spacer(Modifier.width(6.dp))
-                        BasicText(
-                            text = stringResource(if (model.refreshing) R.string.live_syncing else R.string.live_now),
-                            style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, fontWeight = FontWeight.Medium, color = theme.inkSecondary),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Glyph(Glyphs.refresh, stringResource(R.string.cd_refresh), theme.inkSecondary, 12.5.dp)
-                    }
-                }
-
-                SpatialInsetHairline(startIndent = 16.dp)
-
-                if (model.detailReady && model.detailStops.isEmpty()) {
-                    Box(Modifier.padding(16.dp)) {
-                        FailLine { model.openDetail(focus) }
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 92.dp),
-                    ) {
-                        if (!model.detailReady) {
-                            items(6, key = { "sp-d-skel-$it" }) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    ShimmerBox(width = 28.dp, height = 28.dp, radius = 999.dp)
-                                    Spacer(Modifier.width(12.dp))
-                                    ShimmerBox(width = 160.dp, height = 16.dp, radius = 6.dp)
-                                    Spacer(Modifier.weight(1f))
-                                    ShimmerBox(width = 40.dp, height = 20.dp, radius = 7.dp)
-                                }
-                            }
-                        }
-                        itemsIndexed(
-                            model.detailStops,
-                            key = { _, stop -> "${stop.seq}-${stop.id}" },
-                            contentType = { _, _ -> "spStop" },
-                        ) { index, stop ->
-                            val rowKey = detailStopKey(stop.seq, stop.id)
-                            val open = expanded[rowKey] == true
-                            val isNearest = nearest?.id == stop.id || (focus.focusStopId.isNotBlank() && focus.focusStopId == stop.id)
-                            val stopSaved = model.isStopFav(focus, stop.id)
-                            val stopFare = boardingFare(model.detailFares[rowKey])
-                            val onOpenStationExits: (() -> Unit)? = when (focus) {
-                                is RouteFocus.Mtr -> {
-                                    {
-                                        model.closeDetail()
-                                        model.openRailStationFromSearch("MTR", stop.id)
-                                    }
-                                }
-                                is RouteFocus.Bus -> if (focus.route.co == "LRT") {
-                                    {
-                                        model.closeDetail()
-                                        model.openRailStationFromSearch("LRT", stop.id)
-                                    }
-                                } else null
-                            }
-                            SpatialDetailStopRow(
-                                stop = stop,
-                                accent = accent,
-                                isFirst = index == 0,
-                                isLast = index == model.detailStops.lastIndex,
-                                isNearest = isNearest,
-                                saved = stopSaved,
-                                onToggleFav = { model.toggleStopFav(stop) },
-                                next = model.detailNext[stop.id],
-                                times = model.detailTimes[stop.id].orEmpty(),
-                                transfers = model.detailTransfers[stop.id],
-                                fare = stopFare,
-                                open = open,
-                                showCode = showCodes,
-                                onOpenStationExits = onOpenStationExits,
-                                onToggle = {
-                                    val nextOpen = !open
-                                    expanded[rowKey] = nextOpen
-                                    if (nextOpen) model.ensureTransfers(stop.id)
-                                },
-                            )
-                        }
-                    }
-                }
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
-        }
-
-        // 4. Floating Bottom Segmented Action Pill hovering cleanly above nav bar
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            SpatialChromeCapsule(
-                modifier = Modifier
+        } else {
+            // 1. Full-Bleed Edge-to-Edge Live Map behind Status Bar
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .height(60.dp),
-                cornerRadius = 999.dp,
-                elevation = 18.dp,
+                    .height(mapHeight)
+                    .align(Alignment.TopCenter),
             ) {
-                Row(
+                GoogleRouteMap(
+                    stops = model.detailStops,
+                    hereLat = model.lat,
+                    hereLng = model.lng,
+                    focusStopId = focus.focusStopId,
+                    pathPoints = model.detailPathPoints,
+                    onStop = { key ->
+                        val idx = model.detailStops.indexOfFirst { "${it.seq}|${it.id}" == key }
+                        if (idx >= 0) jump(idx)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Subtle top gradient scrim so floating map chrome stays razor-legible
+                Box(
                     Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    SpatialDetailToolPill(Glyphs.bothWays, flipLabel, false, Modifier.weight(1f)) {
-                        flipTurns += 1
-                        model.switchDetailDirection()
-                        toast?.show(title = flipLabel, durationMs = 1400L, gather = false)
-                    }
-                    SpatialDetailToolPill(Glyphs.toTop, stringResource(R.string.tool_top), false, Modifier.weight(1f)) {
-                        jump(0)
-                    }
-                    SpatialDetailToolPill(Glyphs.locate, nearLabel, false, Modifier.weight(1f)) {
-                        onNearAction()
-                    }
-                    SpatialDetailToolPill(Glyphs.toBottom, stringResource(R.string.tool_end), false, Modifier.weight(1f)) {
-                        jump(model.detailStops.lastIndex)
-                    }
-                    SpatialDetailToolPill(Glyphs.codes, stringResource(R.string.tool_code), showCodes, Modifier.weight(1f)) {
-                        showCodes = !showCodes
-                    }
-                }
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                            ),
+                        ),
+                )
             }
+
+            // 2. Floating Map Chrome Overlay (Back Orb · Route+Operator+Fare Pill · Flip Orb)
+            headerRow(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+
+            // 3. Overlapping Elevated Apple Maps Sheet
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = (mapHeight - sheetOverlap).coerceAtLeast(156.dp)),
+            ) {
+                SpatialGlassSheet(
+                    modifier = Modifier.fillMaxSize(),
+                    content = sheetContent,
+                )
+            }
+
+            // 4. Floating Bottom Segmented Action Pill hovering cleanly above nav bar
+            toolsCapsule(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
         }
     }
 }
@@ -510,8 +589,11 @@ private fun SpatialDetailToolPill(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = rememberPressScale(pressed, 0.91f)
+    val glassPalette = LocalLiquidGlassPalette.current
     val bg = when {
+        selected && theme.isGlass -> glassPalette.brandSolid
         selected -> theme.accent
+        pressed && theme.isGlass -> glassPalette.well
         pressed -> theme.wellBg
         else -> Color.Transparent
     }
@@ -688,31 +770,44 @@ private fun SpatialDetailStopRow(
                 Spacer(Modifier.width(8.dp))
 
                 // 1-Tap Bookmark Orb
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .graphicsLayer { scaleX = favPop.value; scaleY = favPop.value }
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                saved -> accent
-                                theme.isGlass -> Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f)
-                                else -> theme.wellBg
+                if (theme.isGlass) {
+                    val glassPalette = LocalLiquidGlassPalette.current
+                    Box(Modifier.graphicsLayer { scaleX = favPop.value; scaleY = favPop.value }) {
+                        GlassButton(
+                            onClick = onToggleFav,
+                            tint = if (saved) 0.62f else (if (glassPalette.isDark) 0.28f else 0.22f),
+                            blur = 0f,
+                            preset = if (saved) GlassStyles.Sapphire else null,
+                            optics = if (saved) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
+                            contentColor = if (saved) Color.White else glassPalette.foreground,
+                            size = GlassButtonSize.Sm,
+                            icon = {
+                                Glyph(
+                                    if (saved) Glyphs.favOn else Glyphs.saved,
+                                    favCd,
+                                    if (saved) Color.White else glassPalette.foreground,
+                                    15.dp,
+                                )
                             },
                         )
-                        .border(
-                            0.75.dp,
-                            when {
-                                saved -> Color.White.copy(alpha = 0.42f)
-                                theme.isGlass -> theme.rimLight
-                                else -> theme.hairline
-                            },
-                            CircleShape,
-                        )
-                        .clickable(remember(stop.seq, stop.id) { MutableInteractionSource() }, null, onClick = onToggleFav),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph(if (saved) Glyphs.favOn else Glyphs.saved, favCd, if (saved) Color.White else theme.inkSecondary, 14.5.dp)
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .graphicsLayer { scaleX = favPop.value; scaleY = favPop.value }
+                            .clip(CircleShape)
+                            .background(if (saved) accent else theme.wellBg)
+                            .border(
+                                0.75.dp,
+                                if (saved) Color.White.copy(alpha = 0.42f) else theme.hairline,
+                                CircleShape,
+                            )
+                            .clickable(remember(stop.seq, stop.id) { MutableInteractionSource() }, null, onClick = onToggleFav),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(if (saved) Glyphs.favOn else Glyphs.saved, favCd, if (saved) Color.White else theme.inkSecondary, 14.5.dp)
+                    }
                 }
                 }
             }

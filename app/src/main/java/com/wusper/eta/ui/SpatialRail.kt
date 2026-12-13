@@ -258,147 +258,91 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
     ) {
         val mapHeight = when {
             !hasCoords -> 0.dp
+            theme.isGlass && mapExpanded -> (maxHeight * 0.42f).coerceIn(220.dp, 340.dp)
+            theme.isGlass -> (maxHeight * 0.25f).coerceIn(160.dp, 230.dp)
             mapExpanded -> (maxHeight * 0.56f).coerceIn(280.dp, 460.dp)
             else -> (maxHeight * 0.36f).coerceIn(190.dp, 310.dp)
         }
         val sheetOverlap = 26.dp
 
-        // 1. Full-Bleed Station Map behind Status Bar
-        if (hasCoords) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(mapHeight)
-                    .align(Alignment.TopCenter),
+        val headerRow: @Composable (Modifier) -> Unit = { rowMod ->
+            Row(
+                modifier = rowMod,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StationMap(lat, lng, name, Modifier.fillMaxSize())
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(100.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
-                            ),
-                        ),
-                )
-            }
-        }
+                SpatialOrbButton(
+                    icon = Glyphs.back,
+                    cd = stringResource(R.string.label_back),
+                    size = 44.dp,
+                    iconSize = 18.dp,
+                ) { model.closeRail() }
 
-        // 2. Top Floating Overlay (Back Orb · Station Pill · Expand/Collapse Map Orb)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SpatialOrbButton(
-                icon = Glyphs.back,
-                cd = stringResource(R.string.label_back),
-                size = 44.dp,
-                iconSize = 18.dp,
-            ) { model.closeRail() }
-
-            SpatialChromeCapsule(
-                modifier = Modifier.weight(1f),
-                cornerRadius = 999.dp,
-                elevation = 16.dp,
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                SpatialChromeCapsule(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 999.dp,
+                    elevation = 16.dp,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Box(
+                    Row(
                         Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(primaryAccent),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Glyph(if (heavyStation) Glyphs.mtr else Glyphs.lightRail, null, Color.White, 15.dp)
-                    }
-                    Spacer(Modifier.width(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        BasicText(
-                            name,
-                            style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = (15.5f * Ink.effectiveScale).sp,
-                                color = theme.ink,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (secondary.isNotBlank() && !secondary.equals(name, ignoreCase = true)) {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(primaryAccent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(if (heavyStation) Glyphs.mtr else Glyphs.lightRail, null, Color.White, 15.dp)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
                             BasicText(
-                                secondary,
+                                name,
                                 style = TextStyle(
                                     fontFamily = FontFamily.SansSerif,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = (11.5f * Ink.effectiveScale).sp,
-                                    color = theme.inkSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (15.5f * Ink.effectiveScale).sp,
+                                    color = theme.ink,
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (secondary.isNotBlank() && !secondary.equals(name, ignoreCase = true)) {
+                                BasicText(
+                                    secondary,
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.SansSerif,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = (11.5f * Ink.effectiveScale).sp,
+                                        color = theme.inkSecondary,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            if (hasCoords) {
-                SpatialOrbButton(
-                    icon = if (mapExpanded) Glyphs.toBottom else Glyphs.map,
-                    cd = stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
-                    selected = mapExpanded,
-                    size = 44.dp,
-                    iconSize = 18.dp,
-                ) { mapExpanded = !mapExpanded }
-            }
-        }
-
-        // 3. Overlapping Liquid Glass / Elevated Apple Maps Sheet
-        val sheetTopPad = if (hasCoords) {
-            (mapHeight - sheetOverlap).coerceAtLeast(156.dp)
-        } else {
-            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + SpatialTopOverlayClearance
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = sheetTopPad),
-        ) {
-            SpatialGlassSheet(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                // Sheet Grabber
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            if (hasCoords) mapExpanded = !mapExpanded
-                        }
-                        .padding(top = 10.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .width(40.dp)
-                            .height(4.5.dp)
-                            .clip(PillShape)
-                            .background(theme.inkSecondary.copy(alpha = 0.34f)),
-                    )
+                if (hasCoords) {
+                    SpatialOrbButton(
+                        icon = if (mapExpanded) Glyphs.toBottom else Glyphs.map,
+                        cd = stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
+                        selected = mapExpanded,
+                        size = 44.dp,
+                        iconSize = 18.dp,
+                    ) { mapExpanded = !mapExpanded }
                 }
+            }
+        }
 
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val stationList: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         modifier = Modifier
                             .widthIn(max = 640.dp)
@@ -647,6 +591,104 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                 }
                             }
                         }
+                    }
+            }
+        }
+
+        if (theme.isGlass) {
+            val glassPalette = LocalLiquidGlassPalette.current
+            val mapShape = RoundedCornerShape(24.dp)
+            Column(Modifier.fillMaxSize()) {
+                headerRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+                if (hasCoords) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .height(mapHeight)
+                            .clip(mapShape)
+                            .border(0.85.dp, glassPalette.border, mapShape),
+                    ) {
+                        StationMap(lat, lng, name, Modifier.fillMaxSize())
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    stationList()
+                }
+            }
+        } else {
+            // 1. Full-Bleed Station Map behind Status Bar
+            if (hasCoords) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(mapHeight)
+                        .align(Alignment.TopCenter),
+                ) {
+                    StationMap(lat, lng, name, Modifier.fillMaxSize())
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(100.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                                ),
+                            ),
+                    )
+                }
+            }
+
+            // 2. Top Floating Overlay (Back Orb · Station Pill · Expand/Collapse Map Orb)
+            headerRow(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+
+            // 3. Overlapping Elevated Apple Maps Sheet
+            val sheetTopPad = if (hasCoords) {
+                (mapHeight - sheetOverlap).coerceAtLeast(156.dp)
+            } else {
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + SpatialTopOverlayClearance
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = sheetTopPad),
+            ) {
+                SpatialGlassSheet(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    // Sheet Grabber
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                if (hasCoords) mapExpanded = !mapExpanded
+                            }
+                            .padding(top = 10.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(40.dp)
+                                .height(4.5.dp)
+                                .clip(PillShape)
+                                .background(theme.inkSecondary.copy(alpha = 0.34f)),
+                        )
+                    }
+
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        stationList()
                     }
                 }
             }

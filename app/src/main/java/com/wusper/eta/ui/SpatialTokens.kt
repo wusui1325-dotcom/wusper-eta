@@ -175,10 +175,25 @@ internal val SpatialSheet32 = RoundedCornerShape(topStart = 32.dp, topEnd = 32.d
 @Composable
 internal fun SpatialGlassSheet(
     modifier: Modifier = Modifier,
+    floating: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val theme = rememberSpatialTheme()
     if (theme.isGlass) {
+        if (floating) {
+            LiquidGlassCard(
+                modifier = modifier,
+                cornerRadius = 26.dp,
+                elevation = 8.dp,
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    content = content,
+                )
+            }
+            return
+        }
         val topCorners = remember { floatArrayOf(32f, 32f, 0f, 0f) }
         val topRimBrush = remember(theme.isDark) {
             Brush.verticalGradient(

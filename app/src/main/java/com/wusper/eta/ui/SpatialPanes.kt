@@ -1237,136 +1237,85 @@ internal fun SpatialStopBoardPane(model: AppModel) {
             .fillMaxSize()
             .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
     ) {
-        val mapHeight = if (hasCoords) 248.dp else 0.dp
+        val mapHeight = if (hasCoords) (if (theme.isGlass) 190.dp else 248.dp) else 0.dp
         val sheetOverlap = 26.dp
 
-        if (hasCoords && stop != null) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(mapHeight)
-                    .align(Alignment.TopCenter),
+        val headerRow: @Composable (Modifier) -> Unit = { rowMod ->
+            Row(
+                rowMod,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StationMap(stop.lat, stop.lng, stop.name, Modifier.fillMaxSize())
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(96.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
-                            ),
-                        ),
-                )
-            }
-        }
+                SpatialOrbButton(
+                    icon = Glyphs.back,
+                    cd = stringResource(R.string.label_back),
+                    size = 44.dp,
+                    iconSize = 18.dp,
+                ) { model.closeStopPage() }
 
-        // Top Floating Orbs + Stop Title Capsule
-        Row(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SpatialOrbButton(
-                icon = Glyphs.back,
-                cd = stringResource(R.string.label_back),
-                size = 44.dp,
-                iconSize = 18.dp,
-            ) { model.closeStopPage() }
-
-            SpatialChromeCapsule(
-                modifier = Modifier.weight(1f),
-                cornerRadius = 999.dp,
-                elevation = 16.dp,
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                SpatialChromeCapsule(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 999.dp,
+                    elevation = 16.dp,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Box(
+                    Row(
                         Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(spatialOperatorColor(stop?.co.orEmpty(), theme.accent)),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Glyph(Glyphs.stopPole, null, Color.White, 14.dp)
-                    }
-                    Spacer(Modifier.width(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        BasicText(
-                            stop?.name ?: stringResource(R.string.sec_stops),
-                            style = TextStyle(fontSize = (15f * Ink.effectiveScale).sp, fontWeight = FontWeight.Bold, color = theme.ink),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val en = stop?.nameEn.orEmpty()
-                        if (en.isNotBlank() && !en.equals(stop?.name, ignoreCase = true)) {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(spatialOperatorColor(stop?.co.orEmpty(), theme.accent)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(Glyphs.stopPole, null, Color.White, 14.dp)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
                             BasicText(
-                                en,
-                                style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
+                                stop?.name ?: stringResource(R.string.sec_stops),
+                                style = TextStyle(fontSize = (15f * Ink.effectiveScale).sp, fontWeight = FontWeight.Bold, color = theme.ink),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val en = stop?.nameEn.orEmpty()
+                            if (en.isNotBlank() && !en.equals(stop?.name, ignoreCase = true)) {
+                                BasicText(
+                                    en,
+                                    style = TextStyle(fontSize = (11.5f * Ink.effectiveScale).sp, color = theme.inkSecondary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            if (stop != null) {
+                if (stop != null) {
+                    SpatialOrbButton(
+                        icon = if (isFav) Glyphs.favOn else Glyphs.saved,
+                        cd = stringResource(if (isFav) R.string.cd_fav_on else R.string.cd_fav_off),
+                        selected = isFav,
+                        size = 44.dp,
+                        iconSize = 18.dp,
+                    ) { model.toggleFav(stop) }
+                }
+
                 SpatialOrbButton(
-                    icon = if (isFav) Glyphs.favOn else Glyphs.saved,
-                    cd = stringResource(if (isFav) R.string.cd_fav_on else R.string.cd_fav_off),
-                    selected = isFav,
+                    icon = Glyphs.refresh,
+                    cd = stringResource(R.string.cd_refresh),
                     size = 44.dp,
                     iconSize = 18.dp,
-                ) { model.toggleFav(stop) }
+                ) { model.refresh() }
             }
-
-            SpatialOrbButton(
-                icon = Glyphs.refresh,
-                cd = stringResource(R.string.cd_refresh),
-                size = 44.dp,
-                iconSize = 18.dp,
-            ) { model.refresh() }
         }
 
-        // Overlapping 32dp Liquid Glass / Apple Maps Sheet (or top-padded glass sheet when no coordinates)
-        val sheetTop = if (hasCoords) (mapHeight - sheetOverlap).coerceAtLeast(160.dp) else (statusTop + SpatialTopOverlayClearance)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = sheetTop),
-        ) {
-            SpatialGlassSheet(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-            if (hasCoords) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .width(40.dp)
-                            .height(4.5.dp)
-                            .clip(PillShape)
-                            .background(theme.inkSecondary.copy(alpha = 0.34f)),
-                    )
-                }
-            }
-
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val boardList: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     modifier = Modifier
                         .widthIn(max = 640.dp)
@@ -1514,6 +1463,96 @@ internal fun SpatialStopBoardPane(model: AppModel) {
                         }
                     }
                 }
+            }
+        }
+
+        if (theme.isGlass) {
+            val glassPalette = LocalLiquidGlassPalette.current
+            val mapShape = RoundedCornerShape(24.dp)
+            Column(Modifier.fillMaxSize()) {
+                headerRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+                if (hasCoords && stop != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .height(mapHeight)
+                            .clip(mapShape)
+                            .border(0.85.dp, glassPalette.border, mapShape),
+                    ) {
+                        StationMap(stop.lat, stop.lng, stop.name, Modifier.fillMaxSize())
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    boardList()
+                }
+            }
+        } else {
+            if (hasCoords && stop != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(mapHeight)
+                        .align(Alignment.TopCenter),
+                ) {
+                    StationMap(stop.lat, stop.lng, stop.name, Modifier.fillMaxSize())
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(96.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                                ),
+                            ),
+                    )
+                }
+            }
+
+            // Top Floating Orbs + Stop Title Capsule
+            headerRow(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+
+            // Overlapping 32dp Apple Maps Sheet (or top-padded sheet when no coordinates)
+            val sheetTop = if (hasCoords) (mapHeight - sheetOverlap).coerceAtLeast(160.dp) else (statusTop + SpatialTopOverlayClearance)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = sheetTop),
+            ) {
+                SpatialGlassSheet(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (hasCoords) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp, bottom = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(40.dp)
+                                    .height(4.5.dp)
+                                    .clip(PillShape)
+                                    .background(theme.inkSecondary.copy(alpha = 0.34f)),
+                            )
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        boardList()
+                    }
                 }
             }
         }
