@@ -368,31 +368,50 @@ internal fun SpatialRouteDetailPane(model: AppModel, modifier: Modifier = Modifi
                         .weight(1f)
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(
-                        top = 4.dp,
-                        bottom = if (theme.isGlass) 14.dp else (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp),
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = if (theme.isGlass) 14.dp else 92.dp,
                     ),
                 ) {
-                    if (!model.detailReady && model.detailStops.isEmpty()) {
-                        items(6, key = { "sp-det-sk-$it" }) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-                                ShimmerBox(width = 180.dp, height = 16.dp, radius = 6.dp)
-                                Spacer(Modifier.height(6.dp))
-                                ShimmerBox(width = 110.dp, height = 12.dp, radius = 5.dp)
+                    if (!model.detailReady) {
+                        items(6, key = { "sp-d-skel-$it" }) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ShimmerBox(width = 28.dp, height = 28.dp, radius = 999.dp)
+                                Spacer(Modifier.width(12.dp))
+                                ShimmerBox(width = 160.dp, height = 16.dp, radius = 6.dp)
+                                Spacer(Modifier.weight(1f))
+                                ShimmerBox(width = 40.dp, height = 20.dp, radius = 7.dp)
                             }
                         }
                     }
-                    itemsIndexed(model.detailStops, key = { _, s -> "${s.seq}|${s.id}" }) { index, stop ->
+                    itemsIndexed(
+                        model.detailStops,
+                        key = { _, stop -> "${stop.seq}-${stop.id}" },
+                        contentType = { _, _ -> "spStop" },
+                    ) { index, stop ->
                         val rowKey = detailStopKey(stop.seq, stop.id)
-                        val isNearest = nearest?.seq == stop.seq && nearest.id == stop.id
                         val open = expanded[rowKey] == true
+                        val isNearest = nearest?.id == stop.id || (focus.focusStopId.isNotBlank() && focus.focusStopId == stop.id)
+                        val stopSaved = model.isStopFav(focus, stop.id)
                         val stopFare = boardingFare(model.detailFares[rowKey])
-                        val stopSaved = model.isStopFav(stop)
-                        val onOpenStationExits: (() -> Unit)? = if (focus is RouteFocus.Mtr) {
-                            {
-                                model.closeDetail()
-                                model.openStation(stop.id, "MTR")
+                        val onOpenStationExits: (() -> Unit)? = when (focus) {
+                            is RouteFocus.Mtr -> {
+                                {
+                                    model.closeDetail()
+                                    model.openRailStationFromSearch("MTR", stop.id)
+                                }
                             }
-                        } else null
+                            is RouteFocus.Bus -> if (focus.route.co == "LRT") {
+                                {
+                                    model.closeDetail()
+                                    model.openRailStationFromSearch("LRT", stop.id)
+                                }
+                            } else null
+                        }
                         SpatialDetailStopRow(
                             stop = stop,
                             accent = accent,

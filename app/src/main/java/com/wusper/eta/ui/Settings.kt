@@ -390,9 +390,8 @@ private fun AppearanceSubPage(
                     if (isGlass) SettingsInsetDivider()
                     StreamlinedRowButton(
                         icon = Glyphs.spatialLayout,
-                        label = focusLabel,
+                        label = "$focusLabel · ${stringResource(R.string.recommended)}",
                         selected = Ink.uiReorg,
-                        trailing = stringResource(R.string.recommended),
                         grouped = isGlass,
                     ) {
                         if (!Ink.uiReorg) {
