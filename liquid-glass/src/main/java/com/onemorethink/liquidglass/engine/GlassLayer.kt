@@ -638,7 +638,7 @@ fun GlassLayerBox(
                 val pos = coords.positionInRoot()
                 originHolder.offset = pos
                 val prev = originHolder.notified
-                val step = if (backdrop?.isFrosted == true) 6f else 1f
+                val step = if (backdrop?.isFrosted == true) 2f else 1f
                 if (prev == Offset.Unspecified || abs(pos.x - prev.x) >= step || abs(pos.y - prev.y) >= step) {
                     originHolder.notified = pos
                     originTick++
@@ -771,7 +771,7 @@ fun GlassLayerBox(
 
                 val reachX = max((w / 2f) * k + grow * state.growXSpring.x, if (hasSingleDrop && t > 0.001f) dropX + hy else 0f)
                 val padX = if (isStaticSurface && !castShadow && mirrorPad <= 0f) {
-                    outward
+                    max(1f, outward)
                 } else {
                     max(
                         max(8f, ceil(reachX - w / 2f + 4f)),
@@ -779,7 +779,7 @@ fun GlassLayerBox(
                     )
                 }
                 val padTop = if (isStaticSurface && !castShadow && mirrorPad <= 0f) {
-                    outward
+                    max(1f, outward)
                 } else {
                     max(
                         max(10f, ceil(hy - h / 2f + 4f)),
@@ -787,7 +787,7 @@ fun GlassLayerBox(
                     )
                 }
                 val padBottom = if (isStaticSurface && !castShadow && mirrorPad <= 0f) {
-                    outward
+                    max(1f, outward)
                 } else {
                     max(
                         if (!castShadow) padTop else ceil(sh * max(0.8f, below + 0.08f) + 4f) + (if (beside > 0f) 8f else 0f),

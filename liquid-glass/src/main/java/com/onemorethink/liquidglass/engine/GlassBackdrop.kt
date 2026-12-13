@@ -496,7 +496,7 @@ fun DrawScope.drawGlassLens(
         // pre-blurred frosted wallpaper, cuts scroll re-records by 6x) and 1px for crisp clear lenses.
         val relQScale = when {
             !hasBackdrop -> 0f
-            backdrop!!.isFrosted || spec.blurDp >= 3f -> 1f / 6f
+            backdrop!!.isFrosted || spec.blurDp >= 3f -> 0.5f
             else -> 1f
         }
         val uniformHash = if (cache != null && !hasDynamicEffects) {

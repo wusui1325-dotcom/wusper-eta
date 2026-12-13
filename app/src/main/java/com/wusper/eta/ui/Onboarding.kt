@@ -503,21 +503,21 @@ private fun LayoutStep() {
         )
         Spacer(Modifier.height(6.dp))
         WizardOptionCard(
-            title = stringResource(R.string.layout_classic),
-            subtitle = stringResource(R.string.layout_classic_sub),
-            selected = !current,
-            recommended = true,
-            leading = { DesignIconBadge(Glyphs.design, !current) },
-        ) {
-            if (current) UiPrefs.setUiReorg(context, false)
-        }
-        WizardOptionCard(
             title = stringResource(R.string.layout_focus),
             subtitle = stringResource(R.string.layout_focus_sub),
             selected = current,
+            recommended = true,
             leading = { DesignIconBadge(Glyphs.spatialLayout, current) },
         ) {
             if (!current) UiPrefs.setUiReorg(context, true)
+        }
+        WizardOptionCard(
+            title = stringResource(R.string.layout_classic),
+            subtitle = stringResource(R.string.layout_classic_sub),
+            selected = !current,
+            leading = { DesignIconBadge(Glyphs.design, !current) },
+        ) {
+            if (current) UiPrefs.setUiReorg(context, false)
         }
         Spacer(Modifier.height(4.dp))
         LiveMiniPreviewCard()

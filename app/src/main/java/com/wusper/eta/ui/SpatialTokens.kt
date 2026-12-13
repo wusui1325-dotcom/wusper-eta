@@ -180,12 +180,11 @@ internal fun SpatialGlassSheet(
     val theme = rememberSpatialTheme()
     if (theme.isGlass) {
         val topCorners = remember { floatArrayOf(32f, 32f, 0f, 0f) }
-        val veilColor = if (theme.isDark) Color(0x520B101B) else Color(0x54FFFFFF)
         val topRimBrush = remember(theme.isDark) {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (theme.isDark) 0.34f else 0.88f),
-                    Color.White.copy(alpha = if (theme.isDark) 0.08f else 0.22f),
+                    Color.White.copy(alpha = if (theme.isDark) 0.38f else 0.90f),
+                    Color.White.copy(alpha = if (theme.isDark) 0.10f else 0.24f),
                     Color.Transparent,
                 ),
             )
@@ -194,16 +193,14 @@ internal fun SpatialGlassSheet(
             modifier = modifier,
             cornerRadius = 32.dp,
             cornersDp = topCorners,
-            tint = if (theme.isDark) 0.44f else 0.40f,
-            elevation = 22.dp,
+            elevation = 20.dp,
             contentAlignment = Alignment.TopStart,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(SpatialSheet32)
-                    .background(veilColor)
-                    .border(width = 0.9.dp, brush = topRimBrush, shape = SpatialSheet32),
+                    .border(width = 0.95.dp, brush = topRimBrush, shape = SpatialSheet32),
                 content = content,
             )
         }

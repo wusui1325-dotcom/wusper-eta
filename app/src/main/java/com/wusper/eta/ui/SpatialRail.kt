@@ -662,13 +662,25 @@ private fun SpatialExitFilterPill(
     onClick: () -> Unit,
 ) {
     val theme = rememberSpatialTheme()
-    val bg = if (selected) accent else theme.wellBg
+    val bg = when {
+        selected -> accent
+        theme.isGlass -> Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.42f)
+        else -> theme.wellBg
+    }
     val fg = if (selected) Color.White else theme.ink
     Box(
         Modifier
             .clip(PillShape)
             .background(bg)
-            .border(0.75.dp, if (selected) Color.White.copy(alpha = 0.34f) else theme.hairline, PillShape)
+            .border(
+                0.75.dp,
+                when {
+                    selected -> Color.White.copy(alpha = 0.42f)
+                    theme.isGlass -> theme.rimLight
+                    else -> theme.hairline
+                },
+                PillShape,
+            )
             .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,

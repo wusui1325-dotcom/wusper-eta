@@ -392,7 +392,7 @@ private fun AppearanceSubPage(
                         icon = Glyphs.spatialLayout,
                         label = focusLabel,
                         selected = Ink.uiReorg,
-                        trailing = null,
+                        trailing = stringResource(R.string.recommended),
                         grouped = isGlass,
                     ) {
                         if (!Ink.uiReorg) {
@@ -890,6 +890,6 @@ private fun LanguageChoice(label: String, selected: Boolean, onClick: () -> Unit
 private fun applyLanguage(context: Context, tag: String) {
     if (UiPrefs.language(context) == tag) return
     UiPrefs.setLanguage(context, tag)
-    MainActivity.resetForLanguage(context, reopenSettingsSection = SettingsRoute.LANG)
+    MainActivity.resetForLanguage(context, forceHome = true)
     (context as? Activity)?.recreate()
 }

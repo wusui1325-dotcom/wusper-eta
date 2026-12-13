@@ -75,10 +75,21 @@ class MainActivity : ComponentActivity() {
         val model = existing ?: AppModel(board, onboardingDone = onboardingDone).also {
             it.bootAt = android.os.Process.getStartElapsedRealtime()
             it.pendingBootSnapshot = early == null && (Boot.fromCache || !Boot.boardDone())
-            pendingSettingsSection?.let { section ->
-                it.showSettings = true
-                it.settingsSection = section
+            if (forceHomeOnRecreate) {
+                forceHomeOnRecreate = false
                 pendingSettingsSection = null
+                it.tab = Tab.Bus
+                it.showSettings = false
+                it.settingsSection = null
+                it.showMap = false
+                it.detail = null
+                it.widgetPage = false
+            } else {
+                pendingSettingsSection?.let { section ->
+                    it.showSettings = true
+                    it.settingsSection = section
+                    pendingSettingsSection = null
+                }
             }
             held = it
         }
@@ -159,10 +170,12 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "WusperETA"
         private var held: AppModel? = null
         private var pendingSettingsSection: String? = null
+        private var forceHomeOnRecreate: Boolean = false
 
         /** Drops cached model & language-bound snapshots so recreate() rebuilds all transit names in the new language. */
-        fun resetForLanguage(context: Context, reopenSettingsSection: String? = null) {
-            pendingSettingsSection = reopenSettingsSection
+        fun resetForLanguage(context: Context, reopenSettingsSection: String? = null, forceHome: Boolean = false) {
+            pendingSettingsSection = if (forceHome) null else reopenSettingsSection
+            forceHomeOnRecreate = forceHome
             held?.onBackground()
             held?.close()
             held = null

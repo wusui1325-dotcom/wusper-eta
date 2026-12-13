@@ -479,7 +479,7 @@ object LiquidBgCache {
             val opts = BitmapFactory.Options().apply {
                 inScaled = false
                 inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
             buildLoadedBg(bmp, needFrosted = needFrosted)
@@ -548,7 +548,7 @@ object LiquidBgCache {
             }
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
             applyExifOrientation(file.absolutePath, bmp)
@@ -558,7 +558,7 @@ object LiquidBgCache {
     private fun buildLoadedBg(sharpBmp: Bitmap, needFrosted: Boolean = true): LoadedLiquidBg {
         val luma = computeAverageLuminance(sharpBmp)
         val frostedBmp = if (needFrosted) {
-            createFrostedBitmap(sharpBmp, maxSide = 160, blurRadius = 3)
+            createFrostedBitmap(sharpBmp, maxSide = 200, blurRadius = 4)
         } else {
             // Standard mode only draws the sharp wallpaper; keep a tiny placeholder to satisfy the data class.
             Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)

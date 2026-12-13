@@ -10,11 +10,15 @@ import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
 import android.os.Build
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.wusper.eta.MainActivity
 import com.wusper.eta.R
+import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.DetailStop
+import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.LightRailIndex
 import com.wusper.eta.data.lrtDestMatch
 import com.wusper.eta.data.FavRoute
@@ -61,11 +65,41 @@ object EtaWidgets {
         }
     }
 
+    /** Immediately repaints every placed widget with the active app style/theme (zero network I/O). */
+    fun applyStyleToAll(context: Context) {
+        val appCtx = context.applicationContext
+        runCatching {
+            val manager = AppWidgetManager.getInstance(appCtx)
+            placed(appCtx).forEach { item ->
+                push(appCtx, manager, item.id, item.size, item.cls, WidgetPrefs.face(appCtx, item.id))
+            }
+        }
+    }
+
     fun refreshAll(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        placed(context).forEach { item ->
-            push(context, manager, item.id, item.size, item.cls, WidgetPrefs.face(context, item.id))
-            refreshOne(context, item.id, item.size, item.cls)
+        val appCtx = context.applicationContext
+        val items = runCatching { placed(appCtx) }.getOrDefault(emptyList())
+        if (items.isEmpty()) return
+        val manager = AppWidgetManager.getInstance(appCtx)
+        items.forEach { item ->
+            runCatching { push(appCtx, manager, item.id, item.size, item.cls, WidgetPrefs.face(appCtx, item.id)) }
+        }
+        Thread({
+            try {
+                runBlocking {
+                    coroutineScope {
+                        items.map { item ->
+                            async(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { refreshOne(appCtx, item.id, item.size, item.cls) }
+                            }
+                        }.forEach { it.await() }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }, "wusper-widget-refresh").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -183,8 +217,9 @@ object EtaWidgets {
         if (route.co == "LRT") {
             val index = LightRailIndex.load(context)
             val onRoute = index.stops.filter { stop -> stop.routes.any { it.route == route.route } }
+            val targetLrtStopId = stopId.ifBlank { route.stopId }
             val stop = when {
-                route.stopId.isNotBlank() -> index.byId(route.stopId) ?: onRoute.firstOrNull { it.id == route.stopId }
+                targetLrtStopId.isNotBlank() -> index.byId(targetLrtStopId) ?: onRoute.firstOrNull { it.id == targetLrtStopId }
                 else -> {
                     val placed = onRoute.filter { it.lat != 0.0 && it.lng != 0.0 }
                     val nearest = nearestStop(
@@ -219,10 +254,12 @@ object EtaWidgets {
             } catch (_: Exception) {
                 emptyList()
             }
-            val stop = if (stopId.isNotBlank()) {
-                stops.firstOrNull { it.id == stopId } ?: DetailStop(stopId, stopName, 0.0, 0.0, 0)
+            val targetBusStopId = stopId.ifBlank { route.stopId }
+            val stop = if (targetBusStopId.isNotBlank()) {
+                stops.firstOrNull { it.id == targetBusStopId }
+                    ?: DetailStop(targetBusStopId, stopName.ifBlank { route.stopName }, 0.0, 0.0, 0)
             } else {
-                nearestStop(stops, lat, lng)
+                nearestStop(stops, lat, lng) ?: stops.firstOrNull()
             }
             if (stop == null || stop.id.isBlank()) {
                 return SlotFace(route.id, title, route.dest, stopName.ifBlank { previousStop }, "", false)
@@ -304,35 +341,127 @@ object EtaWidgets {
         return fix.latitude to fix.longitude
     }
 
+    private data class WidgetStyleSpec(
+        val bgRes: Int,
+        val ink: Int,
+        val mute: Int,
+        val accent: Int,
+        val rule: Int,
+        val textScale: Float,
+    )
+
+    private fun resolveWidgetStyle(context: Context): WidgetStyleSpec {
+        val sysNight = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val design = UiPrefs.designStyle(context)
+        val colorTheme = UiPrefs.colorTheme(context)
+        val isFocus = UiPrefs.uiReorg(context)
+        val highContrast = UiPrefs.highContrast(context)
+        val largeText = UiPrefs.largeText(context)
+        val bgMode = UiPrefs.liquidBgMode(context)
+
+        val dark = when {
+            design == DesignStyle.LiquidGlass && bgMode == LiquidBgMode.Obsidian -> true
+            design == DesignStyle.LiquidGlass && bgMode == LiquidBgMode.Crystal -> false
+            else -> sysNight
+        }
+
+        val bgRes = when {
+            design == DesignStyle.LiquidGlass -> if (dark) R.drawable.widget_bg_liquid_dark else R.drawable.widget_bg_liquid_light
+            design == DesignStyle.SimpleElder || highContrast -> if (dark) R.drawable.widget_bg_elder_dark else R.drawable.widget_bg_elder_light
+            design == DesignStyle.Material -> if (dark) R.drawable.widget_bg_material_dark else R.drawable.widget_bg_material_light
+            design == DesignStyle.Frameless -> if (dark) R.drawable.widget_bg_frameless_dark else R.drawable.widget_bg_frameless_light
+            isFocus -> if (dark) R.drawable.widget_bg_focus_dark else R.drawable.widget_bg_focus_light
+            else -> if (dark) R.drawable.widget_bg_standard_dark else R.drawable.widget_bg_standard_light
+        }
+
+        val ink = when {
+            design == DesignStyle.LiquidGlass -> if (dark) 0xFFF5F8FF.toInt() else 0xFF0F172A.toInt()
+            colorTheme == ColorTheme.YellowPurple -> if (dark) 0xFFFFD54F.toInt() else 0xFF32185E.toInt()
+            colorTheme == ColorTheme.DreamyVioletBlue -> if (dark) 0xFFE6E8FF.toInt() else 0xFF272A57.toInt()
+            colorTheme == ColorTheme.GoogleAiEra -> if (dark) 0xFFF2F3F5.toInt() else 0xFF1F1F1F.toInt()
+            else -> if (dark) 0xFFFFFFFF.toInt() else 0xFF0A0D14.toInt()
+        }
+
+        val mute = when {
+            highContrast -> ink
+            design == DesignStyle.LiquidGlass -> if (dark) 0xFFB7C4DC.toInt() else 0xFF475569.toInt()
+            colorTheme == ColorTheme.YellowPurple -> if (dark) 0xFFD9C27C.toInt() else 0xFF6B4E9B.toInt()
+            colorTheme == ColorTheme.DreamyVioletBlue -> if (dark) 0xFFA6AED8.toInt() else 0xFF5D6396.toInt()
+            else -> if (dark) 0xFFA3AEBF.toInt() else 0xFF5C6676.toInt()
+        }
+
+        val accent = when {
+            design == DesignStyle.LiquidGlass -> if (dark) 0xFF60A5FA.toInt() else 0xFF007AFF.toInt()
+            colorTheme == ColorTheme.YellowPurple -> if (dark) 0xFFFFD54F.toInt() else 0xFF5623A8.toInt()
+            colorTheme == ColorTheme.GoogleAiEra -> if (dark) 0xFF8AB4F8.toInt() else 0xFF0A4B78.toInt()
+            colorTheme == ColorTheme.DreamyVioletBlue -> if (dark) 0xFF969FFF.toInt() else 0xFF5B66E0.toInt()
+            isFocus -> if (dark) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt()
+            else -> ink
+        }
+
+        val rule = when {
+            highContrast -> ink
+            dark -> 0x30FFFFFF.toInt()
+            else -> 0x1F0A0D14.toInt()
+        }
+
+        val scale = when {
+            design == DesignStyle.SimpleElder -> 1.18f
+            largeText -> 1.10f
+            else -> 1f
+        }
+        return WidgetStyleSpec(bgRes = bgRes, ink = ink, mute = mute, accent = accent, rule = rule, textScale = scale)
+    }
+
     private fun push(context: Context, manager: AppWidgetManager, id: Int, size: String, cls: Class<*>, face: WidgetFace) {
         val layout = sizes.first { it.second == size }.third
         val views = RemoteViews(context.packageName, layout)
-        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val paper = if (night) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
-        val ink = if (night) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
-        val mute = if (night) 0xFF9A9A9A.toInt() else 0xFF6A6A6A.toInt()
+        val style = resolveWidgetStyle(context)
         val localized = UiPrefs.wrap(context)
-        val bound = boundText(localized, face.bound)
-        views.setInt(R.id.widget_root, "setBackgroundColor", paper)
-        paintBlock(views, R.id.widget_route, R.id.widget_minutes, R.id.widget_bound, ink, mute, face.route, face.minutes, bound)
+        // Resolve click targets once — also provides non-blank fallback route on first pin before network settles.
+        val routes = activeRoutes(context, id, dual = size == "2x2")
+        val fallbackA = routes.first
+        val routeTextA = face.route.ifBlank {
+            fallbackA?.let { it.title.ifBlank { it.route.ifBlank { it.line } } }
+                ?: localized.getString(R.string.app_name)
+        }
+        val boundTextA = boundText(localized, face.bound.ifBlank { fallbackA?.dest.orEmpty() })
+        val stopTextA = face.stop.ifBlank { fallbackA?.stopName.orEmpty() }
+        val minTextA = face.minutes.ifBlank { if (fallbackA != null) "…" else "" }
+
+        views.setInt(R.id.widget_root, "setBackgroundResource", style.bgRes)
+        paintBlock(
+            views, R.id.widget_route, R.id.widget_minutes, R.id.widget_bound,
+            style.ink, style.accent, style.mute, routeTextA, minTextA, boundTextA,
+            size = size, textScale = style.textScale,
+        )
         if (size == "1x1") {
-            views.setTextColor(R.id.widget_nearest, mute)
+            views.setTextColor(R.id.widget_nearest, style.mute)
             views.setTextViewText(R.id.widget_nearest, localized.getString(R.string.widget_nearest))
         } else {
-            views.setTextColor(R.id.widget_stop, mute)
-            views.setTextViewText(R.id.widget_stop, face.stop)
-            views.setViewVisibility(R.id.widget_stop, if (face.stop.isBlank()) View.GONE else View.VISIBLE)
+            views.setTextColor(R.id.widget_stop, style.mute)
+            views.setTextViewText(R.id.widget_stop, stopTextA)
+            views.setViewVisibility(R.id.widget_stop, if (stopTextA.isBlank()) View.GONE else View.VISIBLE)
         }
-        // Resolve click targets once — activeRoute(slot=1) used to re-enter slot 0 and re-parse prefs/board.bin.
-        val routes = activeRoutes(context, id, dual = size == "2x2")
+
         if (size == "2x2") {
-            val boundB = boundText(localized, face.boundB)
-            paintBlock(views, R.id.widget_route_b, R.id.widget_minutes_b, R.id.widget_bound_b, ink, mute, face.routeB, face.minutesB, boundB)
-            views.setTextColor(R.id.widget_stop_b, mute)
-            views.setTextViewText(R.id.widget_stop_b, face.stopB)
-            views.setViewVisibility(R.id.widget_stop_b, if (face.stopB.isBlank()) View.GONE else View.VISIBLE)
-            views.setInt(R.id.widget_rule, "setBackgroundColor", mute)
+            val fallbackB = routes.second
+            val routeTextB = face.routeB.ifBlank {
+                fallbackB?.let { it.title.ifBlank { it.route.ifBlank { it.line } } }.orEmpty()
+            }
+            val boundTextB = boundText(localized, face.boundB.ifBlank { fallbackB?.dest.orEmpty() })
+            val stopTextB = face.stopB.ifBlank { fallbackB?.stopName.orEmpty() }
+            val minTextB = face.minutesB.ifBlank { if (fallbackB != null) "…" else "" }
+            paintBlock(
+                views, R.id.widget_route_b, R.id.widget_minutes_b, R.id.widget_bound_b,
+                style.ink, style.accent, style.mute, routeTextB, minTextB, boundTextB,
+                size = size, textScale = style.textScale,
+            )
+            views.setTextColor(R.id.widget_stop_b, style.mute)
+            views.setTextViewText(R.id.widget_stop_b, stopTextB)
+            views.setViewVisibility(R.id.widget_stop_b, if (stopTextB.isBlank()) View.GONE else View.VISIBLE)
+            views.setInt(R.id.widget_rule, "setBackgroundColor", style.rule)
             views.setOnClickPendingIntent(R.id.widget_top, openIntent(context, id * 2, routes.first))
             views.setOnClickPendingIntent(R.id.widget_bottom, openIntent(context, id * 2 + 1, routes.second))
         } else {
@@ -347,18 +476,29 @@ object EtaWidgets {
         minutesId: Int,
         boundId: Int,
         ink: Int,
+        accent: Int,
         mute: Int,
         route: String,
         minutes: String,
         bound: String,
+        size: String,
+        textScale: Float,
     ) {
         views.setTextColor(routeId, ink)
-        views.setTextColor(minutesId, ink)
+        views.setTextColor(minutesId, accent)
         views.setTextColor(boundId, mute)
         views.setTextViewText(routeId, route)
         views.setTextViewText(minutesId, minutes)
         views.setTextViewText(boundId, bound)
         views.setViewVisibility(boundId, if (bound.isBlank()) View.GONE else View.VISIBLE)
+        val (baseRoute, baseMin, baseBound) = when (size) {
+            "1x1" -> Triple(16f, 13f, 11f)
+            "2x1" -> Triple(18f, 16f, 13f)
+            else -> Triple(20f, 18f, 14f)
+        }
+        views.setTextViewTextSize(routeId, TypedValue.COMPLEX_UNIT_SP, baseRoute * textScale)
+        views.setTextViewTextSize(minutesId, TypedValue.COMPLEX_UNIT_SP, baseMin * textScale)
+        views.setTextViewTextSize(boundId, TypedValue.COMPLEX_UNIT_SP, baseBound * textScale)
     }
 
     private fun boundText(context: Context, dest: String): String {

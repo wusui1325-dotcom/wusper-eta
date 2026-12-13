@@ -72,15 +72,23 @@ object UiPrefs {
     fun uiReorg(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(UI_REORG, false)
 
+    fun largeText(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(LARGE, false)
+
+    fun highContrast(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(CONTRAST, false)
+
     fun setUiReorg(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(UI_REORG, on).apply()
         Ink.uiReorg = on
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun setLanguage(context: Context, tag: String) {
         TransitLocale.currentLang = tag
         Ink.lang = tag
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LANG, tag).commit()
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun colorTheme(context: Context): ColorTheme =
@@ -89,6 +97,7 @@ object UiPrefs {
     fun setColorTheme(context: Context, theme: ColorTheme) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(COLOR_THEME, theme.key).apply()
         Ink.colorTheme = theme
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun designStyle(context: Context): DesignStyle =
@@ -97,6 +106,7 @@ object UiPrefs {
     fun setDesignStyle(context: Context, style: DesignStyle) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(DESIGN_STYLE, style.key).apply()
         Ink.designStyle = style
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun liquidBgMode(context: Context): LiquidBgMode =
@@ -105,6 +115,7 @@ object UiPrefs {
     fun setLiquidBgMode(context: Context, mode: LiquidBgMode) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LIQUID_BG_MODE, mode.key).apply()
         Ink.liquidBgMode = mode
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun customBgFile(context: Context): File = File(context.filesDir, CUSTOM_BG_FILE)
@@ -147,11 +158,13 @@ object UiPrefs {
     fun setLargeText(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(LARGE, on).apply()
         Ink.textScale = if (on) 1.28f else 1f
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun setHighContrast(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(CONTRAST, on).apply()
         Ink.highContrast = on
+        com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun routeFavorites(context: Context): Set<String> {

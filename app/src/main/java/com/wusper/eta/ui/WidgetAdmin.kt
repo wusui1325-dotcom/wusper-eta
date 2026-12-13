@@ -51,6 +51,7 @@ import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.DetailStop
 import com.wusper.eta.data.FavRoute
 import com.wusper.eta.data.Help
+import com.wusper.eta.data.LightRailIndex
 import com.wusper.eta.data.MtrIndex
 import com.wusper.eta.data.RouteUsage
 import com.wusper.eta.data.TransitApi
@@ -383,7 +384,12 @@ private fun refresh(context: android.content.Context, id: Int, size: String, cls
 }
 
 private suspend fun loadStops(context: android.content.Context, route: FavRoute): List<Pair<String, String>> {
-    return if (route.line.isNotBlank()) {
+    return if (route.co == "LRT") {
+        val index = LightRailIndex.load(context)
+        index.stops
+            .filter { stop -> stop.routes.any { it.route == route.route } }
+            .map { it.id to it.name }
+    } else if (route.line.isNotBlank()) {
         val index = MtrIndex.load(context)
         index.onLine(route.line).mapIndexed { i, station ->
             DetailStop(station.sta, station.name, station.lat, station.lng, i + 1)

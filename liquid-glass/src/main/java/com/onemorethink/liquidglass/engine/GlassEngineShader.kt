@@ -836,6 +836,7 @@ uniform float4 uBorder;
 uniform float4 uOutline;
 uniform float4 uWidths;
 uniform float4 uLight;
+uniform float4 uRimExt;
 
 half4 main(float2 fragCoord) {
     float unit = uUnitPx.x;
@@ -856,12 +857,18 @@ half4 main(float2 fragCoord) {
     float lineW = uWidths.x;
     float outW = uWidths.y;
     float sat = uWidths.w;
-    float edgeZone = max(uBezel.x, max(lineW, outW) + aa * 2.0);
+    float inner = uRimExt.x;
+    float bevel = uRimExt.y;
+    float fresnelK = uRimExt.z;
+    float innerReach = inner > 1e-4 ? bevel * 0.76 : 0.0;
+    float edgeZone = max(max(uBezel.x, innerReach), max(lineW, outW) + aa * 2.0);
+
+    float nx = local.x / max(uHalf.x, 1.0);
     float ny = local.y / max(uHalf.y, 1.0);
-    float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * uLight.x * 0.6 + uLight.y;
+    float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uLight.x * 0.6 + uLight.y;
     float3 topDim = clamp(1.0 - float3(1.0, 1.0, 0.72) * top, 0.55, 1.0);
 
-    // Fast path: flat interior (~85% of card area) = 1 texture tap, 0 bezel/rim math!
+    // Fast path: flat interior (~80% of card area) = 1 texture tap, 0 bezel/rim math!
     if (-dist > edgeZone) {
         float2 p = clamp((uCenter + local / uBezel.z) * unit, float2(0.5), uSize - 0.5);
         float3 glass = uBack.eval(p).rgb;
@@ -890,12 +897,19 @@ half4 main(float2 fragCoord) {
     float2 basePos = uCenter + local / uBezel.z - dir * pull;
     float2 spread = dir * pull * uBezel.w;
 
+    // Smooth 5-tap RGB prism dispersion on curved bezel edge
     float3 glass;
     if (dot(spread, spread) * unit * unit >= 0.04) {
-        float3 rS = uBack.eval(clamp((basePos + spread) * unit, float2(0.5), uSize - 0.5)).rgb;
-        float3 gS = uBack.eval(clamp(basePos * unit, float2(0.5), uSize - 0.5)).rgb;
-        float3 bS = uBack.eval(clamp((basePos - spread) * unit, float2(0.5), uSize - 0.5)).rgb;
-        glass = float3(rS.r, gS.g, bS.b);
+        float3 s0 = uBack.eval(clamp((basePos + spread) * unit, float2(0.5), uSize - 0.5)).rgb;
+        float3 s1 = uBack.eval(clamp((basePos + spread * 0.5) * unit, float2(0.5), uSize - 0.5)).rgb;
+        float3 s2 = uBack.eval(clamp(basePos * unit, float2(0.5), uSize - 0.5)).rgb;
+        float3 s3 = uBack.eval(clamp((basePos - spread * 0.5) * unit, float2(0.5), uSize - 0.5)).rgb;
+        float3 s4 = uBack.eval(clamp((basePos - spread) * unit, float2(0.5), uSize - 0.5)).rgb;
+        glass = float3(
+            (s0.r * 0.6 + s1.r * 0.4),
+            (s1.g * 0.25 + s2.g * 0.5 + s3.g * 0.25),
+            (s3.b * 0.4 + s4.b * 0.6)
+        );
     } else {
         glass = uBack.eval(clamp(basePos * unit, float2(0.5), uSize - 0.5)).rgb;
     }
@@ -910,10 +924,28 @@ half4 main(float2 fragCoord) {
     float down = clamp(dir.y, 0.0, 1.0);
     float right = clamp(dir.x, 0.0, 1.0);
     float left = clamp(-dir.x, 0.0, 1.0);
+
+    // Restored 3 inner shading depth bands inside rim
+    if (inner > 1e-4) {
+        float innerBand = smoothstep(bevel * -0.19, bevel * -0.024, dist);
+        if (innerBand > 1e-4) glass *= clamp(1.0 - innerBand * (up + left * 0.6 + right * 0.3 + down * 0.15) * inner * 2.2, 0.5, 1.0);
+        float deepBand = smoothstep(bevel * -0.73, bevel * -0.13, dist);
+        if (deepBand > 1e-4) glass *= clamp(1.0 - deepBand * left * inner * 2.0, 0.5, 1.0);
+        float hx = (dist + bevel * 0.45) / max(bevel * 0.26, 1e-3);
+        float ring = exp(-hx * hx);
+        if (ring > 1e-4) glass *= clamp(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * inner * 1.5, 0.5, 1.0);
+    }
+
+    // Crisp Rim Light + Fresnel + Bottom Caustic
     float rimW = max(uUnitPx.y * 1.1, 1.0) * uWidths.z;
     float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dist + rimW * 1.8));
-    float rimDir = right * right * 0.75 + down * down * 0.2 + left * left * 0.5 + up * up * 0.45;
-    glass += float3(1.0) * (rimLine * rimDir * uLight.z);
+    float lyNorm = local.y / 30.0;
+    float fall = exp(-(lyNorm * lyNorm));
+    float rimDir = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
+    float f1 = clamp(curve, 0.0, 1.0);
+    float f2 = f1 * f1;
+    float fresnel = f2 * f2 * f2;
+    glass += float3(1.0) * (rimLine * rimDir * uLight.z + fresnel * right * fresnelK * step(0.001, uLight.z));
     glass += float3(1.0, 0.92, 0.86) * (curve * curve * down * uLight.w);
 
     if (lineW > 0.0) {
@@ -1061,6 +1093,13 @@ half4 main(float2 fragCoord) {
             0.02f * spec.strength * o.reflection,
             0.55f * spec.strength * o.rim,
             0.08f * spec.strength * o.caustic,
+        )
+        shader.setFloatUniform(
+            "uRimExt",
+            0.1f * spec.strength * o.inner,
+            max(spec.bevel, 2f),
+            0.02f * o.fresnel * spec.strength,
+            0f,
         )
     }
 
