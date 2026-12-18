@@ -106,9 +106,7 @@ import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
 import com.wusper.eta.data.UiPrefs
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
+import com.wusper.eta.boot.InstantHomeView
 import kotlinx.coroutines.delay
 
 internal val PillShape = RoundedCornerShape(999.dp)
@@ -125,7 +123,7 @@ object Ink {
     var reduceMotion by mutableStateOf(false)
     var liquidBgMode by mutableStateOf(LiquidBgMode.Random)
     var liquidBgCustomVersion by mutableLongStateOf(0L)
-    val sessionRandomBgIndex: Int = kotlin.random.Random.nextInt(2)
+    val sessionRandomBgIndex: Int get() = com.wusper.eta.boot.FastBoot.sessionRandomBgIndex
     var colorTheme by mutableStateOf(ColorTheme.Mono)
     var designStyle by mutableStateOf(DesignStyle.Standard)
     var uiReorg by mutableStateOf(false)
@@ -1290,7 +1288,7 @@ fun Rule() {
 
 @Composable
 fun HkClock() {
-    fun now() = DateTimeFormatter.ofPattern("HH:mm").format(ZonedDateTime.now(ZoneId.of("Asia/Hong_Kong")))
+    fun now() = InstantHomeView.formatHkClock(System.currentTimeMillis())
     var text by remember { mutableStateOf(now()) }
     LaunchedEffect(Unit) {
         while (true) {

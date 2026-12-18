@@ -78,9 +78,7 @@ import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.Help
 import com.wusper.eta.data.PlayUpdate
 import com.wusper.eta.data.Tab
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
+import com.wusper.eta.boot.InstantHomeView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -92,12 +90,14 @@ private enum class SpatialBodyStage { Tabs, Search, Settings, Map }
 private data class SpatialDockSlot(val tab: Tab, val icon: ImageVector, val labelRes: Int)
 
 // Reordered spatial primary dock: Bus -> Rail -> Saved -> Nav (Search floats as its own detached iOS 26 orb!).
-private val spatialPrimaryTabs = listOf(
-    SpatialDockSlot(Tab.Bus, Glyphs.bus, R.string.tab_bus),
-    SpatialDockSlot(Tab.Mtr, Glyphs.mtr, R.string.tab_mtr),
-    SpatialDockSlot(Tab.Saved, Glyphs.saved, R.string.tab_saved),
-    SpatialDockSlot(Tab.Nav, Glyphs.nav, R.string.tab_nav),
-)
+private val spatialPrimaryTabs by lazy {
+    listOf(
+        SpatialDockSlot(Tab.Bus, Glyphs.bus, R.string.tab_bus),
+        SpatialDockSlot(Tab.Mtr, Glyphs.mtr, R.string.tab_mtr),
+        SpatialDockSlot(Tab.Saved, Glyphs.saved, R.string.tab_saved),
+        SpatialDockSlot(Tab.Nav, Glyphs.nav, R.string.tab_nav),
+    )
+}
 
 /**
  * Rebuilt Apple iOS 26 Spatial Main Shell:
@@ -226,8 +226,6 @@ internal fun SpatialMainShell(model: AppModel) {
 @Composable
 private fun SpatialTopChrome(model: AppModel) {
     val theme = rememberSpatialTheme()
-    val hkZone = remember { ZoneId.of("Asia/Hong_Kong") }
-    val hkFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -236,7 +234,7 @@ private fun SpatialTopChrome(model: AppModel) {
         }
     }
     val clockText = remember(nowMs / 15_000L) {
-        hkFmt.format(ZonedDateTime.now(hkZone))
+        InstantHomeView.formatHkClock(nowMs)
     }
     val ageSec = if (model.lastUpdatedAt <= 0L) -1L else ((nowMs - model.lastUpdatedAt) / 1000L).coerceAtLeast(0L)
     val statusText = when {

@@ -17,4 +17,5 @@ google-maps*.properties
 .externalNativeBuild/
 .cxx/
 build/
+.kotlin/
 *.hprof

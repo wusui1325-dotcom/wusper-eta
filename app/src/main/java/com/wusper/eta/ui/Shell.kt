@@ -115,13 +115,15 @@ import kotlin.math.roundToInt
 
 private data class CapsuleItem(val tab: Tab, val icon: ImageVector, val label: Int)
 
-private val capsuleItems = listOf(
-    CapsuleItem(Tab.Saved, Glyphs.saved, R.string.tab_saved),
-    CapsuleItem(Tab.Bus, Glyphs.bus, R.string.tab_bus),
-    CapsuleItem(Tab.Mtr, Glyphs.mtr, R.string.tab_mtr),
-    CapsuleItem(Tab.Search, Glyphs.search, R.string.tab_search),
-    CapsuleItem(Tab.Nav, Glyphs.nav, R.string.tab_nav),
-)
+private val capsuleItems by lazy {
+    listOf(
+        CapsuleItem(Tab.Saved, Glyphs.saved, R.string.tab_saved),
+        CapsuleItem(Tab.Bus, Glyphs.bus, R.string.tab_bus),
+        CapsuleItem(Tab.Mtr, Glyphs.mtr, R.string.tab_mtr),
+        CapsuleItem(Tab.Search, Glyphs.search, R.string.tab_search),
+        CapsuleItem(Tab.Nav, Glyphs.nav, R.string.tab_nav),
+    )
+}
 
 private enum class RootStage { Main, Detail, Stop, Rail }
 private enum class MainBodyStage { Tabs, Settings, Map }
@@ -246,12 +248,24 @@ private fun WusperMaterialTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun Root(model: AppModel) {
+fun Root(model: AppModel, onFirstFrameReady: (() -> Unit)? = null) {
     val dark = isSystemInDarkTheme()
     SideEffect {
         if (Ink.night != dark) Ink.night = dark
     }
     LiquidGlassThemeHost(dark = dark) {
+        if (onFirstFrameReady != null) {
+            val backdropReady = isLiquidBackdropReady()
+            LaunchedEffect(backdropReady) {
+                if (!backdropReady) return@LaunchedEffect
+                androidx.compose.runtime.withFrameNanos { }
+                if (Ink.isLiquidGlass) {
+                    // Allow one extra frame for FrostedBackdropRecorder & GlassLayerBox to commit their first AGSL frame.
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+                onFirstFrameReady()
+            }
+        }
         if (Ink.isMaterial) {
             WusperMaterialTheme {
                 RootInner(model, dark)

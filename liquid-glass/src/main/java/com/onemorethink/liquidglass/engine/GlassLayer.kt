@@ -310,25 +310,13 @@ fun GlassLayerBox(
 
     val isStaticSurface = !swell && !pull && !isButton && !live && !cohesionEnabled &&
         droplet == GlassDroplet.None && budTargets.isEmpty()
-    val preferFastShader = isStaticSurface &&
-        material == GlassMaterial.Clear &&
-        optics.bendMode == GlassBendMode.Bezel &&
-        optics.shadow <= 0.001f &&
-        !mirrorEnabled &&
-        blur <= 0.001f
     val haptics = if (isStaticSurface) null else rememberGlassHaptics()
     val reducedMotion = LocalGlassReducedMotion.current
     val lensLayer = rememberGraphicsLayer()
     val lensCache = remember(lensLayer) { GlassLensCache() }
-    val shader = remember(preferFastShader) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching {
-                if (preferFastShader) GlassEngineShader.acquireFast() else GlassEngineShader.acquire()
-            }.getOrNull()
-        } else {
-            null
-        }
-    }
+    // Never compile AGSL shaders during composition: drawGlassLens acquires the ThreadLocal FAST_AGSL
+    // or precompiled full AGSL cleanly in ~5ns at draw time.
+    val shader: android.graphics.RuntimeShader? = null
     val cohesionId = remember(cohesion, cohesionEnabled) {
         if (cohesionEnabled) cohesion?.allocateId() ?: 0 else 0
     }

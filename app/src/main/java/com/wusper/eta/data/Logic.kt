@@ -4,7 +4,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
-import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.min
@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private val HK: ZoneId = ZoneId.of("Asia/Hong_Kong")
+private val HK: ZoneOffset = ZoneOffset.ofHours(8)
 
 /** One scale for both axes. Callers letterbox the leftover space. */
 fun uniformFit(viewW: Float, viewH: Float, imgW: Float, imgH: Float): Float {

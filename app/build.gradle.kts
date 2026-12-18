@@ -72,6 +72,12 @@ android {
         }
     }
 
+    androidResources {
+        localeFilters += listOf("en", "zh-rTW", "zh-rHK", "zh-rCN")
+    }
+
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -119,6 +125,5 @@ dependencies {
     implementation(libs.app.update.ktx)
     implementation(libs.okhttp)
     implementation(libs.profileinstaller)
-    implementation(libs.splashscreen)
     testImplementation(libs.junit)
 }

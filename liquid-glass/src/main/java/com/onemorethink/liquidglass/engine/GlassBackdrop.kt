@@ -473,9 +473,9 @@ fun DrawScope.drawGlassLens(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lensLayer.isReleased) {
         val useFast = GlassEngineShader.canUseFastShader(spec)
         val activeShader = if (useFast) {
-            runCatching { GlassEngineShader.acquireFast() }.getOrNull() ?: shader
+            runCatching { GlassEngineShader.acquireFast() }.getOrNull()
         } else {
-            shader ?: runCatching { GlassEngineShader.acquire() }.getOrNull()
+            runCatching { GlassEngineShader.acquire() }.getOrNull()
         }
         if (activeShader == null) {
             drawGlassLensFallback(spec, padLeftPx, padTopPx)

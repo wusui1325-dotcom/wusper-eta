@@ -1,38 +1,70 @@
 package com.wusper.eta
 
-import android.content.ContentProvider
-import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
-import android.net.Uri
 import android.os.SystemClock
+import androidx.profileinstaller.ProfileInstaller
 import com.onemorethink.liquidglass.engine.GlassEngineShader
-import com.wusper.eta.data.DesignStyle
+import com.wusper.eta.boot.BootMeta
+import com.wusper.eta.boot.FastBoot
+import com.wusper.eta.data.BusLocale
 import com.wusper.eta.data.FavRoute
-import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.MtrIndex
 import com.wusper.eta.data.Snapshot
 import com.wusper.eta.data.SnapshotStore
-import com.wusper.eta.data.BusLocale
 import com.wusper.eta.data.TransitApi
+import com.wusper.eta.data.TransitLocale
 import com.wusper.eta.data.UiPrefs
 import com.wusper.eta.data.centralBoard
 import com.wusper.eta.ui.Glyphs
-import com.wusper.eta.ui.LiquidBgCache
+import com.wusper.eta.ui.OperatorLogoCache
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-class Boot : ContentProvider() {
-    override fun onCreate(): Boolean {
-        val ctx = context?.applicationContext ?: return true
+/**
+ * Post-Frame-0 background hydration engine.
+ * Never loaded before Frame 0 draws (not a ContentProvider!); kicked off immediately after
+ * [com.wusper.eta.boot.InstantHomeView] commits Frame 0 to SurfaceFlinger.
+ */
+object Boot {
+    @Volatile
+    var snapshot: Snapshot? = null
+
+    @Volatile
+    var savedRoutes: List<FavRoute>? = null
+
+    @Volatile
+    var routeFav: Set<String>? = null
+
+    @Volatile
+    var recentRoutes: List<FavRoute>? = null
+
+    var parseMs: Long = 0
+    var startedAt: Long = 0
+    var fromCache: Boolean = false
+
+    private val started = AtomicBoolean(false)
+    private val boardReady = CountDownLatch(1)
+    private val ready = CountDownLatch(1)
+    private val firstFrameDrawn = CountDownLatch(1)
+
+    @Volatile
+    private var index: MtrIndex? = null
+
+    /**
+     * Kicks off parallel post-Frame-0 hydration:
+     * - Thread 1: `board.bin` + saved/recent routes -> OkHttp pool + BusLocale + Glyphs + deferred ART ProfileInstaller.
+     * - Thread 2: LiquidGlass AGSL shaders (fast first, then full uber-shader) + operator logo cache.
+     */
+    fun startHydration(context: Context) {
+        if (!started.compareAndSet(false, true)) return
+        val ctx = context.applicationContext
         startedAt = SystemClock.elapsedRealtime()
+        TransitLocale.currentLang = FastBoot.meta.langTag()
 
-        // Thread 1: Ultra-fast board.bin + prefs read at NORM_PRIORITY (never starves Main UI Thread on Frame 0!).
-        // All heavy network/locale/glyph warmups wait until after firstFrameDrawn.
-        worker = Thread({
+        Thread({
             val began = SystemClock.elapsedRealtime()
             try {
-                UiPrefs.preload(ctx)
                 fromCache = SnapshotStore.hasCache(ctx)
                 snapshot = SnapshotStore.read(ctx)
             } catch (_: Exception) {
@@ -55,15 +87,11 @@ class Boot : ContentProvider() {
                 ready.countDown()
             }
 
-            // Defer heavy OkHttp/SSL/locale/glyph warmups until after Frame 0 is painted!
             Thread.currentThread().priority = Thread.MIN_PRIORITY + 1
             try {
-                firstFrameDrawn.await(350L, TimeUnit.MILLISECONDS)
-            } catch (_: InterruptedException) {
-            }
-
-            try {
                 TransitApi.warmClient()
+                OperatorLogoCache.prewarm(ctx)
+                Glyphs.prewarm()
                 BusLocale.ensureLoaded()
                 val saved = savedRoutes.orEmpty()
                 val recent = recentRoutes.orEmpty()
@@ -73,141 +101,85 @@ class Boot : ContentProvider() {
             } catch (_: Throwable) {
             }
 
+            // Trigger ART baseline profile installation well after startup settles (replaces synchronous InitializationProvider).
             try {
-                Glyphs.prewarm()
-            } catch (_: Exception) {
-            }
-        }, "wusper-boot-board").apply {
-            priority = Thread.NORM_PRIORITY
-            start()
-        }
-
-        // Thread 2: Parallel tiny fast-shader precompile (<1ms) + RGB_565 wallpaper decode at NORM_PRIORITY.
-        // Heavy 810-line uber-shader precompile is deferred until after Frame 0 is drawn.
-        Thread({
-            try {
-                val style = UiPrefs.designStyle(ctx)
-                val bgMode = UiPrefs.liquidBgMode(ctx)
-                if (style == DesignStyle.LiquidGlass) {
-                    Thread({
-                        try {
-                            GlassEngineShader.precompileFastForMainThread()
-                            Thread.currentThread().priority = Thread.MIN_PRIORITY + 1
-                            firstFrameDrawn.await(400L, TimeUnit.MILLISECONDS)
-                            GlassEngineShader.precompileForMainThread()
-                        } catch (_: Throwable) {
-                        }
-                    }, "wusper-boot-shader").apply {
-                        priority = Thread.NORM_PRIORITY
-                        start()
-                    }
-                }
-                if ((style == DesignStyle.LiquidGlass || style == DesignStyle.Standard) && bgMode != LiquidBgMode.None) {
-                    LiquidBgCache.preloadSync(ctx, isGlass = style == DesignStyle.LiquidGlass, mode = bgMode)
-                }
+                Thread.sleep(4_000L)
+                ProfileInstaller.writeProfile(ctx)
             } catch (_: Throwable) {
             }
-        }, "wusper-boot-media").apply {
+        }, "wusper-hydrate-board").apply {
             priority = Thread.NORM_PRIORITY
             start()
         }
-        return true
+
+        if (FastBoot.meta.designStyleOrd == BootMeta.STYLE_LIQUID_GLASS) {
+            Thread({
+                try {
+                    GlassEngineShader.precompileFastForMainThread()
+                    GlassEngineShader.precompileForMainThread()
+                } catch (_: Throwable) {
+                }
+            }, "wusper-hydrate-shader").apply {
+                priority = Thread.NORM_PRIORITY
+                start()
+            }
+        }
     }
 
-    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+    fun notifyFirstFrameDrawn() {
+        FastBoot.notifyFirstFrameDrawn()
+        firstFrameDrawn.countDown()
+    }
 
-    override fun getType(uri: Uri): String? = null
+    fun boardDone(): Boolean = boardReady.count == 0L
 
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    fun clearForLanguage() {
+        snapshot = null
+        fromCache = false
+        index = null
+        savedRoutes = null
+        routeFav = null
+        recentRoutes = null
+    }
 
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    fun snapshotNow(): Snapshot? = snapshot
 
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
-
-    companion object {
-        @Volatile
-        var snapshot: Snapshot? = null
-
-        @Volatile
-        var savedRoutes: List<FavRoute>? = null
-
-        @Volatile
-        var routeFav: Set<String>? = null
-
-        @Volatile
-        var recentRoutes: List<FavRoute>? = null
-        var parseMs: Long = 0
-        var startedAt: Long = 0
-        var fromCache: Boolean = false
-        private val boardReady = CountDownLatch(1)
-        private val ready = CountDownLatch(1)
-        private val firstFrameDrawn = CountDownLatch(1)
-
-        /** Signals background boot threads that Frame 0 is drawn so deferred warmups may begin. */
-        fun notifyFirstFrameDrawn() {
-            firstFrameDrawn.countDown()
+    fun awaitBoard(timeoutMs: Long): Snapshot? {
+        snapshot?.let { return it }
+        try {
+            boardReady.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
         }
+        return snapshot
+    }
 
-        /** True once board.bin read has finished (cache hit or miss). */
-        fun boardDone(): Boolean = boardReady.count == 0L
-        private var worker: Thread? = null
+    fun localReady(): Boolean =
+        snapshot != null && savedRoutes != null && routeFav != null && recentRoutes != null
 
-        @Volatile
-        private var index: MtrIndex? = null
-
-        /** Drops cached language-bound board/index state when the user switches app language. */
-        fun clearForLanguage() {
-            snapshot = null
-            fromCache = false
-            index = null
-            savedRoutes = null
-            routeFav = null
-            recentRoutes = null
+    fun awaitLocal() {
+        if (localReady()) return
+        try {
+            ready.await(2_000L, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
         }
+    }
 
-        /** Returns immediately without blocking the main thread if still loading. */
-        fun snapshotNow(): Snapshot? = snapshot
-
-        /** Waits up to [timeoutMs] for board.bin to finish loading so Frame 0 gets the real user board. */
-        fun awaitBoard(timeoutMs: Long): Snapshot? {
-            snapshot?.let { return it }
-            try {
-                boardReady.await(timeoutMs, TimeUnit.MILLISECONDS)
-            } catch (_: InterruptedException) {
-            }
-            return snapshot
+    fun await(): Snapshot {
+        val early = snapshot
+        if (early != null) return early
+        try {
+            boardReady.await(2_000L, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
         }
+        return snapshot ?: centralBoard()
+    }
 
-        /** True once the cached board and saved/recent routes have been read (or failed). */
-        fun localReady(): Boolean =
-            snapshot != null && savedRoutes != null && routeFav != null && recentRoutes != null
-
-        /** Blocks the calling (background) thread until [localReady]. */
-        fun awaitLocal() {
-            if (localReady()) return
-            try {
-                ready.await()
-            } catch (_: InterruptedException) {
-            }
-        }
-
-        fun await(): Snapshot {
-            val early = snapshot
-            if (early != null) return early
-            try {
-                boardReady.await()
-            } catch (_: InterruptedException) {
-            }
-            return snapshot ?: centralBoard()
-        }
-
-        fun getOrLoadIndex(context: Context): MtrIndex? {
-            index?.let { return it }
-            return try {
-                MtrIndex.load(context).also { index = it }
-            } catch (_: Exception) {
-                null
-            }
+    fun getOrLoadIndex(context: Context): MtrIndex? {
+        index?.let { return it }
+        return try {
+            MtrIndex.load(context).also { index = it }
+        } catch (_: Exception) {
+            null
         }
     }
 }

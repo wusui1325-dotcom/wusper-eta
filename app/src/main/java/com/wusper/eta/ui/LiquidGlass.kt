@@ -378,6 +378,17 @@ private val LocalLiquidBgHostState = compositionLocalOf {
 }
 
 /**
+ * True when Compose's wallpaper backdrop is ready to paint without falling back to the studio grid.
+ * Returns true immediately (0ms) for non-wallpaper modes or when FastWallCache already decoded the bitmap.
+ */
+@Composable
+internal fun isLiquidBackdropReady(): Boolean {
+    val wantsWallpaper = (Ink.isLiquidGlass || Ink.isStandard) && Ink.liquidBgMode != LiquidBgMode.None
+    if (!wantsWallpaper) return true
+    return LocalLiquidBgHostState.current.loaded != null
+}
+
+/**
  * In-memory cache for full-resolution built-in wallpapers (`drawable-nodpi`),
  * pre-blurred frosted layers, and user-selected device media (`filesDir/liquid_glass_bg.img`).
  */
@@ -385,19 +396,28 @@ object LiquidBgCache {
     private val bgMem = ConcurrentHashMap<String, LoadedLiquidBg>()
     private val thumbMem = ConcurrentHashMap<String, ImageBitmap>()
 
-    fun peekBg(key: String): LoadedLiquidBg? = bgMem[key]
+    fun peekBg(key: String): LoadedLiquidBg? {
+        bgMem[key]?.let { return it }
+        val raw = com.wusper.eta.boot.FastWallCache.peek(key) ?: return null
+        val sharp = raw.sharp ?: return null
+        val frosted = raw.frosted ?: Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        return LoadedLiquidBg(
+            sharp = sharp.asImageBitmap(),
+            frosted = frosted.asImageBitmap(),
+            isDark = raw.isDark,
+        ).also { bgMem[key] = it }
+    }
     fun peekThumb(key: String): ImageBitmap? = thumbMem[key]
 
-    fun clearCustom() {
+    fun clearCustom(context: Context? = null) {
         bgMem.keys.filter { it.startsWith("custom:") }.forEach { bgMem.remove(it) }
         thumbMem.keys.filter { it.startsWith("custom:") }.forEach { thumbMem.remove(it) }
+        if (context != null) com.wusper.eta.boot.FastWallCache.clearCustom(context)
     }
 
     /** Unified resolution cap shared by Boot pre-decoding and Compose host lookup so keys always match. */
     fun resolveMaxDim(context: Context, isGlass: Boolean): Int {
-        val metrics = context.resources.displayMetrics
-        val screenMax = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
-        return minOf(1080, screenMax)
+        return com.wusper.eta.boot.FastWallCache.resolveMaxDim(context)
     }
 
     fun cacheKeyFor(
@@ -426,7 +446,7 @@ object LiquidBgCache {
             LiquidBgMode.Obsidian -> true
             LiquidBgMode.Random -> Ink.sessionRandomBgIndex != 0
             LiquidBgMode.None -> systemDark
-            LiquidBgMode.Custom -> systemDark
+            LiquidBgMode.Custom -> com.wusper.eta.boot.FastBoot.meta.lastCustomBgDark.takeIf { com.wusper.eta.boot.FastBoot.meta.hasCustomBg } ?: systemDark
         }
     }
 
@@ -461,36 +481,31 @@ object LiquidBgCache {
 
     private fun decodeDrawableSync(context: Context, resId: Int, maxDim: Int, needFrosted: Boolean): LoadedLiquidBg? {
         val key = "res:$resId:$maxDim:$needFrosted"
-        bgMem[key]?.let { return it }
-        return runCatching {
-            val bounds = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-                inScaled = false
-            }
-            BitmapFactory.decodeResource(context.resources, resId, bounds)
-            val rawW = bounds.outWidth
-            val rawH = bounds.outHeight
-            var sample = 1
-            if (rawW > 0 && rawH > 0) {
-                while (rawW / sample > maxDim || rawH / sample > maxDim) {
-                    sample *= 2
-                }
-            }
-            val opts = BitmapFactory.Options().apply {
-                inScaled = false
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@runCatching null
-            buildLoadedBg(bmp, needFrosted = needFrosted)
-        }.getOrNull()?.also { bgMem[key] = it }
+        peekBg(key)?.let { return it }
+        val raw = com.wusper.eta.boot.FastWallCache.loadDrawableSync(context, resId, maxDim, needFrosted) ?: return null
+        val sharp = raw.sharp ?: return null
+        val frosted = raw.frosted ?: Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        return LoadedLiquidBg(
+            sharp = sharp.asImageBitmap(),
+            frosted = frosted.asImageBitmap(),
+            isDark = raw.isDark,
+        ).also { bgMem[key] = it }
     }
 
     private fun decodeCustomSync(context: Context, version: Long, maxDim: Int, needFrosted: Boolean): LoadedLiquidBg? {
         val key = "custom:$version:$maxDim:$needFrosted"
-        bgMem[key]?.let { return it }
-        val bmp = decodeCustomBitmap(context, maxDim) ?: return null
-        return runCatching { buildLoadedBg(bmp, needFrosted = needFrosted) }.getOrNull()?.also { bgMem[key] = it }
+        peekBg(key)?.let { return it }
+        val raw = com.wusper.eta.boot.FastWallCache.loadCustomSync(context, version, maxDim, needFrosted) ?: return null
+        val sharp = raw.sharp ?: return null
+        val frosted = raw.frosted ?: Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        if (com.wusper.eta.boot.FastBoot.meta.lastCustomBgDark != raw.isDark) {
+            com.wusper.eta.boot.FastBoot.updateMeta(context) { it.copy(lastCustomBgDark = raw.isDark) }
+        }
+        return LoadedLiquidBg(
+            sharp = sharp.asImageBitmap(),
+            frosted = frosted.asImageBitmap(),
+            isDark = raw.isDark,
+        ).also { bgMem[key] = it }
     }
 
     suspend fun loadDrawable(context: Context, resId: Int, maxDim: Int = 1440, needFrosted: Boolean = true): LoadedLiquidBg? {
@@ -1368,13 +1383,15 @@ fun LiquidGlassTopBar(model: AppModel, modifier: Modifier = Modifier) {
 
 private data class LiquidDockItem(val tab: Tab, val icon: ImageVector, val labelRes: Int)
 
-private val liquidDockItems = listOf(
-    LiquidDockItem(Tab.Saved, Glyphs.saved, R.string.tab_saved),
-    LiquidDockItem(Tab.Bus, Glyphs.bus, R.string.tab_bus),
-    LiquidDockItem(Tab.Mtr, Glyphs.mtr, R.string.tab_mtr),
-    LiquidDockItem(Tab.Search, Glyphs.search, R.string.tab_search),
-    LiquidDockItem(Tab.Nav, Glyphs.nav, R.string.tab_nav),
-)
+private val liquidDockItems by lazy {
+    listOf(
+        LiquidDockItem(Tab.Saved, Glyphs.saved, R.string.tab_saved),
+        LiquidDockItem(Tab.Bus, Glyphs.bus, R.string.tab_bus),
+        LiquidDockItem(Tab.Mtr, Glyphs.mtr, R.string.tab_mtr),
+        LiquidDockItem(Tab.Search, Glyphs.search, R.string.tab_search),
+        LiquidDockItem(Tab.Nav, Glyphs.nav, R.string.tab_nav),
+    )
+}
 
 /**
  * 5-slot floating bottom nav built with sample GlassTabs (Travel lens + drag-scrub).

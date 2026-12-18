@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import java.io.File
 import android.content.res.Configuration
+import com.wusper.eta.boot.BootMeta
+import com.wusper.eta.boot.FastBoot
+import com.wusper.eta.boot.FastWallCache
 import com.wusper.eta.ui.Ink
 import java.util.Locale
 import org.json.JSONArray
@@ -31,11 +34,19 @@ object UiPrefs {
 
     /** Warms up SharedPreferences on a background thread during process boot. */
     fun preload(context: Context) {
-        val lang = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
+        val lang = if (FastBoot.meta.validFromDisk) {
+            FastBoot.meta.langTag()
+        } else {
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
+        }
         TransitLocale.currentLang = lang
     }
 
     fun wrap(base: Context): Context {
+        if (FastBoot.meta.validFromDisk) {
+            TransitLocale.currentLang = FastBoot.meta.langTag()
+            return FastBoot.wrapContext(base)
+        }
         val lang = base.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
         TransitLocale.currentLang = lang
         val locale = Locale.forLanguageTag(lang)
@@ -46,7 +57,8 @@ object UiPrefs {
     }
 
     fun language(context: Context): String =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
+        if (FastBoot.meta.validFromDisk) FastBoot.meta.langTag()
+        else context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LANG, HANT) ?: HANT
 
     fun snapshotLang(context: Context): String? =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(SNAPSHOT_LANG, null)
@@ -56,6 +68,21 @@ object UiPrefs {
     }
 
     fun loadIntoInk(context: Context) {
+        val m = FastBoot.meta
+        if (m.validFromDisk) {
+            val lang = m.langTag()
+            TransitLocale.currentLang = lang
+            Ink.lang = lang
+            Ink.textScale = if (m.largeText) 1.28f else 1f
+            Ink.highContrast = m.highContrast
+            Ink.reduceMotion = m.reduceMotion
+            Ink.colorTheme = ColorTheme.entries.getOrElse(m.colorThemeOrd) { ColorTheme.Mono }
+            Ink.designStyle = DesignStyle.entries.getOrElse(m.designStyleOrd) { DesignStyle.Standard }
+            Ink.liquidBgMode = LiquidBgMode.entries.getOrElse(m.liquidBgModeOrd) { LiquidBgMode.Random }
+            Ink.liquidBgCustomVersion = m.customBgVersion
+            Ink.uiReorg = m.uiReorg
+            return
+        }
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val lang = prefs.getString(LANG, HANT) ?: HANT
         TransitLocale.currentLang = lang
@@ -70,17 +97,21 @@ object UiPrefs {
     }
 
     fun uiReorg(context: Context): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(UI_REORG, false)
+        if (FastBoot.meta.validFromDisk) FastBoot.meta.uiReorg
+        else context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(UI_REORG, false)
 
     fun largeText(context: Context): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(LARGE, false)
+        if (FastBoot.meta.validFromDisk) FastBoot.meta.largeText
+        else context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(LARGE, false)
 
     fun highContrast(context: Context): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(CONTRAST, false)
+        if (FastBoot.meta.validFromDisk) FastBoot.meta.highContrast
+        else context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(CONTRAST, false)
 
     fun setUiReorg(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(UI_REORG, on).apply()
         Ink.uiReorg = on
+        FastBoot.updateMeta(context) { it.copy(uiReorg = on) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
@@ -88,33 +119,40 @@ object UiPrefs {
         TransitLocale.currentLang = tag
         Ink.lang = tag
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LANG, tag).commit()
+        FastBoot.updateMeta(context) { it.copy(langCode = BootMeta.langCodeOf(tag)) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun colorTheme(context: Context): ColorTheme =
-        ColorTheme.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(COLOR_THEME, null))
+        if (FastBoot.meta.validFromDisk) ColorTheme.entries.getOrElse(FastBoot.meta.colorThemeOrd) { ColorTheme.Mono }
+        else ColorTheme.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(COLOR_THEME, null))
 
     fun setColorTheme(context: Context, theme: ColorTheme) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(COLOR_THEME, theme.key).apply()
         Ink.colorTheme = theme
+        FastBoot.updateMeta(context) { it.copy(colorThemeOrd = theme.ordinal) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun designStyle(context: Context): DesignStyle =
-        DesignStyle.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(DESIGN_STYLE, null))
+        if (FastBoot.meta.validFromDisk) DesignStyle.entries.getOrElse(FastBoot.meta.designStyleOrd) { DesignStyle.Standard }
+        else DesignStyle.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(DESIGN_STYLE, null))
 
     fun setDesignStyle(context: Context, style: DesignStyle) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(DESIGN_STYLE, style.key).apply()
         Ink.designStyle = style
+        FastBoot.updateMeta(context) { it.copy(designStyleOrd = style.ordinal) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun liquidBgMode(context: Context): LiquidBgMode =
-        LiquidBgMode.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LIQUID_BG_MODE, null))
+        if (FastBoot.meta.validFromDisk) LiquidBgMode.entries.getOrElse(FastBoot.meta.liquidBgModeOrd) { LiquidBgMode.Random }
+        else LiquidBgMode.fromKey(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LIQUID_BG_MODE, null))
 
     fun setLiquidBgMode(context: Context, mode: LiquidBgMode) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LIQUID_BG_MODE, mode.key).apply()
         Ink.liquidBgMode = mode
+        FastBoot.updateMeta(context) { it.copy(liquidBgModeOrd = mode.ordinal) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
@@ -142,6 +180,9 @@ object UiPrefs {
                 tmp.copyTo(dst, overwrite = true)
                 tmp.delete()
             }
+            FastWallCache.clearCustom(context)
+            val nextVer = FastBoot.meta.customBgVersion + 1L
+            FastBoot.updateMeta(context) { it.copy(hasCustomBg = true, customBgVersion = nextVer) }
             true
         } catch (_: Throwable) {
             false
@@ -149,21 +190,25 @@ object UiPrefs {
     }
 
     fun onboardingDone(context: Context): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(ONBOARDING_DONE, false)
+        if (FastBoot.meta.validFromDisk) FastBoot.meta.onboardingDone
+        else context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(ONBOARDING_DONE, false)
 
     fun setOnboardingDone(context: Context, done: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(ONBOARDING_DONE, done).apply()
+        FastBoot.updateMeta(context) { it.copy(onboardingDone = done) }
     }
 
     fun setLargeText(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(LARGE, on).apply()
         Ink.textScale = if (on) 1.28f else 1f
+        FastBoot.updateMeta(context) { it.copy(largeText = on) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
     fun setHighContrast(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(CONTRAST, on).apply()
         Ink.highContrast = on
+        FastBoot.updateMeta(context) { it.copy(highContrast = on) }
         com.wusper.eta.widget.EtaWidgets.applyStyleToAll(context)
     }
 
@@ -309,5 +354,6 @@ object UiPrefs {
     fun setReduceMotion(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(MOTION, on).apply()
         Ink.reduceMotion = on
+        FastBoot.updateMeta(context) { it.copy(reduceMotion = on) }
     }
 }

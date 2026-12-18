@@ -23,6 +23,7 @@ object SnapshotStore {
         try {
             File(context.filesDir, BIN_FILE).delete()
             File(context.filesDir, FILE).delete()
+            com.wusper.eta.boot.FastBoot.clearForLanguage(context)
             UiPrefs.setSnapshotLang(context, "")
         } catch (_: Exception) {
         }
@@ -53,7 +54,7 @@ object SnapshotStore {
         return centralBoard()
     }
 
-    fun write(context: Context, snapshot: Snapshot) {
+    fun write(context: Context, snapshot: Snapshot, savedRoutes: List<FavRoute> = emptyList()) {
         val dir = context.filesDir
         if (!dir.exists()) dir.mkdirs()
         val tmp = File(dir, "$BIN_FILE.tmp")
@@ -65,6 +66,12 @@ object SnapshotStore {
                 tmp.delete()
             }
             UiPrefs.setSnapshotLang(context, TransitLocale.currentLang)
+            val homeFrame = HomeFrameBuilder.build(snapshot, savedRoutes)
+            com.wusper.eta.boot.HomeFrameCache.writeAtomic(context, homeFrame)
+            com.wusper.eta.boot.FastBoot.homeFrame = homeFrame
+            if (com.wusper.eta.boot.FastBoot.meta.lastTabOrd != snapshot.tab.ordinal) {
+                com.wusper.eta.boot.FastBoot.updateMeta(context) { it.copy(lastTabOrd = snapshot.tab.ordinal) }
+            }
         } catch (_: Exception) {
             tmp.delete()
         }

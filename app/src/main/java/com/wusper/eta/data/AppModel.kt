@@ -144,6 +144,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     private var lastSearch: SearchBundle? = null
     private var remembered = emptyList<Route>()
     private var fixListener: LocationListener? = null
+    private var locationJob: Job? = null
     private val flipGen = HashMap<String, Int>()
     private var detailToken = 0
     private var detailJob: Job? = null
@@ -1775,6 +1776,8 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     }
 
     private fun stopLocationUpdates() {
+        locationJob?.cancel()
+        locationJob = null
         val ctx = app ?: return
         val previous = fixListener ?: return
         fixListener = null
@@ -1789,9 +1792,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         persistJob?.cancel()
         val ctx = app ?: return
         val snap = capture()
+        val saved = savedRoutes
         // Never block the main thread waiting on disk; SnapshotStore.write already uses atomic rename.
         try {
-            writer.execute { SnapshotStore.write(ctx, snap) }
+            writer.execute { SnapshotStore.write(ctx, snap, saved) }
         } catch (_: Exception) {
             persist()
         }
@@ -2193,71 +2197,80 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     private fun pullLocation(force: Boolean = false) {
         val ctx = app ?: return
         if (!permitted(ctx)) return
-        val lm = ctx.getSystemService(LocationManager::class.java) ?: return
-        val fix = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER,
-        ).mapNotNull { provider ->
-            try {
-                lm.getLastKnownLocation(provider)
-            } catch (_: SecurityException) {
-                null
-            }
-        }.maxByOrNull { it.time }
-        if (fix != null) {
-            val moved = haversineMeters(lat, lng, fix.latitude, fix.longitude)
-            if (force || moved > 150) {
-                lat = fix.latitude
-                lng = fix.longitude
-                index?.let { applyMtr(it) }
-                refreshNearby()
-            }
-        }
-        val providers = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-        ).filter { provider ->
-            try {
-                lm.isProviderEnabled(provider)
-            } catch (_: Exception) {
-                false
-            }
-        }
-        if (providers.isEmpty()) return
-        fixListener?.let { previous ->
-            try {
-                lm.removeUpdates(previous)
-            } catch (_: Exception) {
-            }
-        }
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: android.location.Location) {
-                if (fixListener !== this) return
-                fixListener = null
-                try {
-                    lm.removeUpdates(this)
-                } catch (_: Exception) {
+        locationJob?.cancel()
+        val previous = fixListener
+        fixListener = null
+        locationJob = scope.launch {
+            val lm = ctx.getSystemService(LocationManager::class.java) ?: return@launch
+            val (fix, providers) = withContext(Dispatchers.IO) {
+                if (previous != null) {
+                    try {
+                        lm.removeUpdates(previous)
+                    } catch (_: Exception) {
+                    }
                 }
-                val moved = haversineMeters(lat, lng, location.latitude, location.longitude)
-                if (moved > 80) {
-                    lat = location.latitude
-                    lng = location.longitude
+                val best = listOf(
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER,
+                ).mapNotNull { provider ->
+                    try {
+                        lm.getLastKnownLocation(provider)
+                    } catch (_: SecurityException) {
+                        null
+                    }
+                }.maxByOrNull { it.time }
+                val active = listOf(
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER,
+                ).filter { provider ->
+                    try {
+                        lm.isProviderEnabled(provider)
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                best to active
+            }
+            if (fix != null) {
+                val moved = haversineMeters(lat, lng, fix.latitude, fix.longitude)
+                if (force || moved > 150) {
+                    lat = fix.latitude
+                    lng = fix.longitude
                     index?.let { applyMtr(it) }
                     refreshNearby()
                 }
             }
-        }
-        fixListener = listener
-        // Request GPS and network together so indoor / MTR still gets a fix; use a sane interval (not 0).
-        for (provider in providers) {
-            try {
-                lm.requestLocationUpdates(provider, 1_000L, 5f, listener, android.os.Looper.getMainLooper())
-            } catch (_: Exception) {
+            if (providers.isEmpty()) return@launch
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: android.location.Location) {
+                    if (fixListener !== this) return
+                    fixListener = null
+                    try {
+                        lm.removeUpdates(this)
+                    } catch (_: Exception) {
+                    }
+                    val moved = haversineMeters(lat, lng, location.latitude, location.longitude)
+                    if (moved > 80) {
+                        lat = location.latitude
+                        lng = location.longitude
+                        index?.let { applyMtr(it) }
+                        refreshNearby()
+                    }
+                }
             }
-        }
-        // Stop listening if nothing arrives — avoids draining battery in deep indoor dead zones.
-        scope.launch {
+            fixListener = listener
+            // Request GPS and network together off-main-thread so Binder IPCs never stall startup frames.
+            withContext(Dispatchers.IO) {
+                if (fixListener !== listener) return@withContext
+                for (provider in providers) {
+                    try {
+                        lm.requestLocationUpdates(provider, 1_000L, 5f, listener, android.os.Looper.getMainLooper())
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            // Stop listening if nothing arrives — avoids draining battery in deep indoor dead zones.
             delay(12_000L)
             if (fixListener === listener) {
                 stopLocationUpdates()
@@ -2279,8 +2292,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 delay(1200)
                 if (persistDirty) continue
                 val snap = capture()
+                val saved = savedRoutes
                 try {
-                    writer.execute { SnapshotStore.write(ctx, snap) }
+                    writer.execute { SnapshotStore.write(ctx, snap, saved) }
                 } catch (_: Exception) {
                 }
             }
