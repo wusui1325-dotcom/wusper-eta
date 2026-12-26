@@ -5,6 +5,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +16,8 @@ data class MetroCity(
     val name: String,
     val nameSc: String = "",
     val nameEn: String = "",
+    val pinyin: String = "",
+    val initials: String = "",
 ) {
     fun displayName(lang: String = TransitLocale.currentLang): String =
         TransitLocale.pick(name, nameSc, nameEn, lang)
@@ -307,13 +311,41 @@ object MetroStore {
     @Volatile
     private var officialIdsCache: Set<String>? = null
 
+    @Volatile
+    private var seedRootCache: JSONObject? = null
+    private val seedLock = Any()
+    private val seedNetworkCache = ConcurrentHashMap<String, MetroNetwork>()
+
     fun cachedOfficialCityIds(): Set<String>? = officialIdsCache
 
-    /** City ids that have a verified official poster. The nation list shows only these. */
+    /** City ids that have a verified official poster. */
     fun officialCityIds(context: Context): Set<String> {
         officialIdsCache?.let { return it }
         val text = context.assets.open("metro_maps.json").bufferedReader().use { it.readText() }
         return parsePosters(text).keys.also { officialIdsCache = it }
+    }
+
+    /**
+     * Lazily reads one city's schematic network from the bundled offline archive
+     * (`assets/metro_seed.json.gz`). Never called during app cold start.
+     */
+    fun readSeed(context: Context, id: String, key: String): MetroNetwork? {
+        if (id.isBlank() || key.isBlank()) return null
+        val ck = "$id:$key"
+        seedNetworkCache[ck]?.let { return it }
+        val root = seedRootCache ?: synchronized(seedLock) {
+            seedRootCache ?: runCatching {
+                context.assets.open("metro_seed.json.gz").use { raw ->
+                    GZIPInputStream(raw).bufferedReader(Charsets.UTF_8).use { reader ->
+                        JSONObject(reader.readText())
+                    }
+                }
+            }.getOrNull()?.also { seedRootCache = it }
+        } ?: return null
+        val entry = root.optJSONObject(ck) ?: return null
+        val parsed = parseNetwork(entry)?.copy(id = id, key = key) ?: return null
+        seedNetworkCache[ck] = parsed
+        return parsed
     }
 
     fun cities(): List<MetroCity>? = try {
@@ -454,9 +486,196 @@ fun parseCities(text: String): List<MetroCity> {
             val name = row.optString("name_tc").ifBlank { row.optString("name") }
             val nameSc = row.optString("name_sc")
             val nameEn = row.optString("name_en")
+            val pinyin = row.optString("pinyin").ifBlank { key }
+            val initials = row.optString("initials")
             if (id.isBlank() || key.isBlank() || name.isBlank()) continue
-            add(MetroCity(id, key, name, nameSc, nameEn))
+            add(MetroCity(id, key, name, nameSc, nameEn, pinyin, initials))
         }
+    }
+}
+
+/**
+ * Matches metro cities by Traditional/Simplified Chinese name, English name,
+ * full pinyin, pinyin initials, subsequence fuzzy match, or minor typos.
+ */
+fun filterMetroCities(cities: List<MetroCity>, rawQuery: String): List<MetroCity> {
+    val q = rawQuery.trim().lowercase().replace(Regex("[\\s'\\-]+"), "")
+    if (q.isEmpty()) return cities
+    val qSc = ZhConvert.toSimplified(q)
+    return cities.mapIndexedNotNull { idx, city ->
+        val score = cityMatchScore(city, q, qSc)
+        if (score == Int.MAX_VALUE) null else Triple(score, idx, city)
+    }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
+}
+
+private fun cityMatchScore(city: MetroCity, q: String, qSc: String): Int {
+    val tc = city.name.lowercase().replace(Regex("[\\s'\\-]+"), "")
+    val sc = city.nameSc.ifBlank { ZhConvert.toSimplified(city.name) }.lowercase().replace(Regex("[\\s'\\-]+"), "")
+    val tcAsSc = ZhConvert.toSimplified(tc)
+    val en = city.nameEn.lowercase().replace(Regex("[\\s'\\-]+"), "")
+    val py = city.pinyin.ifBlank { city.key }.lowercase().replace(Regex("[\\s'\\-]+"), "")
+    val key = city.key.lowercase().replace(Regex("[\\s'\\-]+"), "")
+    val ini = city.initials.lowercase().replace(Regex("[\\s'\\-]+"), "")
+
+    val names = listOf(tc, sc, tcAsSc, en, py, key).filter { it.isNotEmpty() }
+    val queries = if (qSc == q) listOf(q) else listOf(q, qSc)
+
+    // Tier 0: Exact match
+    for (qq in queries) {
+        if (names.any { it == qq } || (ini.isNotEmpty() && ini == qq)) return 0
+    }
+    // Tier 1: Prefix match on Chinese / English / pinyin / initials
+    for (qq in queries) {
+        if (names.any { it.startsWith(qq) }) return 1
+        if (ini.isNotEmpty() && ini.startsWith(qq)) return 2
+    }
+    // Tier 2: Substring match
+    for (qq in queries) {
+        if (names.any { qq in it }) return 3
+        if (ini.isNotEmpty() && qq in ini) return 4
+    }
+    // Tier 3: Ordered subsequence fuzzy match (e.g. "gzh" -> "guangzhou", "hgk" -> "hongkong")
+    if (q.length >= 2) {
+        for (qq in queries) {
+            if (isSubsequence(qq, py) || isSubsequence(qq, en) || isSubsequence(qq, sc) || isSubsequence(qq, tc)) {
+                return 5
+            }
+        }
+    }
+    // Tier 4: Typo-tolerant Levenshtein match (e.g. "shenzen" -> "shenzhen", "beijng" -> "beijing")
+    if (q.length >= 2) {
+        val maxDist = if (q.length >= 6) 2 else 1
+        val asciiTargets = listOf(py, key, en).filter { it.isNotEmpty() }
+        var best = Int.MAX_VALUE
+        for (target in asciiTargets) {
+            val d = editDistance(q, target, maxDist)
+            if (d <= maxDist) best = minOf(best, 10 + d)
+            // Also check prefix window for partial mistyped query
+            if (target.length > q.length) {
+                val dp = editDistance(q, target.substring(0, q.length), maxDist)
+                if (dp <= maxDist) best = minOf(best, 12 + dp)
+            }
+        }
+        if (best != Int.MAX_VALUE) return best
+        // Small edit tolerance on multi-char Chinese names
+        if (qSc.length >= 2 && qSc.any { it.code > 127 }) {
+            for (target in listOf(sc, tc)) {
+                if (target.isEmpty()) continue
+                if (editDistance(qSc, target, 1) <= 1) return 15
+            }
+        }
+    }
+    return Int.MAX_VALUE
+}
+
+private fun isSubsequence(needle: String, haystack: String): Boolean {
+    if (needle.isEmpty()) return true
+    if (needle.length > haystack.length) return false
+    var i = 0
+    var j = 0
+    while (i < needle.length && j < haystack.length) {
+        if (needle[i] == haystack[j]) i++
+        j++
+    }
+    return i == needle.length
+}
+
+private fun editDistance(a: String, b: String, limit: Int): Int {
+    if (kotlin.math.abs(a.length - b.length) > limit) return limit + 1
+    var prev = IntArray(b.length + 1) { it }
+    var curr = IntArray(b.length + 1)
+    for (i in 1..a.length) {
+        curr[0] = i
+        var rowMin = curr[0]
+        for (j in 1..b.length) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            val v = minOf(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            curr[j] = v
+            if (v < rowMin) rowMin = v
+        }
+        if (rowMin > limit) return limit + 1
+        val tmp = prev
+        prev = curr
+        curr = tmp
+    }
+    return prev[b.length]
+}
+
+/** Normalizes MTR line/station variants (e.g. 綫 vs 線) for exact lookup against bundled MTR catalog. */
+fun normalizeHkRailName(raw: String): String =
+    ZhConvert.toSimplified(raw.trim().replace("綫", "线")).lowercase()
+
+fun resolveHkStation(nameTc: String, nameEn: String, index: MtrIndex): MtrIndex.Station? {
+    val normTc = normalizeHkRailName(nameTc)
+    val normEn = nameEn.trim().lowercase()
+    return index.stations.firstOrNull { st ->
+        (normTc.isNotEmpty() && normalizeHkRailName(st.nameTc) == normTc) ||
+            (normEn.isNotEmpty() && st.nameEn.trim().lowercase() == normEn)
+    }
+}
+
+fun resolveHkLineCode(line: MetroLine): String? {
+    val candidates = listOf(line.names.hant, line.names.zh, line.name, line.names.en)
+    for (raw in candidates) {
+        val norm = normalizeHkRailName(raw)
+        when {
+            "港岛" in norm || "island line" == norm -> return "ISL"
+            "荃湾" in norm || "tsuen wan" in norm -> return "TWL"
+            "观塘" in norm || "kwun tong" in norm -> return "KTL"
+            "将军澳" in norm || "tseung kwan o" in norm -> return "TKL"
+            "东铁" in norm || "east rail" in norm -> return "EAL"
+            "屯马" in norm || "tuen ma" in norm -> return "TML"
+            "东涌" in norm || "tung chung" in norm -> return "TCL"
+            "机场快" in norm || "airport express" in norm -> return "AEL"
+            "南港岛" in norm || "south island" in norm -> return "SIL"
+            "迪士尼" in norm || "disneyland" in norm -> return "DRL"
+        }
+    }
+    return null
+}
+
+/**
+ * Extracts the exact schematic polyline slice for a transfer segment along a line,
+ * following all intermediate polyline bends when available.
+ */
+fun metroSegmentPoints(line: MetroLine, segPath: List<String>): List<Pair<Double, Double>> {
+    if (segPath.size < 2) return emptyList()
+    val stByName = line.stations.associateBy { it.name }
+    val stationPts = segPath.mapNotNull { name ->
+        val s = stByName[name]
+        if (s?.x != null && s.y != null) s.x to s.y else null
+    }
+    val pts = line.path
+    if (pts.size < 2 || stationPts.size < 2) return stationPts
+    fun nearestIndex(p: Pair<Double, Double>): Int {
+        var best = 0
+        var bestDist = Double.MAX_VALUE
+        for (i in pts.indices) {
+            val dx = pts[i].first - p.first
+            val dy = pts[i].second - p.second
+            val d = dx * dx + dy * dy
+            if (d < bestDist) {
+                bestDist = d
+                best = i
+            }
+        }
+        return best
+    }
+    val startIdx = nearestIndex(stationPts.first())
+    val endIdx = nearestIndex(stationPts.last())
+    val slice = if (startIdx <= endIdx) {
+        pts.subList(startIdx, endIdx + 1)
+    } else {
+        pts.subList(endIdx, startIdx + 1).reversed()
+    }
+    return if (slice.size >= 2) {
+        buildList {
+            add(stationPts.first())
+            if (slice.size > 2) addAll(slice.subList(1, slice.lastIndex))
+            add(stationPts.last())
+        }
+    } else {
+        stationPts
     }
 }
 

@@ -234,94 +234,224 @@ fun MtrHome(model: AppModel) {
         busArrivals(model.lrt, model.lat, model.lng, model.shownBound, model.boundState, model.boundEta, model.statePlain, model.etaPlain)
     }
     val rows = remember(heavy, lightRows) { (heavy + lightRows).byLiveEtaThenDistance() }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Row(
-                Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxWidth()
-                    .then(if (Ink.isLiquidGlass) Modifier.statusBarsPadding() else Modifier)
-                    .padding(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = if (Ink.isLiquidGlass) LiquidTopOverlayPadding + 4.dp else 10.dp,
-                        bottom = 10.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (Ink.isLiquidGlass) {
-                    val palette = LocalLiquidGlassPalette.current
-                    val localLabel = stringResource(R.string.rail_pair)
-                    val nationLabel = stringResource(R.string.rail_nation)
-                    GlassButtonGroup(
-                        size = GlassButtonGroupSize.Md,
-                        material = GlassMaterial.Clear,
-                        contentColor = palette.foreground,
-                        tint = if (palette.isDark) 0.28f else 0.22f,
-                        blur = 0f,
-                        optics = LiquidGlassOpticalPresets.ControlPill,
-                    ) {
-                        GlassButtonGroupItem(
-                            onClick = { model.openLocalMap() },
-                            text = localLabel,
-                            icon = { Glyph(Glyphs.map, localLabel, palette.brand, 15.dp) },
-                        )
-                        GlassButtonGroupSeparator()
-                        GlassButtonGroupItem(
-                            onClick = { model.openNation() },
-                            text = nationLabel,
-                            icon = { Glyph(Glyphs.globe, nationLabel, palette.brand, 15.dp) },
-                        )
-                    }
-                } else {
-                    InkButton(Glyphs.map, stringResource(R.string.rail_pair), label = stringResource(R.string.rail_pair)) {
-                        model.openLocalMap()
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    InkButton(Glyphs.globe, stringResource(R.string.rail_nation), label = stringResource(R.string.rail_nation)) {
-                        model.openNation()
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                if (!Ink.isElder) HelpMark { model.help = Help.MtrGeo }
-            }
+    ArrivalColumn {
+        item(key = "mtr-entry-split") {
+            MetroEntrySplitCard(
+                onNation = { model.openNation() },
+                onLocal = { model.openLocalMap() },
+            )
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            ArrivalColumn(topOverlayInset = false) {
-                item(key = "mtr-live") {
-                    LiveStatusBar(
-                        lastUpdatedAt = model.lastUpdatedAt,
-                        refreshing = model.refreshing,
-                        onRefresh = { model.refresh() },
-                        leading = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Glyph(Glyphs.mtr, null, Ink.mute, 14.dp)
-                                Spacer(Modifier.width(6.dp))
-                                BasicText(stringResource(R.string.tab_mtr), style = Ink.meta)
-                            }
-                        },
-                    )
-                }
-                if (rows.isEmpty()) {
-                    if (!model.started || model.refreshing) {
-                        items(3, key = { "skel-mtr-$it" }) { ArrivalSkeleton() }
-                    } else {
-                        item(key = "mtr-empty") {
-                            EmptyStateCard(Glyphs.mtr, stringResource(R.string.empty_rail))
+        item(key = "mtr-live") {
+            LiveStatusBar(
+                lastUpdatedAt = model.lastUpdatedAt,
+                refreshing = model.refreshing,
+                onRefresh = { model.refresh() },
+                leading = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(Glyphs.mtr, null, Ink.mute, 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                        BasicText(stringResource(R.string.tab_mtr), style = Ink.meta)
+                        if (!Ink.isElder) {
+                            Spacer(Modifier.width(6.dp))
+                            HelpMark { model.help = Help.MtrGeo }
                         }
                     }
-                }
-                items(rows, key = { it.key }, contentType = { "arrival" }) { row ->
-                    ArrivalLine(
-                        row = row.shown(model),
-                        onHelp = { model.help = it },
-                        onFlip = { flipOf(model, it) },
-                        modifier = Modifier.animateItem(),
-                    ) {
-                        row.focus?.let { model.openDetail(it) }
-                    }
+                },
+            )
+        }
+        if (rows.isEmpty()) {
+            if (!model.started || model.refreshing) {
+                items(3, key = { "skel-mtr-$it" }) { ArrivalSkeleton() }
+            } else {
+                item(key = "mtr-empty") {
+                    EmptyStateCard(Glyphs.mtr, stringResource(R.string.empty_rail))
                 }
             }
+        }
+        items(rows, key = { it.key }, contentType = { "arrival" }) { row ->
+            ArrivalLine(
+                row = row.shown(model),
+                onHelp = { model.help = it },
+                onFlip = { flipOf(model, it) },
+                modifier = Modifier.animateItem(),
+            ) {
+                row.focus?.let { model.openDetail(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetroEntrySplitCard(
+    onNation: () -> Unit,
+    onLocal: () -> Unit,
+) {
+    val glassPalette = LocalLiquidGlassPalette.current
+    val nationSource = remember { MutableInteractionSource() }
+    val localSource = remember { MutableInteractionSource() }
+    val nationPressed by nationSource.collectIsPressedAsState()
+    val localPressed by localSource.collectIsPressedAsState()
+    val dividerColor = if (Ink.isLiquidGlass) glassPalette.border else Ink.line.takeIf { it != Color.Transparent } ?: Ink.black.copy(alpha = 0.08f)
+    val badgeBg = if (Ink.isLiquidGlass) glassPalette.brandSolid.copy(alpha = 0.16f) else Ink.accentSoft
+    val badgeFg = if (Ink.isLiquidGlass) glassPalette.brand else Ink.accent
+    val titleColor = if (Ink.isLiquidGlass) glassPalette.foreground else Ink.black
+    val metaColor = if (Ink.isLiquidGlass) glassPalette.mutedForeground else Ink.mute
+    val pressOverlay = if (Ink.isLiquidGlass) Color.White.copy(alpha = if (glassPalette.isDark) 0.08f else 0.24f) else Ink.surface.copy(alpha = 0.72f)
+    val minHalfHeight = if (Ink.isElder) 68.dp else 58.dp
+
+    val body: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            // Subtle eyebrow bar displaying the requested full action label
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = if (Ink.isElder) 10.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(Glyphs.map, null, badgeFg, if (Ink.isElder) 16.dp else 14.dp)
+                Spacer(Modifier.width(7.dp))
+                BasicText(
+                    stringResource(R.string.rail_view_all),
+                    style = Ink.small.copy(
+                        color = metaColor,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = (12.5f * Ink.effectiveScale).sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(dividerColor))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Left half: National
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .background(if (nationPressed) pressOverlay else Color.Transparent)
+                        .clickable(nationSource, indication = null, onClick = onNation)
+                        .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 14.dp)
+                        .semantics { role = Role.Button },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(if (Ink.isElder) 42.dp else 36.dp)
+                            .clip(CircleShape)
+                            .background(badgeBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.globe, null, badgeFg, if (Ink.isElder) 21.dp else 18.dp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(
+                        Modifier.weight(1f).padding(vertical = 1.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        BasicText(
+                            stringResource(R.string.rail_scope_nation),
+                            style = Ink.title.copy(
+                                color = titleColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (16.5f * Ink.effectiveScale).sp,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        BasicText(
+                            stringResource(R.string.rail_nation),
+                            style = Ink.meta.copy(color = metaColor),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Glyph(Glyphs.chevronRight, null, metaColor, 15.dp)
+                }
+                // Center divider
+                Box(
+                    Modifier
+                        .width(0.75.dp)
+                        .padding(vertical = 10.dp)
+                        .background(dividerColor)
+                        .height(minHalfHeight - 16.dp),
+                )
+                // Right half: Local HK
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .background(if (localPressed) pressOverlay else Color.Transparent)
+                        .clickable(localSource, indication = null, onClick = onLocal)
+                        .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 14.dp)
+                        .semantics { role = Role.Button },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(if (Ink.isElder) 42.dp else 36.dp)
+                            .clip(CircleShape)
+                            .background(badgeBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.mtr, null, badgeFg, if (Ink.isElder) 21.dp else 18.dp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(
+                        Modifier.weight(1f).padding(vertical = 1.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        BasicText(
+                            stringResource(R.string.rail_scope_local),
+                            style = Ink.title.copy(
+                                color = titleColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (16.5f * Ink.effectiveScale).sp,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        BasicText(
+                            stringResource(R.string.rail_pair),
+                            style = Ink.meta.copy(color = metaColor),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Glyph(Glyphs.chevronRight, null, metaColor, 15.dp)
+                }
+            }
+        }
+    }
+
+    if (Ink.isLiquidGlass) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 8.dp),
+        ) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 26.dp,
+            ) {
+                body()
+            }
+        }
+    } else {
+        val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 8.dp)
+                .clip(cardShape)
+                .background(Ink.wash)
+                .border(Ink.lineWidth, Ink.line, cardShape),
+        ) {
+            body()
         }
     }
 }

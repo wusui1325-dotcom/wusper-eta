@@ -666,4 +666,51 @@ class LogicTest {
         }
     }
 
+    @Test
+    fun metroCitySearchSupportsScriptsPinyinInitialsAndFuzzy() {
+        val cities = listOf(
+            com.wusper.eta.data.MetroCity("8100", "xianggang", "香港", "香港", "Hong Kong", "xianggang", "xg"),
+            com.wusper.eta.data.MetroCity("4401", "guangzhou", "廣州", "广州", "Guangzhou", "guangzhou", "gz"),
+            com.wusper.eta.data.MetroCity("4403", "shenzhen", "深圳", "深圳", "Shenzhen", "shenzhen", "sz"),
+            com.wusper.eta.data.MetroCity("1501", "huhehaote", "呼和浩特", "呼和浩特", "Hohhot", "huhehaote", "hhht"),
+            com.wusper.eta.data.MetroCity("6501", "wulumuqi", "烏魯木齊", "乌鲁木齐", "Urumqi", "wulumuqi", "wlmq"),
+            com.wusper.eta.data.MetroCity("1100", "beijing", "北京", "北京", "Beijing", "beijing", "bj"),
+        )
+        assertEquals("4401", com.wusper.eta.data.filterMetroCities(cities, "廣州").firstOrNull()?.id)
+        assertEquals("4401", com.wusper.eta.data.filterMetroCities(cities, "广州").firstOrNull()?.id)
+        assertEquals("8100", com.wusper.eta.data.filterMetroCities(cities, "Hong Kong").firstOrNull()?.id)
+        assertEquals("1501", com.wusper.eta.data.filterMetroCities(cities, "hhht").firstOrNull()?.id)
+        assertEquals("6501", com.wusper.eta.data.filterMetroCities(cities, "wlmq").firstOrNull()?.id)
+        assertEquals("4401", com.wusper.eta.data.filterMetroCities(cities, "guangzhou").firstOrNull()?.id)
+        // Subsequence fuzzy match
+        assertEquals("4401", com.wusper.eta.data.filterMetroCities(cities, "gzh").firstOrNull()?.id)
+        // Typo tolerance
+        assertEquals("4403", com.wusper.eta.data.filterMetroCities(cities, "shenzen").firstOrNull()?.id)
+        assertEquals("1100", com.wusper.eta.data.filterMetroCities(cities, "beijng").firstOrNull()?.id)
+        // Empty query returns all
+        assertEquals(cities.size, com.wusper.eta.data.filterMetroCities(cities, "   ").size)
+    }
+
+    @Test
+    fun hkVectorLineAndSegmentSlicingResolveCleanly() {
+        val names = MetroNames("東鐵線", "東鐵線", "East Rail Line")
+        val s1 = MetroStation("A", MetroNames("A", "A", "A"), false, 0.0, 0.0)
+        val s2 = MetroStation("B", MetroNames("B", "B", "B"), false, 10.0, 0.0)
+        val s3 = MetroStation("C", MetroNames("C", "C", "C"), false, 10.0, 10.0)
+        val line = MetroLine(
+            id = "810000020810",
+            name = "东铁线",
+            names = names,
+            stations = listOf(s1, s2, s3),
+            path = listOf(0.0 to 0.0, 5.0 to 0.0, 10.0 to 0.0, 10.0 to 5.0, 10.0 to 10.0),
+            color = "#53B7E8",
+        )
+        assertEquals("EAL", com.wusper.eta.data.resolveHkLineCode(line))
+        assertEquals("isl", com.wusper.eta.data.resolveHkLineCode(line.copy(names = MetroNames("港岛线", "港島綫", "Island Line")))?.lowercase())
+        val slice = com.wusper.eta.data.metroSegmentPoints(line, listOf("A", "B"))
+        assertEquals(listOf(0.0 to 0.0, 5.0 to 0.0, 10.0 to 0.0), slice)
+        val revSlice = com.wusper.eta.data.metroSegmentPoints(line, listOf("C", "B"))
+        assertEquals(listOf(10.0 to 10.0, 10.0 to 5.0, 10.0 to 0.0), revSlice)
+    }
+
 }

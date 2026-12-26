@@ -7,7 +7,9 @@
       "key": "xianggang",
       "name_tc": "香港",
       "name_sc": "香港",
-      "name_en": "Hong Kong"
+      "name_en": "Hong Kong",
+      "pinyin": "xianggang",
+      "initials": "xg"
     },
     {
       "id": "1100",
@@ -15,7 +17,9 @@
       "key": "beijing",
       "name_tc": "北京",
       "name_sc": "北京",
-      "name_en": "Beijing"
+      "name_en": "Beijing",
+      "pinyin": "beijing",
+      "initials": "bj"
     },
     {
       "id": "3100",
@@ -23,7 +27,9 @@
       "key": "shanghai",
       "name_tc": "上海",
       "name_sc": "上海",
-      "name_en": "Shanghai"
+      "name_en": "Shanghai",
+      "pinyin": "shanghai",
+      "initials": "sh"
     },
     {
       "id": "1200",
@@ -31,7 +37,9 @@
       "key": "tianjin",
       "name_tc": "天津",
       "name_sc": "天津",
-      "name_en": "Tianjin"
+      "name_en": "Tianjin",
+      "pinyin": "tianjin",
+      "initials": "tj"
     },
     {
       "id": "5000",
@@ -39,7 +47,9 @@
       "key": "chongqing",
       "name_tc": "重慶",
       "name_sc": "重庆",
-      "name_en": "Chongqing"
+      "name_en": "Chongqing",
+      "pinyin": "chongqing",
+      "initials": "cq"
     },
     {
       "id": "4401",
@@ -47,7 +57,9 @@
       "key": "guangzhou",
       "name_tc": "廣州",
       "name_sc": "广州",
-      "name_en": "Guangzhou"
+      "name_en": "Guangzhou",
+      "pinyin": "guangzhou",
+      "initials": "gz"
     },
     {
       "id": "4403",
@@ -55,7 +67,9 @@
       "key": "shenzhen",
       "name_tc": "深圳",
       "name_sc": "深圳",
-      "name_en": "Shenzhen"
+      "name_en": "Shenzhen",
+      "pinyin": "shenzhen",
+      "initials": "sz"
     },
     {
       "id": "4201",
@@ -63,7 +77,9 @@
       "key": "wuhan",
       "name_tc": "武漢",
       "name_sc": "武汉",
-      "name_en": "Wuhan"
+      "name_en": "Wuhan",
+      "pinyin": "wuhan",
+      "initials": "wh"
     },
     {
       "id": "3201",
@@ -71,7 +87,9 @@
       "key": "nanjing",
       "name_tc": "南京",
       "name_sc": "南京",
-      "name_en": "Nanjing"
+      "name_en": "Nanjing",
+      "pinyin": "nanjing",
+      "initials": "nj"
     },
     {
       "id": "3205",
@@ -79,7 +97,9 @@
       "key": "suzhou",
       "name_tc": "蘇州",
       "name_sc": "苏州",
-      "name_en": "Suzhou"
+      "name_en": "Suzhou",
+      "pinyin": "suzhou",
+      "initials": "sz"
     },
     {
       "id": "6101",
@@ -87,7 +107,9 @@
       "key": "xian",
       "name_tc": "西安",
       "name_sc": "西安",
-      "name_en": "Xi'an"
+      "name_en": "Xi'an",
+      "pinyin": "xian",
+      "initials": "xa"
     },
     {
       "id": "3702",
@@ -95,7 +117,9 @@
       "key": "qingdao",
       "name_tc": "青島",
       "name_sc": "青岛",
-      "name_en": "Qingdao"
+      "name_en": "Qingdao",
+      "pinyin": "qingdao",
+      "initials": "qd"
     },
     {
       "id": "4301",
@@ -103,7 +127,9 @@
       "key": "changsha",
       "name_tc": "長沙",
       "name_sc": "长沙",
-      "name_en": "Changsha"
+      "name_en": "Changsha",
+      "pinyin": "changsha",
+      "initials": "cs"
     },
     {
       "id": "3601",
@@ -111,7 +137,9 @@
       "key": "nanchang",
       "name_tc": "南昌",
       "name_sc": "南昌",
-      "name_en": "Nanchang"
+      "name_en": "Nanchang",
+      "pinyin": "nanchang",
+      "initials": "nc"
     },
     {
       "id": "3302",
@@ -119,7 +147,9 @@
       "key": "ningbo",
       "name_tc": "寧波",
       "name_sc": "宁波",
-      "name_en": "Ningbo"
+      "name_en": "Ningbo",
+      "pinyin": "ningbo",
+      "initials": "nb"
     },
     {
       "id": "3502",
@@ -127,7 +157,9 @@
       "key": "xiamen",
       "name_tc": "廈門",
       "name_sc": "厦门",
-      "name_en": "Xiamen"
+      "name_en": "Xiamen",
+      "pinyin": "xiamen",
+      "initials": "xm"
     },
     {
       "id": "2101",
@@ -135,7 +167,9 @@
       "key": "shenyang",
       "name_tc": "瀋陽",
       "name_sc": "沈阳",
-      "name_en": "Shenyang"
+      "name_en": "Shenyang",
+      "pinyin": "shenyang",
+      "initials": "sy"
     },
     {
       "id": "4103",
@@ -143,7 +177,9 @@
       "key": "luoyang",
       "name_tc": "洛陽",
       "name_sc": "洛阳",
-      "name_en": "Luoyang"
+      "name_en": "Luoyang",
+      "pinyin": "luoyang",
+      "initials": "ly"
     },
     {
       "id": "3203",
@@ -151,7 +187,9 @@
       "key": "xuzhou",
       "name_tc": "徐州",
       "name_sc": "徐州",
-      "name_en": "Xuzhou"
+      "name_en": "Xuzhou",
+      "pinyin": "xuzhou",
+      "initials": "xz"
     },
     {
       "id": "5101",
@@ -159,7 +197,9 @@
       "key": "chengdu",
       "name_tc": "成都",
       "name_sc": "成都",
-      "name_en": "Chengdu"
+      "name_en": "Chengdu",
+      "pinyin": "chengdu",
+      "initials": "cd"
     },
     {
       "id": "3701",
@@ -167,7 +207,209 @@
       "key": "jinan",
       "name_tc": "濟南",
       "name_sc": "济南",
-      "name_en": "Jinan"
+      "name_en": "Jinan",
+      "pinyin": "jinan",
+      "initials": "jn"
+    },
+    {
+      "id": "3301",
+      "name": "杭州",
+      "key": "hangzhou",
+      "name_tc": "杭州",
+      "name_sc": "杭州",
+      "name_en": "Hangzhou",
+      "pinyin": "hangzhou",
+      "initials": "hz"
+    },
+    {
+      "id": "4101",
+      "name": "鄭州",
+      "key": "zhengzhou",
+      "name_tc": "鄭州",
+      "name_sc": "郑州",
+      "name_en": "Zhengzhou",
+      "pinyin": "zhengzhou",
+      "initials": "zz"
+    },
+    {
+      "id": "3401",
+      "name": "合肥",
+      "key": "hefei",
+      "name_tc": "合肥",
+      "name_sc": "合肥",
+      "name_en": "Hefei",
+      "pinyin": "hefei",
+      "initials": "hf"
+    },
+    {
+      "id": "4406",
+      "name": "佛山",
+      "key": "foshan",
+      "name_tc": "佛山",
+      "name_sc": "佛山",
+      "name_en": "Foshan",
+      "pinyin": "foshan",
+      "initials": "fs"
+    },
+    {
+      "id": "4419",
+      "name": "東莞",
+      "key": "dongguan",
+      "name_tc": "東莞",
+      "name_sc": "东莞",
+      "name_en": "Dongguan",
+      "pinyin": "dongguan",
+      "initials": "dg"
+    },
+    {
+      "id": "3501",
+      "name": "福州",
+      "key": "fuzhou",
+      "name_tc": "福州",
+      "name_sc": "福州",
+      "name_en": "Fuzhou",
+      "pinyin": "fuzhou",
+      "initials": "fz"
+    },
+    {
+      "id": "4501",
+      "name": "南寧",
+      "key": "nanning",
+      "name_tc": "南寧",
+      "name_sc": "南宁",
+      "name_en": "Nanning",
+      "pinyin": "nanning",
+      "initials": "nn"
+    },
+    {
+      "id": "5301",
+      "name": "昆明",
+      "key": "kunming",
+      "name_tc": "昆明",
+      "name_sc": "昆明",
+      "name_en": "Kunming",
+      "pinyin": "kunming",
+      "initials": "km"
+    },
+    {
+      "id": "5201",
+      "name": "貴陽",
+      "key": "guiyang",
+      "name_tc": "貴陽",
+      "name_sc": "贵阳",
+      "name_en": "Guiyang",
+      "pinyin": "guiyang",
+      "initials": "gy"
+    },
+    {
+      "id": "2102",
+      "name": "大連",
+      "key": "dalian",
+      "name_tc": "大連",
+      "name_sc": "大连",
+      "name_en": "Dalian",
+      "pinyin": "dalian",
+      "initials": "dl"
+    },
+    {
+      "id": "2201",
+      "name": "長春",
+      "key": "changchun",
+      "name_tc": "長春",
+      "name_sc": "长春",
+      "name_en": "Changchun",
+      "pinyin": "changchun",
+      "initials": "cc"
+    },
+    {
+      "id": "2301",
+      "name": "哈爾濱",
+      "key": "haerbin",
+      "name_tc": "哈爾濱",
+      "name_sc": "哈尔滨",
+      "name_en": "Harbin",
+      "pinyin": "haerbin",
+      "initials": "heb"
+    },
+    {
+      "id": "3202",
+      "name": "無錫",
+      "key": "wuxi",
+      "name_tc": "無錫",
+      "name_sc": "无锡",
+      "name_en": "Wuxi",
+      "pinyin": "wuxi",
+      "initials": "wx"
+    },
+    {
+      "id": "3204",
+      "name": "常州",
+      "key": "changzhou",
+      "name_tc": "常州",
+      "name_sc": "常州",
+      "name_en": "Changzhou",
+      "pinyin": "changzhou",
+      "initials": "cz"
+    },
+    {
+      "id": "3303",
+      "name": "溫州",
+      "key": "wenzhou",
+      "name_tc": "溫州",
+      "name_sc": "温州",
+      "name_en": "Wenzhou",
+      "pinyin": "wenzhou",
+      "initials": "wz"
+    },
+    {
+      "id": "1301",
+      "name": "石家莊",
+      "key": "shijiazhuang",
+      "name_tc": "石家莊",
+      "name_sc": "石家庄",
+      "name_en": "Shijiazhuang",
+      "pinyin": "shijiazhuang",
+      "initials": "sjz"
+    },
+    {
+      "id": "1401",
+      "name": "太原",
+      "key": "taiyuan",
+      "name_tc": "太原",
+      "name_sc": "太原",
+      "name_en": "Taiyuan",
+      "pinyin": "taiyuan",
+      "initials": "ty"
+    },
+    {
+      "id": "1501",
+      "name": "呼和浩特",
+      "key": "huhehaote",
+      "name_tc": "呼和浩特",
+      "name_sc": "呼和浩特",
+      "name_en": "Hohhot",
+      "pinyin": "huhehaote",
+      "initials": "hhht"
+    },
+    {
+      "id": "6201",
+      "name": "蘭州",
+      "key": "lanzhou",
+      "name_tc": "蘭州",
+      "name_sc": "兰州",
+      "name_en": "Lanzhou",
+      "pinyin": "lanzhou",
+      "initials": "lz"
+    },
+    {
+      "id": "6501",
+      "name": "烏魯木齊",
+      "key": "wulumuqi",
+      "name_tc": "烏魯木齊",
+      "name_sc": "乌鲁木齐",
+      "name_en": "Urumqi",
+      "pinyin": "wulumuqi",
+      "initials": "wlmq"
     }
   ]
 }

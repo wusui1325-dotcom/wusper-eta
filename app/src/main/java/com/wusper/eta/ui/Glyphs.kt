@@ -147,6 +147,16 @@ object Glyphs {
             softFill = "M9.8,4.2 L14.2,5.5 V19.8 L9.8,18.5 Z",
         )
     }
+    val vectorMap: ImageVector by lazy {
+        val n1 = dot(6f, 17.5f, 2.3f)
+        val n2 = dot(12f, 12f, 2.3f)
+        val n3 = dot(18f, 6.5f, 2.3f)
+        val n4 = dot(18f, 17.5f, 2f)
+        glyph(
+            stroke = "M7.7,15.8 L10.3,13.7 M13.7,10.3 L16.3,8.2 M13.8,13.6 L16.5,16.1 $n1 $n2 $n3 $n4",
+            softFill = "$n1 $n2 $n3",
+        )
+    }
     val plan: ImageVector by lazy {
         glyph(
             stroke = "M7.5,17.2 C11.5,17.2 9.5,6.8 14,6.8 H16.2",

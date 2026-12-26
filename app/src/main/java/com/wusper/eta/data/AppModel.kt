@@ -489,14 +489,17 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         showMap = false
     }
 
-    fun openLocalMap() {
+    private var railBeforeStation: RailFocus? = null
+
+    fun openLocalMap(vector: Boolean = false) {
         showMap = false
         showSettings = false
         settingsSection = null
         widgetSizes = false
         widgetPage = false
         detail = null
-        rail = RailFocus.Map(false)
+        railBeforeStation = null
+        rail = RailFocus.Map(light = false, vector = vector)
         ensureAtlas()
         scope.launch {
             ensureMtrIndex()
@@ -504,9 +507,13 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         }
     }
 
-    fun showRailMap(light: Boolean) {
-        rail = RailFocus.Map(light)
+    fun showRailMap(light: Boolean, vector: Boolean = false) {
+        val nextLight = if (vector) false else light
+        rail = RailFocus.Map(light = nextLight, vector = vector)
         ensureAtlas()
+        if (vector) {
+            scope.launch { ensureMtrIndex() }
+        }
     }
 
     fun openNation() {
@@ -516,32 +523,51 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         widgetSizes = false
         widgetPage = false
         detail = null
+        railBeforeStation = null
         rail = RailFocus.Nation
     }
 
     fun openMetro(id: String, key: String, name: String) {
         if (id.isBlank() || key.isBlank()) return
+        railBeforeStation = null
+        if (id == "8100") {
+            ensureAtlas()
+            scope.launch { ensureMtrIndex() }
+        }
         val ctx = app
         val cached = MetroStore.cachedOfficialCityIds()
         if (cached != null) {
-            if (id !in cached) return
-            rail = RailFocus.Metro(id, key, name)
+            rail = RailFocus.Metro(id, key, name, vector = id !in cached)
             return
         }
         if (ctx == null) {
-            rail = RailFocus.Metro(id, key, name)
+            rail = RailFocus.Metro(id, key, name, vector = true)
             return
         }
-        // First open: verify on IO so we never parse metro_maps.json on the main thread.
+        // First open: check official poster availability on IO without blocking startup.
         scope.launch {
             val allowed = withContext(Dispatchers.IO) { MetroStore.officialCityIds(ctx) }
-            if (id !in allowed) return@launch
-            rail = RailFocus.Metro(id, key, name)
+            rail = RailFocus.Metro(id, key, name, vector = id !in allowed)
+        }
+    }
+
+    fun showMetroVector(vector: Boolean) {
+        val page = rail as? RailFocus.Metro ?: return
+        val allowed = MetroStore.cachedOfficialCityIds()
+        val nextVector = if (allowed != null && page.id !in allowed) true else vector
+        rail = page.copy(vector = nextVector)
+        if (page.id == "8100" && nextVector) {
+            ensureAtlas()
+            scope.launch { ensureMtrIndex() }
         }
     }
 
     fun openRailStation(kind: String, id: String) {
-        val lightMap = (rail as? RailFocus.Map)?.light == true
+        val current = rail
+        if (current is RailFocus.Map || current is RailFocus.Metro) {
+            railBeforeStation = current
+        }
+        val lightMap = (current as? RailFocus.Map)?.light == true
         railFromSearch = false
         rail = RailFocus.Station(kind, id, lightMap)
         ensureAtlas()
@@ -554,6 +580,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     fun openRailStationFromSearch(kind: String, id: String) {
         if (id.isBlank()) return
         stopPage = null
+        railBeforeStation = null
         railFromSearch = true
         rail = RailFocus.Station(kind, id, kind == "LRT")
         ensureAtlas()
@@ -565,13 +592,24 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     fun closeRail() {
         if (railFromSearch && rail is RailFocus.Station) {
             railFromSearch = false
+            railBeforeStation = null
             rail = null
             return
         }
         rail = when (val page = rail) {
-            is RailFocus.Station -> RailFocus.Map(page.lightMap)
-            is RailFocus.Metro -> RailFocus.Nation
-            else -> null
+            is RailFocus.Station -> {
+                val back = railBeforeStation
+                railBeforeStation = null
+                back ?: RailFocus.Map(page.lightMap)
+            }
+            is RailFocus.Metro -> {
+                railBeforeStation = null
+                RailFocus.Nation
+            }
+            else -> {
+                railBeforeStation = null
+                null
+            }
         }
     }
 
@@ -608,6 +646,13 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         @Suppress("UNUSED_VARIABLE")
         val rev = railIndexVersion
         return index?.station(id)
+    }
+
+    fun heavyStationByName(nameTc: String, nameEn: String = ""): MtrIndex.Station? {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = railIndexVersion
+        val loaded = index ?: return null
+        return resolveHkStation(nameTc, nameEn, loaded)
     }
 
     fun lightStops(): List<LightRailIndex.Stop> {

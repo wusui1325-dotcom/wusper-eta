@@ -94,9 +94,13 @@ import com.onemorethink.liquidglass.components.GlassTabs
 import com.onemorethink.liquidglass.components.GlassTabsSize
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.MetroNetwork
+import com.wusper.eta.data.MetroStore
 import com.wusper.eta.data.RailExit
 import com.wusper.eta.data.RailFocus
 import com.wusper.eta.data.atDestinationTerminus
+import com.wusper.eta.data.planMetro
+import com.wusper.eta.data.resolveHkLineCode
 import com.wusper.eta.data.uniformFit
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -105,7 +109,7 @@ import kotlin.math.hypot
 @Composable
 fun RailPane(model: AppModel, modifier: Modifier = Modifier) {
     when (val page = model.rail) {
-        is RailFocus.Map -> SystemMap(model, page.light, modifier)
+        is RailFocus.Map -> SystemMap(model, page.light, page.vector, modifier)
         is RailFocus.Station -> StationPane(model, page, modifier)
         RailFocus.Nation -> MetroCityPane(model, modifier)
         is RailFocus.Metro -> MetroMapPane(model, page, modifier)
@@ -114,7 +118,41 @@ fun RailPane(model: AppModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
+private fun SystemMap(model: AppModel, light: Boolean, vector: Boolean, modifier: Modifier) {
+    val context = LocalContext.current
+    val lang = Ink.lang
+    val darkMap = if (Ink.isLiquidGlass) Ink.liquidDark else Ink.night
+    var hkNet by remember { mutableStateOf<MetroNetwork?>(null) }
+    var planning by remember(vector) { mutableStateOf(false) }
+    var start by remember(vector) { mutableStateOf<String?>(null) }
+    var end by remember(vector) { mutableStateOf<String?>(null) }
+    var picked by remember(vector) { mutableStateOf<String?>(null) }
+    var emphasis by remember(vector) { mutableStateOf<String?>(null) }
+    var selectedLine by remember(vector) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(vector) {
+        if (!vector || hkNet != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { MetroStore.readSeed(context, "8100", "xianggang") }
+        if (loaded != null) hkNet = loaded
+    }
+
+    val ride = remember(hkNet, start, end, planning) {
+        val net = hkNet
+        val from = start
+        val to = end
+        if (!planning || net == null || from == null || to == null) null else planMetro(net, from, to)
+    }
+
+    fun resetQuery() {
+        start = null
+        end = null
+    }
+
+    val hasBottomCard = vector && hkNet != null && (
+        (!planning && (picked != null || selectedLine != null)) ||
+            (planning && start != null && end != null)
+        )
+
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
@@ -152,15 +190,42 @@ private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
                                 .background(palette.brandSolid),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Glyph(if (light) Glyphs.lightRail else Glyphs.mtr, null, Color.White, 14.dp)
+                            Glyph(if (!vector && light) Glyphs.lightRail else Glyphs.mtr, null, Color.White, 14.dp)
                         }
                         Spacer(Modifier.width(8.dp))
                         BasicText(
-                            stringResource(if (light) R.string.rail_lrt else R.string.rail_mtr),
+                            stringResource(if (!vector && light) R.string.rail_lrt else R.string.rail_mtr),
                             style = Ink.title.copy(color = palette.foreground),
                             maxLines = 1,
                         )
                     }
+                }
+                if (vector) {
+                    GlassButton(
+                        onClick = {
+                            planning = !planning
+                            if (planning) {
+                                picked = null
+                                selectedLine = null
+                                emphasis = null
+                            } else {
+                                resetQuery()
+                            }
+                        },
+                        tint = if (planning) 0.72f else if (palette.isDark) 0.28f else 0.22f,
+                        blur = 0f,
+                        optics = LiquidGlassOpticalPresets.ControlPill,
+                        contentColor = if (planning) Color.White else palette.foreground,
+                        size = GlassButtonSize.Md,
+                        icon = {
+                            Glyph(
+                                if (planning) Glyphs.locate else Glyphs.plan,
+                                stringResource(if (planning) R.string.metro_browse else R.string.metro_plan),
+                                if (planning) palette.brand else palette.foreground,
+                                18.dp,
+                            )
+                        },
+                    )
                 }
             }
         } else {
@@ -181,86 +246,275 @@ private fun SystemMap(model: AppModel, light: Boolean, modifier: Modifier) {
                         .background(Ink.black),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(if (light) Glyphs.lightRail else Glyphs.mtr, null, Ink.paper, 14.dp)
+                    Glyph(if (!vector && light) Glyphs.lightRail else Glyphs.mtr, null, Ink.paper, 14.dp)
                 }
                 Spacer(Modifier.width(8.dp))
                 BasicText(
-                    stringResource(if (light) R.string.rail_lrt else R.string.rail_mtr),
+                    stringResource(if (!vector && light) R.string.rail_lrt else R.string.rail_mtr),
                     style = Ink.title,
                     maxLines = 1,
+                    modifier = Modifier.weight(1f),
                 )
+                if (vector) {
+                    InkButton(
+                        Glyphs.locate,
+                        stringResource(R.string.metro_browse),
+                        selected = !planning,
+                        label = stringResource(R.string.metro_browse),
+                    ) {
+                        planning = false
+                        resetQuery()
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    InkButton(
+                        Glyphs.plan,
+                        stringResource(R.string.metro_plan),
+                        selected = planning,
+                        label = stringResource(R.string.metro_plan),
+                    ) {
+                        planning = true
+                        picked = null
+                        selectedLine = null
+                        emphasis = null
+                    }
+                }
             }
             Hair()
         }
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            OfficialArt(
-                asset = if (light) "lrt_system_map.png" else "mtr_system_map.png",
-                sheet = if (light) "lrt" else "mtr",
-                onStation = { id -> model.openRailStation(if (light) "LRT" else "MTR", id) },
-                onLine = { line ->
-                    if (light) model.openLightRoute(line.code, line.dir, line.dest, line.stop)
-                    else model.openHeavyLine(line.code, line.name.ifBlank { line.code })
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (Ink.isLiquidGlass) {
-                val palette = LocalLiquidGlassPalette.current
-                val mtrLabel = stringResource(R.string.rail_mtr)
-                val lrtLabel = stringResource(R.string.rail_lrt)
-                LiquidGlassChromeSurface(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 14.dp),
-                    cornerRadius = 999.dp,
-                    tint = if (palette.isDark) 0.56f else 0.52f,
-                    elevation = 16.dp,
-                ) {
-                    GlassTabs(
-                        options = listOf(
-                            GlassTabOption(
-                                value = false,
-                                label = mtrLabel,
-                                icon = { Glyph(Glyphs.mtr, null, LocalContentColor.current, 15.dp) },
-                            ),
-                            GlassTabOption(
-                                value = true,
-                                label = lrtLabel,
-                                icon = { Glyph(Glyphs.lightRail, null, LocalContentColor.current, 15.dp) },
-                            ),
-                        ),
-                        value = light,
-                        onValueChange = { model.showRailMap(it) },
-                        size = GlassTabsSize.Md,
-                        modifier = Modifier.padding(2.dp),
+            if (vector) {
+                val info = hkNet
+                if (info != null) {
+                    InteractiveVectorMetro(
+                        network = info,
+                        lang = lang,
+                        dark = darkMap,
+                        planning = planning,
+                        start = start,
+                        end = end,
+                        pickedStation = picked,
+                        emphasisLineId = selectedLine ?: emphasis,
+                        ride = ride,
+                        onStation = { stName ->
+                            if (!planning) {
+                                picked = stName
+                                selectedLine = null
+                                emphasis = null
+                            } else {
+                                when {
+                                    start == null -> start = stName
+                                    end == null && stName != start -> end = stName
+                                    else -> {
+                                        start = stName
+                                        end = null
+                                    }
+                                }
+                            }
+                        },
+                        onLine = { lineId ->
+                            if (!planning) {
+                                picked = null
+                                if (selectedLine == lineId) {
+                                    selectedLine = null
+                                    emphasis = null
+                                } else {
+                                    selectedLine = lineId
+                                    emphasis = lineId
+                                }
+                            }
+                        },
+                        onClear = {
+                            if (!planning) {
+                                picked = null
+                                selectedLine = null
+                                emphasis = null
+                            }
+                        },
+                        bottomHintClearance = if (!hasBottomCard) 76.dp else 10.dp,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    VectorLoadingPill(Modifier.align(Alignment.Center))
+                }
+                if (planning && info != null && !(start != null && end != null)) {
+                    val startDisp = start?.let { findStationDisplayName(info, it, lang) }
+                    MetroQueryBanner(
+                        startName = startDisp,
+                        onClear = { resetQuery() },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp, start = 14.dp, end = 64.dp),
                     )
                 }
             } else {
-                val dockShape = RoundedCornerShape(999.dp)
-                Row(
+                OfficialArt(
+                    asset = if (light) "lrt_system_map.png" else "mtr_system_map.png",
+                    sheet = if (light) "lrt" else "mtr",
+                    onStation = { id -> model.openRailStation(if (light) "LRT" else "MTR", id) },
+                    onLine = { line ->
+                        if (light) model.openLightRoute(line.code, line.dir, line.dest, line.stop)
+                        else model.openHeavyLine(line.code, line.name.ifBlank { line.code })
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            if (!hasBottomCard) {
+                Column(
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 14.dp)
-                        .clip(dockShape)
-                        .background(Ink.paper.copy(alpha = 0.95f))
-                        .border(Ink.lineWidth, Ink.line, dockShape)
-                        .padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .navigationBarsPadding()
+                        .padding(bottom = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    InkButton(
-                        Glyphs.mtr,
-                        stringResource(R.string.rail_mtr),
-                        selected = !light,
-                        label = stringResource(R.string.rail_mtr),
-                    ) { model.showRailMap(false) }
-                    InkButton(
-                        Glyphs.lightRail,
-                        stringResource(R.string.rail_lrt),
-                        selected = light,
-                        label = stringResource(R.string.rail_lrt),
-                    ) { model.showRailMap(true) }
+                    if (!vector) {
+                        if (Ink.isLiquidGlass) {
+                            val palette = LocalLiquidGlassPalette.current
+                            val mtrLabel = stringResource(R.string.rail_mtr)
+                            val lrtLabel = stringResource(R.string.rail_lrt)
+                            LiquidGlassChromeSurface(
+                                cornerRadius = 999.dp,
+                                tint = if (palette.isDark) 0.56f else 0.52f,
+                                elevation = 16.dp,
+                            ) {
+                                GlassTabs(
+                                    options = listOf(
+                                        GlassTabOption(
+                                            value = false,
+                                            label = mtrLabel,
+                                            icon = { Glyph(Glyphs.mtr, null, LocalContentColor.current, 15.dp) },
+                                        ),
+                                        GlassTabOption(
+                                            value = true,
+                                            label = lrtLabel,
+                                            icon = { Glyph(Glyphs.lightRail, null, LocalContentColor.current, 15.dp) },
+                                        ),
+                                    ),
+                                    value = light,
+                                    onValueChange = { model.showRailMap(it, vector = false) },
+                                    size = GlassTabsSize.Md,
+                                    modifier = Modifier.padding(2.dp),
+                                )
+                            }
+                        } else {
+                            val dockShape = RoundedCornerShape(999.dp)
+                            Row(
+                                Modifier
+                                    .clip(dockShape)
+                                    .background(Ink.paper.copy(alpha = 0.95f))
+                                    .border(Ink.lineWidth, Ink.line, dockShape)
+                                    .padding(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                InkButton(
+                                    Glyphs.mtr,
+                                    stringResource(R.string.rail_mtr),
+                                    selected = !light,
+                                    label = stringResource(R.string.rail_mtr),
+                                ) { model.showRailMap(false, vector = false) }
+                                InkButton(
+                                    Glyphs.lightRail,
+                                    stringResource(R.string.rail_lrt),
+                                    selected = light,
+                                    label = stringResource(R.string.rail_lrt),
+                                ) { model.showRailMap(true, vector = false) }
+                            }
+                        }
+                    } else {
+                        Row(
+                            Modifier
+                                .clip(PillShape)
+                                .background((if (darkMap) Color(0xFF1A1D24) else Color.White).copy(alpha = 0.88f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Glyph(Glyphs.info, null, if (darkMap) Color(0xFFB5BDC9) else Ink.mute, 12.dp)
+                            BasicText(
+                                stringResource(R.string.metro_vector_hk_only),
+                                style = Ink.meta.copy(color = if (darkMap) Color(0xFFB5BDC9) else Ink.mute),
+                            )
+                        }
+                    }
+                    MapModeDock(
+                        vector = vector,
+                        onVectorChange = { next ->
+                            planning = false
+                            picked = null
+                            selectedLine = null
+                            emphasis = null
+                            resetQuery()
+                            model.showRailMap(light = if (next) false else light, vector = next)
+                        },
+                    )
                 }
+            }
+        }
+
+        val info = hkNet
+        if (hasBottomCard && info != null) {
+            Hair()
+            if (!planning && selectedLine != null) {
+                val lineObj = info.lines.firstOrNull { it.id == selectedLine }
+                if (lineObj != null) {
+                    val hkCode = resolveHkLineCode(lineObj)
+                    MetroLineCard(
+                        line = lineObj,
+                        lang = lang,
+                        hkLineCode = hkCode,
+                        onStationClick = { stName ->
+                            picked = stName
+                            selectedLine = null
+                            emphasis = lineObj.id
+                        },
+                        onOpenHkLine = hkCode?.let { code ->
+                            { model.openHeavyLine(code, lineObj.names.pick(lang)) }
+                        },
+                        onClose = {
+                            selectedLine = null
+                            emphasis = null
+                        },
+                    )
+                }
+            } else if (!planning && picked != null) {
+                val stObj = info.lines.firstNotNullOfOrNull { l -> l.stations.firstOrNull { it.name == picked } }
+                val hkStation = if (stObj != null) model.heavyStationByName(stObj.names.hant, stObj.names.en) else null
+                StationCard(
+                    network = info,
+                    lang = lang,
+                    name = picked!!,
+                    emphasis = emphasis,
+                    onLine = { lineId -> emphasis = if (emphasis == lineId) null else lineId },
+                    onInspectLine = { lineId ->
+                        picked = null
+                        selectedLine = lineId
+                        emphasis = lineId
+                    },
+                    onOpenHkStation = hkStation?.let { st ->
+                        { model.openRailStation("MTR", st.sta) }
+                    },
+                    onClose = {
+                        picked = null
+                        emphasis = null
+                    },
+                )
+            } else if (planning && start != null && end != null) {
+                RideCard(
+                    network = info,
+                    lang = lang,
+                    fromName = start!!,
+                    toName = end!!,
+                    ride = ride,
+                    onSwap = {
+                        val tmp = start
+                        start = end
+                        end = tmp
+                    },
+                    onClear = { resetQuery() },
+                )
             }
         }
     }

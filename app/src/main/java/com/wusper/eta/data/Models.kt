@@ -218,11 +218,11 @@ data class TripPlan(
 @Immutable
 sealed class RailFocus {
     @Immutable
-    data class Map(val light: Boolean = false) : RailFocus()
+    data class Map(val light: Boolean = false, val vector: Boolean = false) : RailFocus()
     @Immutable
     data object Nation : RailFocus()
     @Immutable
-    data class Metro(val id: String, val key: String, val name: String) : RailFocus()
+    data class Metro(val id: String, val key: String, val name: String, val vector: Boolean = false) : RailFocus()
     @Immutable
     data class Station(val kind: String, val id: String, val lightMap: Boolean) : RailFocus()
 }

@@ -703,22 +703,13 @@ internal fun SpatialMtrHome(model: AppModel) {
                     eyebrow = if (groupedStations.isNotEmpty()) {
                         stringResource(R.string.spatial_stops_count, groupedStations.size)
                     } else null,
-                    trailing = {
-                        SpatialOrbButton(
-                            icon = Glyphs.map,
-                            cd = stringResource(R.string.rail_pair),
-                            size = 42.dp,
-                            iconSize = 18.dp,
-                            inScrollList = true,
-                        ) { model.openLocalMap() }
-                        SpatialOrbButton(
-                            icon = Glyphs.globe,
-                            cd = stringResource(R.string.rail_nation),
-                            size = 42.dp,
-                            iconSize = 18.dp,
-                            inScrollList = true,
-                        ) { model.openNation() }
-                    },
+                )
+            }
+            item(key = "sp-mtr-entry-split") {
+                SpatialMetroEntrySplitCard(
+                    onNation = { model.openNation() },
+                    onLocal = { model.openLocalMap() },
+                    modifier = Modifier.padding(bottom = 14.dp),
                 )
             }
 
@@ -915,6 +906,143 @@ private fun SpatialDeckSkeleton(count: Int) {
                     ShimmerBox(width = 72.dp, height = 14.dp, radius = 999.dp)
                 }
                 ShimmerBox(width = 48.dp, height = 26.dp, radius = 8.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpatialMetroEntrySplitCard(
+    onNation: () -> Unit,
+    onLocal: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val theme = rememberSpatialTheme()
+    val dividerColor = if (theme.isGlass) theme.rimLight else theme.hairline
+    val minHalfHeight = if (Ink.isElder) 68.dp else 60.dp
+
+    SpatialDeckColumn(modifier = modifier, cornerRadius = 26.dp) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = if (Ink.isElder) 10.dp else 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(Glyphs.map, null, theme.accent, if (Ink.isElder) 16.dp else 14.dp)
+            Spacer(Modifier.width(7.dp))
+            BasicText(
+                text = stringResource(R.string.rail_view_all),
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (12.5f * Ink.effectiveScale).sp,
+                    color = theme.inkSecondary,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(0.75.dp).background(dividerColor))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Left half: National
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = onNation)
+                    .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(if (Ink.isElder) 42.dp else 36.dp)
+                        .clip(CircleShape)
+                        .background(theme.accentSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(Glyphs.globe, null, theme.accent, if (Ink.isElder) 21.dp else 18.dp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        text = stringResource(R.string.rail_scope_nation),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (16.5f * Ink.effectiveScale).sp,
+                            color = theme.ink,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        text = stringResource(R.string.rail_nation),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = (12f * Ink.effectiveScale).sp,
+                            color = theme.inkSecondary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 15.dp)
+            }
+            Box(
+                Modifier
+                    .width(0.75.dp)
+                    .padding(vertical = 10.dp)
+                    .background(dividerColor)
+                    .height(minHalfHeight - 16.dp),
+            )
+            // Right half: Local HK
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = onLocal)
+                    .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(if (Ink.isElder) 42.dp else 36.dp)
+                        .clip(CircleShape)
+                        .background(theme.accentSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(Glyphs.mtr, null, theme.accent, if (Ink.isElder) 21.dp else 18.dp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        text = stringResource(R.string.rail_scope_local),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (16.5f * Ink.effectiveScale).sp,
+                            color = theme.ink,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        text = stringResource(R.string.rail_pair),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = (12f * Ink.effectiveScale).sp,
+                            color = theme.inkSecondary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 15.dp)
             }
         }
     }
