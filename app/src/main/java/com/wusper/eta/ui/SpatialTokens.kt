@@ -50,6 +50,7 @@ import com.onemorethink.liquidglass.components.GlassButton
 import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
+import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
@@ -98,35 +99,59 @@ internal fun rememberSpatialTheme(): SpatialTheme {
                 liveGreen = glass.emerald,
             )
         } else if (isDark) {
+            val useMono = Ink.colorTheme == ColorTheme.Mono
+            val baseAccent = if (useMono) Color(0xFF0A84FF) else Ink.accent
+            val baseCanvas = if (useMono) Color(0xFF0A0C12) else Ink.paper
+            val baseCard = if (useMono) Color(0xD9161B26) else Ink.wash.copy(alpha = 0.92f)
+            val baseChrome = if (useMono) Color(0xEB1A202E) else Ink.bar.copy(alpha = 0.95f)
+            val baseInk = if (useMono) Color(0xFFF8FAFC) else Ink.black
+            val baseSub = if (useMono) {
+                if (Ink.highContrast) Color(0xFFE2E8F0) else Color(0xFFA7B3C7)
+            } else {
+                Ink.mute
+            }
+            val baseHair = if (Ink.highContrast) baseInk.copy(alpha = 0.65f) else if (useMono) Color(0x1EFFFFFF) else Ink.black.copy(alpha = 0.12f)
             SpatialTheme(
                 isDark = true,
                 isGlass = false,
-                canvas = Color(0xFF0A0C12),
-                cardBg = Color(0xD9161B26),
-                chromeBg = Color(0xEB1A202E),
-                wellBg = Color(0x24FFFFFF),
-                rimLight = Color(0x2EFFFFFF),
-                hairline = Color(0x1EFFFFFF),
-                ink = Color(0xFFF8FAFC),
-                inkSecondary = Color(0xFFA7B3C7),
-                accent = Color(0xFF0A84FF),
-                accentSoft = Color(0x2E0A84FF),
+                canvas = baseCanvas,
+                cardBg = baseCard,
+                chromeBg = baseChrome,
+                wellBg = if (useMono) Color(0x24FFFFFF) else Ink.surface.copy(alpha = 0.85f),
+                rimLight = if (Ink.highContrast) baseInk.copy(alpha = 0.72f) else if (useMono) Color(0x2EFFFFFF) else baseInk.copy(alpha = 0.16f),
+                hairline = baseHair,
+                ink = baseInk,
+                inkSecondary = baseSub,
+                accent = baseAccent,
+                accentSoft = if (useMono) Color(0x2E0A84FF) else Ink.accentSoft,
                 liveGreen = Color(0xFF34D399),
             )
         } else {
+            val useMono = Ink.colorTheme == ColorTheme.Mono
+            val baseAccent = if (useMono) Color(0xFF007AFF) else Ink.accent
+            val baseCanvas = if (useMono) Color(0xFFF2F4F8) else Ink.paper
+            val baseCard = if (useMono) Color(0xF2FFFFFF) else Ink.wash.copy(alpha = 0.96f)
+            val baseChrome = if (useMono) Color(0xF5FFFFFF) else Ink.bar.copy(alpha = 0.96f)
+            val baseInk = if (useMono) Color(0xFF0A0D14) else Ink.black
+            val baseSub = if (useMono) {
+                if (Ink.highContrast) Color(0xFF1F2937) else Color(0xFF596579)
+            } else {
+                Ink.mute
+            }
+            val baseHair = if (Ink.highContrast) baseInk.copy(alpha = 0.62f) else if (useMono) Color(0x160A0D14) else Ink.black.copy(alpha = 0.10f)
             SpatialTheme(
                 isDark = false,
                 isGlass = false,
-                canvas = Color(0xFFF2F4F8),
-                cardBg = Color(0xF2FFFFFF),
-                chromeBg = Color(0xF5FFFFFF),
-                wellBg = Color(0x120A0D14),
-                rimLight = Color(0xCCFFFFFF),
-                hairline = Color(0x160A0D14),
-                ink = Color(0xFF0A0D14),
-                inkSecondary = Color(0xFF596579),
-                accent = Color(0xFF007AFF),
-                accentSoft = Color(0x1C007AFF),
+                canvas = baseCanvas,
+                cardBg = baseCard,
+                chromeBg = baseChrome,
+                wellBg = if (useMono) Color(0x120A0D14) else Ink.surface.copy(alpha = 0.86f),
+                rimLight = if (Ink.highContrast) baseInk.copy(alpha = 0.55f) else if (useMono) Color(0xCCFFFFFF) else baseInk.copy(alpha = 0.12f),
+                hairline = baseHair,
+                ink = baseInk,
+                inkSecondary = baseSub,
+                accent = baseAccent,
+                accentSoft = if (useMono) Color(0x1C007AFF) else Ink.accentSoft,
                 liveGreen = Color(0xFF059669),
             )
         }
@@ -381,7 +406,11 @@ internal fun SpatialOrbButton(
         pressed -> theme.wellBg
         else -> theme.chromeBg
     }
-    val fg = if (selected) Color.White else theme.ink
+    val fg = if (selected) {
+        if (Ink.colorTheme == ColorTheme.Mono) Color.White else Ink.onAccent
+    } else {
+        theme.ink
+    }
     Box(
         modifier = modifier
             .size(size)
@@ -400,7 +429,7 @@ internal fun SpatialOrbButton(
             .background(bg)
             .border(
                 width = 0.85.dp,
-                color = if (selected) Color.White.copy(alpha = 0.32f) else theme.rimLight,
+                color = if (selected) fg.copy(alpha = 0.32f) else theme.rimLight,
                 shape = CircleShape,
             )
             .semantics {

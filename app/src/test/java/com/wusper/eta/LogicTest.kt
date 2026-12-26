@@ -713,4 +713,104 @@ class LogicTest {
         assertEquals(listOf(10.0 to 10.0, 10.0 to 5.0, 10.0 to 0.0), revSlice)
     }
 
+    @Test
+    fun placeMetroLabelsAvoidsCollisionsRespectsTracksAndClampsPriorityZero() {
+        val tight = listOf(
+            com.wusper.eta.data.MetroLabelRequest("s1", 100f, 100f, 5f, 48f, 16f, priority = 0),
+            com.wusper.eta.data.MetroLabelRequest("s2", 108f, 100f, 5f, 48f, 16f, priority = 2),
+            com.wusper.eta.data.MetroLabelRequest("s3", 104f, 104f, 5f, 48f, 16f, priority = 3),
+            com.wusper.eta.data.MetroLabelRequest("s4", 104f, 102f, 5f, 48f, 16f, priority = 4),
+            com.wusper.eta.data.MetroLabelRequest("s5", 104f, 98f, 5f, 48f, 16f, priority = 4),
+            com.wusper.eta.data.MetroLabelRequest("s6", 102f, 102f, 5f, 48f, 16f, priority = 4),
+        )
+        val placed = com.wusper.eta.data.placeMetroLabels(
+            requests = tight,
+            safeLeft = 10f,
+            safeTop = 10f,
+            safeRight = 300f,
+            safeBottom = 200f,
+            gapPx = 4f,
+            padX = 3f,
+            padY = 2f,
+            dotObstacles = tight.map { Triple(it.cx, it.cy, it.dotRadius) },
+        )
+        // Priority-0 must always survive
+        assertTrue(placed.any { it.id == "s1" })
+        // Every placed pair must be non-overlapping
+        for (i in placed.indices) {
+            for (j in i + 1 until placed.size) {
+                assertFalse(
+                    "Labels ${placed[i].id} and ${placed[j].id} overlap",
+                    placed[i].box.intersects(placed[j].box, padX = 0f, padY = 0f),
+                )
+            }
+        }
+
+        // Horizontal track: label should prefer vertical (top/bottom) rather than riding the track horizontally
+        val horiz = com.wusper.eta.data.placeMetroLabels(
+            requests = listOf(
+                com.wusper.eta.data.MetroLabelRequest(
+                    id = "h",
+                    cx = 150f,
+                    cy = 100f,
+                    dotRadius = 5f,
+                    width = 40f,
+                    height = 16f,
+                    priority = 2,
+                    trackDirs = listOf(1f to 0f, -1f to 0f),
+                ),
+            ),
+            safeLeft = 0f,
+            safeTop = 0f,
+            safeRight = 300f,
+            safeBottom = 200f,
+            gapPx = 4f,
+            padX = 3f,
+            padY = 2f,
+        ).single()
+        val horizLabelCenterY = (horiz.box.top + horiz.box.bottom) / 2f
+        assertTrue("Expected perpendicular placement above/below horizontal track, got cy=$horizLabelCenterY", kotlin.math.abs(horizLabelCenterY - 100f) > 8f)
+
+        // Vertical track: label should prefer horizontal (left/right)
+        val vert = com.wusper.eta.data.placeMetroLabels(
+            requests = listOf(
+                com.wusper.eta.data.MetroLabelRequest(
+                    id = "v",
+                    cx = 150f,
+                    cy = 100f,
+                    dotRadius = 5f,
+                    width = 40f,
+                    height = 16f,
+                    priority = 2,
+                    trackDirs = listOf(0f to 1f, 0f to -1f),
+                ),
+            ),
+            safeLeft = 0f,
+            safeTop = 0f,
+            safeRight = 300f,
+            safeBottom = 200f,
+            gapPx = 4f,
+            padX = 3f,
+            padY = 2f,
+        ).single()
+        val vertLabelCenterX = (vert.box.left + vert.box.right) / 2f
+        assertTrue("Expected perpendicular placement beside vertical track, got cx=$vertLabelCenterX", kotlin.math.abs(vertLabelCenterX - 150f) > 8f)
+
+        // Priority-0 station near edge must clamp inside safe bounds instead of disappearing
+        val clamped = com.wusper.eta.data.placeMetroLabels(
+            requests = listOf(
+                com.wusper.eta.data.MetroLabelRequest("edge", 295f, 195f, 6f, 60f, 18f, priority = 0),
+            ),
+            safeLeft = 10f,
+            safeTop = 10f,
+            safeRight = 300f,
+            safeBottom = 200f,
+            gapPx = 4f,
+            padX = 3f,
+            padY = 2f,
+        ).single()
+        assertTrue(clamped.box.left >= 10f && clamped.box.right <= 300f)
+        assertTrue(clamped.box.top >= 10f && clamped.box.bottom <= 200f)
+    }
+
 }

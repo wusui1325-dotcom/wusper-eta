@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -95,9 +96,14 @@ internal fun SpatialRailPane(model: AppModel, modifier: Modifier = Modifier) {
 private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val theme = rememberSpatialTheme()
+    val ui = rememberMetroUiPalette(spatial = true)
     val lang = Ink.lang
     val mtrLabel = stringResource(R.string.rail_mtr)
     val lrtLabel = stringResource(R.string.rail_lrt)
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val orbSize = if (Ink.isElder) 48.dp else 44.dp
+    val orbIconSize = if (Ink.isElder) 20.dp else 18.dp
     var hkNet by remember { mutableStateOf<MetroNetwork?>(null) }
     var planning by remember(vector) { mutableStateOf(false) }
     var start by remember(vector) { mutableStateOf<String?>(null) }
@@ -122,23 +128,20 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
         start = null
         end = null
     }
-    val hasBottomCard = vector && hkNet != null && (
+    val info = hkNet
+    val hasBottomCard = vector && info != null && (
         (!planning && (picked != null || selectedLine != null)) ||
             (planning && start != null && end != null)
         )
+    val stageBg = if (vector) ui.mapCanvas else if (theme.isDark) theme.canvas else Color(0xFFF4F5F8)
 
-    Box(
-        modifier
-            .fillMaxSize()
-            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
-    ) {
+    Box(modifier.fillMaxSize().background(stageBg)) {
         if (vector) {
-            val info = hkNet
             if (info != null) {
                 InteractiveVectorMetro(
                     network = info,
                     lang = lang,
-                    dark = theme.isDark,
+                    ui = ui,
                     planning = planning,
                     start = start,
                     end = end,
@@ -180,18 +183,22 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                             emphasis = null
                         }
                     },
-                    topControlsPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp,
-                    bottomHintClearance = if (!hasBottomCard) 88.dp else 10.dp,
+                    safeTopPadding = statusTop + if (planning && !(start != null && end != null)) 116.dp else 68.dp,
+                    safeBottomPadding = navBottom + if (!hasBottomCard) 132.dp else 16.dp,
+                    topControlsPadding = statusTop + 68.dp,
+                    bottomHintClearance = if (!hasBottomCard) 122.dp else 10.dp,
+                    useSpatialControls = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                VectorLoadingPill(Modifier.align(Alignment.Center))
+                VectorLoadingPill(Modifier.align(Alignment.Center), spatial = true)
             }
             if (planning && info != null && !(start != null && end != null)) {
                 val startDisp = start?.let { findStationDisplayName(info, it, lang) }
                 MetroQueryBanner(
                     startName = startDisp,
                     onClear = { resetQuery() },
+                    spatial = true,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -228,18 +235,18 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
             SpatialOrbButton(
                 icon = Glyphs.back,
                 cd = stringResource(R.string.label_back),
-                size = 44.dp,
-                iconSize = 18.dp,
+                size = orbSize,
+                iconSize = orbIconSize,
             ) { model.closeRail() }
 
             SpatialChromeCapsule(
-                modifier = Modifier.weight(1f).height(44.dp),
+                modifier = Modifier.weight(1f).heightIn(min = if (Ink.isElder) 50.dp else 44.dp),
                 cornerRadius = 999.dp,
                 elevation = 16.dp,
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -257,10 +264,12 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                         style = TextStyle(
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = (15f * Ink.effectiveScale).sp,
+                            fontSize = (15f * Ink.effectiveScale.coerceIn(1f, 1.32f)).sp,
                             color = theme.ink,
                         ),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
             }
@@ -270,8 +279,8 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                     icon = if (planning) Glyphs.locate else Glyphs.plan,
                     cd = stringResource(if (planning) R.string.metro_browse else R.string.metro_plan),
                     selected = planning,
-                    size = 44.dp,
-                    iconSize = 18.dp,
+                    size = orbSize,
+                    iconSize = orbIconSize,
                 ) {
                     planning = !planning
                     if (planning) {
@@ -331,25 +340,7 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                         }
                     }
                 } else {
-                    Row(
-                        Modifier
-                            .clip(PillShape)
-                            .background((if (theme.isDark) Color(0xFF1A1D24) else Color.White).copy(alpha = 0.88f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Glyph(Glyphs.info, null, theme.inkSecondary, 12.dp)
-                        BasicText(
-                            stringResource(R.string.metro_vector_hk_only),
-                            style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = (11.5f * Ink.effectiveScale).sp,
-                                color = theme.inkSecondary,
-                            ),
-                        )
-                    }
+                    MetroNoticePill(stringResource(R.string.metro_vector_hk_only), spatial = true)
                 }
 
                 SpatialMapModeDock(
@@ -366,8 +357,7 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
             }
         }
 
-        val info = hkNet
-        if (hasBottomCard && info != null) {
+        if (hasBottomCard) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -384,6 +374,7 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                                 line = lineObj,
                                 lang = lang,
                                 hkLineCode = hkCode,
+                                insideDeck = true,
                                 onStationClick = { stName ->
                                     picked = stName
                                     selectedLine = null
@@ -406,6 +397,7 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                             lang = lang,
                             name = picked!!,
                             emphasis = emphasis,
+                            insideDeck = true,
                             onLine = { lineId -> emphasis = if (emphasis == lineId) null else lineId },
                             onInspectLine = { lineId ->
                                 picked = null
@@ -427,6 +419,7 @@ private fun SpatialSystemMapPane(model: AppModel, light: Boolean, vector: Boolea
                             fromName = start!!,
                             toName = end!!,
                             ride = ride,
+                            insideDeck = true,
                             onSwap = {
                                 val tmp = start
                                 start = end
@@ -1050,6 +1043,9 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
     val context = LocalContext.current
     val theme = rememberSpatialTheme()
     val lang = Ink.lang
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.32f)
+    val orbSize = if (Ink.isElder) 48.dp else 44.dp
+    val orbIconSize = if (Ink.isElder) 20.dp else 18.dp
     var cities by remember { mutableStateOf<List<MetroCity>>(emptyList()) }
     var officialIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var query by remember { mutableStateOf("") }
@@ -1075,7 +1071,7 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(
-                top = statusTop + 68.dp,
+                top = statusTop + if (Ink.isElder) 76.dp else 68.dp,
                 bottom = navBottom + 28.dp,
             ),
         ) {
@@ -1139,14 +1135,15 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
                                     style = TextStyle(
                                         fontFamily = FontFamily.SansSerif,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = (15.5f * Ink.effectiveScale).sp,
+                                        fontSize = (15.5f * scale).sp,
                                         color = theme.ink,
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                                 if (!hasOfficial) {
-                                    VectorOnlyBadge()
+                                    VectorOnlyBadge(spatial = true)
                                 }
                             }
                             if (sub.isNotBlank()) {
@@ -1154,7 +1151,7 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
                                     sub,
                                     style = TextStyle(
                                         fontFamily = FontFamily.SansSerif,
-                                        fontSize = (12f * Ink.effectiveScale).sp,
+                                        fontSize = (12f * scale).sp,
                                         color = theme.inkSecondary,
                                     ),
                                     maxLines = 1,
@@ -1183,73 +1180,16 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
             SpatialOrbButton(
                 icon = Glyphs.back,
                 cd = stringResource(R.string.label_back),
-                size = 44.dp,
-                iconSize = 18.dp,
+                size = orbSize,
+                iconSize = orbIconSize,
             ) { model.closeRail() }
 
-            if (theme.isGlass) {
-                MetroCitySearchField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    modifier = Modifier.weight(1f),
-                    glass = true,
-                )
-            } else {
-                SpatialChromeCapsule(
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    cornerRadius = 999.dp,
-                    elevation = 14.dp,
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Glyph(Glyphs.search, null, theme.inkSecondary, 16.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
-                                BasicText(
-                                    stringResource(R.string.metro_city_search_hint),
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.SansSerif,
-                                        fontSize = (14f * Ink.effectiveScale).sp,
-                                        color = theme.inkSecondary,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            androidx.compose.foundation.text.BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
-                                    fontSize = (14f * Ink.effectiveScale).sp,
-                                    color = theme.ink,
-                                ),
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(theme.accent),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (query.isNotEmpty()) {
-                            Spacer(Modifier.width(6.dp))
-                            Box(
-                                Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .clickable(remember { MutableInteractionSource() }, null) { query = "" },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Glyph(Glyphs.clear, stringResource(R.string.metro_clear), theme.inkSecondary, 15.dp)
-                            }
-                        }
-                    }
-                }
-            }
+            MetroCitySearchField(
+                query = query,
+                onQueryChange = { query = it },
+                modifier = Modifier.weight(1f),
+                spatial = true,
+            )
         }
     }
 }
@@ -1258,8 +1198,13 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
 private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier) {
     val context = LocalContext.current
     val theme = rememberSpatialTheme()
+    val ui = rememberMetroUiPalette(spatial = true)
     val lang = Ink.lang
     val isHk = page.id == "8100"
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val orbSize = if (Ink.isElder) 48.dp else 44.dp
+    val orbIconSize = if (Ink.isElder) 20.dp else 18.dp
     var officialIds by remember { mutableStateOf(MetroStore.cachedOfficialCityIds()) }
     var network by remember(page.id) { mutableStateOf<MetroNetwork?>(null) }
     var poster by remember(page.id) { mutableStateOf<ImageBitmap?>(null) }
@@ -1323,14 +1268,15 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
         (!planning && (picked != null || selectedLine != null)) ||
             (planning && start != null && end != null)
         )
+    val stageBg = if (showVector) ui.mapCanvas else if (theme.isDark) theme.canvas else Color(0xFFF4F5F8)
 
-    Box(modifier.fillMaxSize().background(if (showVector && theme.isDark) Color(0xFF0E1014) else Color(0xFFF4F6F8))) {
+    Box(modifier.fillMaxSize().background(stageBg)) {
         if (showVector) {
             if (info != null) {
                 InteractiveVectorMetro(
                     network = info,
                     lang = lang,
-                    dark = theme.isDark,
+                    ui = ui,
                     planning = planning,
                     start = start,
                     end = end,
@@ -1372,18 +1318,22 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                             emphasis = null
                         }
                     },
-                    topControlsPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp,
+                    safeTopPadding = statusTop + if (planning && !(start != null && end != null)) 116.dp else 68.dp,
+                    safeBottomPadding = navBottom + if (hasOfficialPoster && !hasBottomCard) 86.dp else if (!hasBottomCard) 36.dp else 16.dp,
+                    topControlsPadding = statusTop + 68.dp,
                     bottomHintClearance = if (hasOfficialPoster && !hasBottomCard) 76.dp else 10.dp,
+                    useSpatialControls = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                VectorLoadingPill(Modifier.align(Alignment.Center))
+                VectorLoadingPill(Modifier.align(Alignment.Center), spatial = true)
             }
             if (planning && info != null && !(start != null && end != null)) {
                 val startDisp = start?.let { findStationDisplayName(info, it, lang) }
                 MetroQueryBanner(
                     startName = startDisp,
                     onClear = { resetQuery() },
+                    spatial = true,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -1395,7 +1345,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
             if (art != null) {
                 PosterArt(art, Modifier.fillMaxSize())
             } else {
-                VectorLoadingPill(Modifier.align(Alignment.Center))
+                VectorLoadingPill(Modifier.align(Alignment.Center), spatial = true)
             }
         }
 
@@ -1412,18 +1362,18 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
             SpatialOrbButton(
                 icon = Glyphs.back,
                 cd = stringResource(R.string.label_back),
-                size = 44.dp,
-                iconSize = 18.dp,
+                size = orbSize,
+                iconSize = orbIconSize,
             ) { model.closeRail() }
 
             SpatialChromeCapsule(
-                modifier = Modifier.weight(1f).height(44.dp),
+                modifier = Modifier.weight(1f).heightIn(min = if (Ink.isElder) 50.dp else 44.dp),
                 cornerRadius = 999.dp,
                 elevation = 16.dp,
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1433,7 +1383,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                         style = TextStyle(
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = (15f * Ink.effectiveScale).sp,
+                            fontSize = (15f * Ink.effectiveScale.coerceIn(1f, 1.32f)).sp,
                             color = theme.ink,
                         ),
                         maxLines = 1,
@@ -1441,7 +1391,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (officialIds != null && !hasOfficialPoster) {
-                        VectorOnlyBadge()
+                        VectorOnlyBadge(spatial = true)
                     }
                 }
             }
@@ -1451,8 +1401,8 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                     icon = if (planning) Glyphs.locate else Glyphs.plan,
                     cd = stringResource(if (planning) R.string.metro_browse else R.string.metro_plan),
                     selected = planning,
-                    size = 44.dp,
-                    iconSize = 18.dp,
+                    size = orbSize,
+                    iconSize = orbIconSize,
                 ) {
                     planning = !planning
                     if (planning) {
@@ -1484,7 +1434,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
             )
         }
 
-        if (hasBottomCard && info != null) {
+        if (hasBottomCard) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -1501,6 +1451,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                                 line = lineObj,
                                 lang = lang,
                                 hkLineCode = hkCode,
+                                insideDeck = true,
                                 onStationClick = { stName ->
                                     picked = stName
                                     selectedLine = null
@@ -1525,6 +1476,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                             lang = lang,
                             name = picked!!,
                             emphasis = emphasis,
+                            insideDeck = true,
                             onLine = { lineId -> emphasis = if (emphasis == lineId) null else lineId },
                             onInspectLine = { lineId ->
                                 picked = null
@@ -1546,6 +1498,7 @@ private fun SpatialMetroMapPane(model: AppModel, page: RailFocus.Metro, modifier
                             fromName = start!!,
                             toName = end!!,
                             ride = ride,
+                            insideDeck = true,
                             onSwap = {
                                 val tmp = start
                                 start = end
@@ -1613,9 +1566,9 @@ private fun SpatialSegmentPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val theme = rememberSpatialTheme()
-    val bg = if (selected) theme.accent else Color.Transparent
-    val fg = if (selected) Color.White else theme.ink
+    val ui = rememberMetroUiPalette(spatial = true)
+    val bg = if (selected) ui.accent else Color.Transparent
+    val fg = if (selected) ui.onAccent else ui.fg
     Row(
         Modifier
             .clip(PillShape)
@@ -1631,9 +1584,10 @@ private fun SpatialSegmentPill(
             style = TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = (13f * Ink.effectiveScale).sp,
+                fontSize = (13f * Ink.effectiveScale.coerceIn(1f, 1.25f)).sp,
                 color = fg,
             ),
+            maxLines = 1,
         )
     }
 }

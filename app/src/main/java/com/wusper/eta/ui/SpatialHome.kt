@@ -919,7 +919,9 @@ private fun SpatialMetroEntrySplitCard(
 ) {
     val theme = rememberSpatialTheme()
     val dividerColor = if (theme.isGlass) theme.rimLight else theme.hairline
-    val minHalfHeight = if (Ink.isElder) 68.dp else 60.dp
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.32f)
+    val halfPadH = if (Ink.isElder) 12.dp else 14.dp
+    val iconBox = if (Ink.isElder) 38.dp else 36.dp
 
     SpatialDeckColumn(modifier = modifier, cornerRadius = 26.dp) {
         Row(
@@ -935,7 +937,7 @@ private fun SpatialMetroEntrySplitCard(
                 style = TextStyle(
                     fontFamily = FontFamily.SansSerif,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = (12.5f * Ink.effectiveScale).sp,
+                    fontSize = (12.5f * scale).sp,
                     color = theme.inkSecondary,
                 ),
                 maxLines = 1,
@@ -954,26 +956,26 @@ private fun SpatialMetroEntrySplitCard(
                 Modifier
                     .weight(1f)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onNation)
-                    .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 15.dp),
+                    .padding(horizontal = halfPadH, vertical = if (Ink.isElder) 16.dp else 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     Modifier
-                        .size(if (Ink.isElder) 42.dp else 36.dp)
+                        .size(iconBox)
                         .clip(CircleShape)
                         .background(theme.accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(Glyphs.globe, null, theme.accent, if (Ink.isElder) 21.dp else 18.dp)
+                    Glyph(Glyphs.globe, null, theme.accent, if (Ink.isElder) 20.dp else 18.dp)
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(if (Ink.isElder) 8.dp else 10.dp))
                 Column(Modifier.weight(1f)) {
                     BasicText(
                         text = stringResource(R.string.rail_scope_nation),
                         style = TextStyle(
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = (16.5f * Ink.effectiveScale).sp,
+                            fontSize = (16f * scale).sp,
                             color = theme.ink,
                         ),
                         maxLines = 1,
@@ -984,47 +986,48 @@ private fun SpatialMetroEntrySplitCard(
                         style = TextStyle(
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Medium,
-                            fontSize = (12f * Ink.effectiveScale).sp,
+                            fontSize = (11.5f * scale).sp,
                             color = theme.inkSecondary,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 15.dp)
+                if (!Ink.isElder) {
+                    Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 15.dp)
+                }
             }
             Box(
                 Modifier
                     .width(0.75.dp)
-                    .padding(vertical = 10.dp)
-                    .background(dividerColor)
-                    .height(minHalfHeight - 16.dp),
+                    .height(if (Ink.isElder) 50.dp else 44.dp)
+                    .background(dividerColor),
             )
             // Right half: Local HK
             Row(
                 Modifier
                     .weight(1f)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onLocal)
-                    .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 15.dp),
+                    .padding(horizontal = halfPadH, vertical = if (Ink.isElder) 16.dp else 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     Modifier
-                        .size(if (Ink.isElder) 42.dp else 36.dp)
+                        .size(iconBox)
                         .clip(CircleShape)
                         .background(theme.accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(Glyphs.mtr, null, theme.accent, if (Ink.isElder) 21.dp else 18.dp)
+                    Glyph(Glyphs.mtr, null, theme.accent, if (Ink.isElder) 20.dp else 18.dp)
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(if (Ink.isElder) 8.dp else 10.dp))
                 Column(Modifier.weight(1f)) {
                     BasicText(
                         text = stringResource(R.string.rail_scope_local),
                         style = TextStyle(
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = (16.5f * Ink.effectiveScale).sp,
+                            fontSize = (16f * scale).sp,
                             color = theme.ink,
                         ),
                         maxLines = 1,
@@ -1035,14 +1038,16 @@ private fun SpatialMetroEntrySplitCard(
                         style = TextStyle(
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Medium,
-                            fontSize = (12f * Ink.effectiveScale).sp,
+                            fontSize = (11.5f * scale).sp,
                             color = theme.inkSecondary,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 15.dp)
+                if (!Ink.isElder) {
+                    Glyph(Glyphs.chevronRight, null, theme.inkSecondary, 15.dp)
+                }
             }
         }
     }

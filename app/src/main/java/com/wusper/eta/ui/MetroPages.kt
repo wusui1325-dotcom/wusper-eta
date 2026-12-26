@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,7 +52,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -69,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,21 +85,25 @@ import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.components.GlassTabOption
 import com.onemorethink.liquidglass.components.GlassTabs
 import com.onemorethink.liquidglass.components.GlassTabsSize
+import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
+import com.wusper.eta.data.ColorTheme
 import com.wusper.eta.data.MetroBounds
 import com.wusper.eta.data.MetroCity
 import com.wusper.eta.data.MetroLine
+import com.wusper.eta.data.MetroLabelRequest
 import com.wusper.eta.data.MetroNetwork
 import com.wusper.eta.data.MetroRide
+import com.wusper.eta.data.MetroStation
 import com.wusper.eta.data.MetroStore
 import com.wusper.eta.data.RailFocus
 import com.wusper.eta.data.UiPrefs
 import com.wusper.eta.data.filterMetroCities
 import com.wusper.eta.data.isRasterImage
 import com.wusper.eta.data.metroBounds
-import com.wusper.eta.data.metroLabelUserSize
 import com.wusper.eta.data.metroSegmentPoints
+import com.wusper.eta.data.placeMetroLabels
 import com.wusper.eta.data.planMetro
 import com.wusper.eta.data.resolveHkLineCode
 import com.wusper.eta.data.uniformFit
@@ -104,10 +112,182 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
+/**
+ * Unified surface & accent palette across Standard, Frameless, SimpleElder, Material (incl. Monet),
+ * Liquid Glass, all 4 ColorThemes, High Contrast, Light/Dark, and Classic/Focus layouts.
+ */
+@Immutable
+internal data class MetroUiPalette(
+    val isDark: Boolean,
+    val isGlass: Boolean,
+    val isSpatial: Boolean,
+    val surface: Color,
+    val surfaceElevated: Color,
+    val well: Color,
+    val border: Color,
+    val borderWidth: Dp,
+    val fg: Color,
+    val fgMuted: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val accentSoft: Color,
+    val mapCanvas: Color,
+    val mapLabel: Color,
+    val mapHalo: Color,
+    val stationFill: Color,
+    val stationStroke: Color,
+)
+
+@Composable
+internal fun rememberMetroUiPalette(spatial: Boolean = Ink.uiReorg): MetroUiPalette {
+    val glass = LocalLiquidGlassPalette.current
+    val spatialTheme = rememberSpatialTheme()
+    val scheme = if (Ink.isMaterial) Ink.materialScheme else null
+    val isGlass = Ink.isLiquidGlass
+    val isDark = when {
+        isGlass -> glass.isDark
+        spatial -> spatialTheme.isDark
+        else -> Ink.night
+    }
+    val mapPair = remember(isDark, isGlass, Ink.colorTheme) {
+        vectorMapCanvasColors(isDark, Ink.colorTheme, isGlass)
+    }
+    val borderWidth = when {
+        Ink.highContrast -> 1.5.dp
+        isGlass -> 0.85.dp
+        else -> 0.9.dp
+    }
+    return remember(
+        isDark,
+        isGlass,
+        spatial,
+        glass,
+        spatialTheme,
+        scheme,
+        Ink.colorTheme,
+        Ink.designStyle,
+        Ink.highContrast,
+        mapPair,
+    ) {
+        when {
+            isGlass -> MetroUiPalette(
+                isDark = isDark,
+                isGlass = true,
+                isSpatial = spatial,
+                surface = glass.surface,
+                surfaceElevated = glass.surface,
+                well = glass.well,
+                border = if (Ink.highContrast) glass.foreground.copy(alpha = 0.72f) else glass.border,
+                borderWidth = borderWidth,
+                fg = glass.foreground,
+                fgMuted = if (Ink.highContrast) glass.foreground.copy(alpha = 0.86f) else glass.mutedForeground,
+                accent = glass.brandSolid,
+                onAccent = Color.White,
+                accentSoft = glass.brand.copy(alpha = if (isDark) 0.24f else 0.16f),
+                mapCanvas = mapPair.canvas,
+                mapLabel = mapPair.label,
+                mapHalo = mapPair.halo,
+                stationFill = mapPair.stationFill,
+                stationStroke = mapPair.stationStroke,
+            )
+            spatial -> MetroUiPalette(
+                isDark = spatialTheme.isDark,
+                isGlass = false,
+                isSpatial = true,
+                surface = spatialTheme.cardBg,
+                surfaceElevated = spatialTheme.chromeBg,
+                well = spatialTheme.wellBg,
+                border = if (Ink.highContrast) spatialTheme.ink.copy(alpha = 0.65f) else spatialTheme.hairline,
+                borderWidth = borderWidth,
+                fg = spatialTheme.ink,
+                fgMuted = spatialTheme.inkSecondary,
+                accent = spatialTheme.accent,
+                onAccent = if (Ink.colorTheme == ColorTheme.Mono) Color.White else Ink.onAccent,
+                accentSoft = spatialTheme.accentSoft,
+                mapCanvas = mapPair.canvas,
+                mapLabel = mapPair.label,
+                mapHalo = mapPair.halo,
+                stationFill = mapPair.stationFill,
+                stationStroke = mapPair.stationStroke,
+            )
+            scheme != null -> MetroUiPalette(
+                isDark = isDark,
+                isGlass = false,
+                isSpatial = false,
+                surface = scheme.surfaceContainerLow,
+                surfaceElevated = scheme.surfaceContainerHigh,
+                well = scheme.surfaceContainerHighest,
+                border = if (Ink.highContrast) scheme.onSurface else scheme.outlineVariant.copy(alpha = 0.65f),
+                borderWidth = borderWidth,
+                fg = scheme.onSurface,
+                fgMuted = if (Ink.highContrast) scheme.onSurface.copy(alpha = 0.84f) else scheme.onSurfaceVariant,
+                accent = scheme.primary,
+                onAccent = scheme.onPrimary,
+                accentSoft = scheme.primaryContainer,
+                mapCanvas = mapPair.canvas,
+                mapLabel = mapPair.label,
+                mapHalo = mapPair.halo,
+                stationFill = mapPair.stationFill,
+                stationStroke = mapPair.stationStroke,
+            )
+            else -> {
+                val safeBorder = Ink.line.takeIf { it != Color.Transparent }
+                    ?: Ink.black.copy(alpha = if (isDark) 0.16f else 0.11f)
+                MetroUiPalette(
+                    isDark = isDark,
+                    isGlass = false,
+                    isSpatial = false,
+                    surface = Ink.wash,
+                    surfaceElevated = Ink.paper.copy(alpha = 0.96f),
+                    well = Ink.surface,
+                    border = if (Ink.highContrast) Ink.black else safeBorder,
+                    borderWidth = borderWidth,
+                    fg = Ink.black,
+                    fgMuted = Ink.mute,
+                    accent = Ink.accent,
+                    onAccent = Ink.onAccent,
+                    accentSoft = Ink.accentSoft,
+                    mapCanvas = mapPair.canvas,
+                    mapLabel = mapPair.label,
+                    mapHalo = mapPair.halo,
+                    stationFill = mapPair.stationFill,
+                    stationStroke = mapPair.stationStroke,
+                )
+            }
+        }
+    }
+}
+
+private data class MapCanvasColors(
+    val canvas: Color,
+    val label: Color,
+    val halo: Color,
+    val stationFill: Color,
+    val stationStroke: Color,
+)
+
+private fun vectorMapCanvasColors(isDark: Boolean, theme: ColorTheme, isGlass: Boolean): MapCanvasColors = when {
+    isGlass && isDark -> MapCanvasColors(Color(0xFF0B0E14), Color(0xFFF3F6FC), Color(0xFF0B0E14), Color(0xFF171C26), Color(0xFFE5EAF2))
+    isGlass -> MapCanvasColors(Color(0xFFF2F5FA), Color(0xFF111622), Color(0xFFF2F5FA), Color(0xFFFFFFFF), Color(0xFF1E293B))
+    isDark -> when (theme) {
+        ColorTheme.YellowPurple -> MapCanvasColors(Color(0xFF140E21), Color(0xFFFBF6E6), Color(0xFF140E21), Color(0xFF211738), Color(0xFFF4DF9A))
+        ColorTheme.GoogleAiEra -> MapCanvasColors(Color(0xFF07080B), Color(0xFFF1F5FB), Color(0xFF07080B), Color(0xFF151820), Color(0xFFE2E8F0))
+        ColorTheme.DreamyVioletBlue -> MapCanvasColors(Color(0xFF101226), Color(0xFFEEF0FF), Color(0xFF101226), Color(0xFF1C2040), Color(0xFFD8DCFF))
+        ColorTheme.Mono -> MapCanvasColors(Color(0xFF0E1015), Color(0xFFF2F4F8), Color(0xFF0E1015), Color(0xFF1A1E26), Color(0xFFE4E7EE))
+    }
+    else -> when (theme) {
+        ColorTheme.YellowPurple -> MapCanvasColors(Color(0xFFFBF7EC), Color(0xFF26124A), Color(0xFFFBF7EC), Color(0xFFFFFFFF), Color(0xFF32185E))
+        ColorTheme.GoogleAiEra -> MapCanvasColors(Color(0xFFF6F8FC), Color(0xFF181C24), Color(0xFFF6F8FC), Color(0xFFFFFFFF), Color(0xFF1F242E))
+        ColorTheme.DreamyVioletBlue -> MapCanvasColors(Color(0xFFF2F3FD), Color(0xFF1E224A), Color(0xFFF2F3FD), Color(0xFFFFFFFF), Color(0xFF272A57))
+        ColorTheme.Mono -> MapCanvasColors(Color(0xFFF4F5F8), Color(0xFF0F1115), Color(0xFFF4F5F8), Color(0xFFFFFFFF), Color(0xFF181B22))
+    }
+}
+
 @Composable
 fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lang = Ink.lang
+    val ui = rememberMetroUiPalette(spatial = false)
     var cities by remember { mutableStateOf<List<MetroCity>>(emptyList()) }
     var officialIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var query by remember { mutableStateOf("") }
@@ -118,7 +298,8 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
         cities = local
     }
     val filtered = remember(cities, query) { filterMetroCities(cities, query) }
-    val navBottom = if (Ink.isLiquidGlass) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
@@ -136,14 +317,14 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                     blur = 0f,
                     optics = LiquidGlassOpticalPresets.ControlPill,
                     contentColor = palette.foreground,
-                    size = GlassButtonSize.Md,
-                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, 18.dp) },
+                    size = if (Ink.isElder) GlassButtonSize.Lg else GlassButtonSize.Md,
+                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, if (Ink.isElder) 20.dp else 18.dp) },
                 )
                 MetroCitySearchField(
                     query = query,
                     onQueryChange = { query = it },
                     modifier = Modifier.weight(1f),
-                    glass = true,
+                    spatial = false,
                 )
             }
         } else {
@@ -154,14 +335,18 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                InkButton(
+                    Glyphs.back,
+                    stringResource(R.string.label_back),
+                    label = if (Ink.isElder) "" else stringResource(R.string.label_back),
+                ) {
                     model.closeRail()
                 }
                 MetroCitySearchField(
                     query = query,
                     onQueryChange = { query = it },
                     modifier = Modifier.weight(1f),
-                    glass = false,
+                    spatial = false,
                 )
             }
             Hair()
@@ -173,8 +358,8 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                     .fillMaxSize()
                     .padding(horizontal = if (Ink.isLiquidGlass) 16.dp else 20.dp),
                 contentPadding = PaddingValues(
-                    top = 6.dp,
-                    bottom = if (Ink.isLiquidGlass) navBottom + 24.dp else 12.dp,
+                    top = 8.dp,
+                    bottom = navBottom + if (Ink.isLiquidGlass) 24.dp else 16.dp,
                 ),
             ) {
                 if (cities.isNotEmpty() && filtered.isEmpty()) {
@@ -194,7 +379,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                             append(py)
                         }
                     }
-                    val shape = RoundedCornerShape(16.dp)
+                    val shape = RoundedCornerShape(if (Ink.isElder) 20.dp else 16.dp)
                     val rowContent: @Composable () -> Unit = {
                         Row(
                             Modifier
@@ -202,24 +387,20 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                                 .clickable(remember { MutableInteractionSource() }, indication = null) {
                                     model.openMetro(city.id, city.key, cityLabel)
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 15.dp else 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
                                 Modifier
-                                    .size(32.dp)
+                                    .size(if (Ink.isElder) 38.dp else 32.dp)
                                     .clip(CircleShape)
-                                    .background(if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.well else Ink.paper)
-                                    .border(
-                                        if (Ink.isLiquidGlass) 0.75.dp else Ink.lineWidth,
-                                        if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.border else Ink.line,
-                                        CircleShape,
-                                    ),
+                                    .background(ui.well)
+                                    .border(ui.borderWidth, ui.border, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Glyph(Glyphs.city, null, Ink.black, 15.dp)
+                                Glyph(Glyphs.city, null, ui.accent, if (Ink.isElder) 18.dp else 15.dp)
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -227,25 +408,25 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                                 ) {
                                     BasicText(
                                         cityLabel,
-                                        style = Ink.title,
+                                        style = Ink.title.copy(color = ui.fg),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     if (!hasOfficial) {
-                                        VectorOnlyBadge()
+                                        VectorOnlyBadge(spatial = false)
                                     }
                                 }
                                 if (sub.isNotBlank()) {
                                     BasicText(
                                         sub,
-                                        style = Ink.meta,
+                                        style = Ink.meta.copy(color = ui.fgMuted),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
                             Spacer(Modifier.width(6.dp))
-                            Glyph(Glyphs.chevronRight, null, Ink.mute, 16.dp)
+                            Glyph(Glyphs.chevronRight, null, ui.fgMuted, 16.dp)
                         }
                     }
                     if (Ink.isLiquidGlass) {
@@ -262,8 +443,8 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .clip(shape)
-                                .background(Ink.wash)
-                                .border(Ink.lineWidth, Ink.line, shape),
+                                .background(ui.surface)
+                                .border(ui.borderWidth, ui.border, shape),
                         ) { rowContent() }
                     }
                 }
@@ -277,26 +458,29 @@ internal fun MetroCitySearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    glass: Boolean = Ink.isLiquidGlass,
+    spatial: Boolean = Ink.uiReorg,
 ) {
-    val palette = LocalLiquidGlassPalette.current
-    val fg = if (glass) palette.foreground else Ink.black
-    val hintColor = if (glass) palette.mutedForeground else Ink.mute
+    val ui = rememberMetroUiPalette(spatial = spatial)
+    val minH = if (Ink.isElder) 52.dp else 44.dp
     val fieldBody: @Composable () -> Unit = {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .padding(horizontal = 14.dp),
+                .heightIn(min = minH)
+                .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 10.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(Glyphs.search, null, hintColor, 16.dp)
+            Glyph(Glyphs.search, null, ui.fgMuted, if (Ink.isElder) 18.dp else 16.dp)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     BasicText(
                         stringResource(R.string.metro_city_search_hint),
-                        style = Ink.body.copy(color = hintColor, fontSize = (14.5f * Ink.effectiveScale).sp),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = (14f * Ink.effectiveScale.coerceIn(1f, 1.38f)).sp,
+                            color = ui.fgMuted,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -305,8 +489,12 @@ internal fun MetroCitySearchField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = Ink.body.copy(color = fg, fontSize = (14.5f * Ink.effectiveScale).sp),
-                    cursorBrush = SolidColor(if (glass) palette.brand else Ink.accent),
+                    textStyle = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = (14.5f * Ink.effectiveScale.coerceIn(1f, 1.38f)).sp,
+                        color = ui.fg,
+                    ),
+                    cursorBrush = SolidColor(ui.accent),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -314,59 +502,67 @@ internal fun MetroCitySearchField(
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier
-                        .size(28.dp)
+                        .size(if (Ink.isElder) 32.dp else 28.dp)
                         .clip(CircleShape)
                         .clickable(remember { MutableInteractionSource() }, null) { onQueryChange("") },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(Glyphs.clear, stringResource(R.string.metro_clear), hintColor, 16.dp)
+                    Glyph(Glyphs.clear, stringResource(R.string.metro_clear), ui.fgMuted, if (Ink.isElder) 18.dp else 16.dp)
                 }
             }
         }
     }
-    if (glass) {
-        LiquidGlassChromeSurface(
-            modifier = modifier.height(44.dp),
+    when {
+        ui.isGlass -> LiquidGlassChromeSurface(
+            modifier = modifier.heightIn(min = minH),
             cornerRadius = 999.dp,
             elevation = 14.dp,
             contentAlignment = Alignment.CenterStart,
-        ) {
-            fieldBody()
-        }
-    } else {
-        val shape = RoundedCornerShape(999.dp)
-        Box(
-            modifier
-                .clip(shape)
-                .background(Ink.wash)
-                .border(Ink.lineWidth, Ink.line, shape),
+        ) { fieldBody() }
+        spatial -> SpatialChromeCapsule(
+            modifier = modifier.heightIn(min = minH),
+            cornerRadius = 999.dp,
+            elevation = 14.dp,
             contentAlignment = Alignment.CenterStart,
-        ) {
-            fieldBody()
+        ) { fieldBody() }
+        else -> {
+            val shape = RoundedCornerShape(999.dp)
+            Box(
+                modifier
+                    .heightIn(min = minH)
+                    .clip(shape)
+                    .background(ui.surface)
+                    .border(ui.borderWidth, ui.border, shape),
+                contentAlignment = Alignment.CenterStart,
+            ) { fieldBody() }
         }
     }
 }
 
 @Composable
-internal fun VectorOnlyBadge(modifier: Modifier = Modifier) {
-    val accent = if (Ink.isLiquidGlass) LocalLiquidGlassPalette.current.brand else Ink.accent
-    val bg = if (Ink.isLiquidGlass) accent.copy(alpha = 0.16f) else Ink.accentSoft
+internal fun VectorOnlyBadge(
+    modifier: Modifier = Modifier,
+    spatial: Boolean = Ink.uiReorg,
+) {
+    val ui = rememberMetroUiPalette(spatial = spatial)
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.25f)
     Row(
         modifier
             .clip(PillShape)
-            .background(bg)
-            .border(0.6.dp, accent.copy(alpha = 0.28f), PillShape)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .background(ui.accentSoft)
+            .border(0.7.dp, ui.accent.copy(alpha = 0.30f), PillShape)
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Glyph(Glyphs.vectorMap, null, accent, 11.dp)
+        Glyph(Glyphs.vectorMap, null, ui.accent, (11f * scale).dp)
         BasicText(
             stringResource(R.string.metro_vector_only),
-            style = Ink.meta.copy(
-                color = accent,
+            style = TextStyle(
+                fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = (10.5f * Ink.effectiveScale).sp,
+                fontSize = (10.5f * scale).sp,
+                color = ui.accent,
             ),
             maxLines = 1,
         )
@@ -374,9 +570,35 @@ internal fun VectorOnlyBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun MetroPlanToggleGlassButton(
+    planning: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalLiquidGlassPalette.current
+    GlassButton(
+        onClick = onClick,
+        preset = if (planning) GlassStyles.Sapphire else null,
+        tint = if (planning) 0.72f else if (palette.isDark) 0.28f else 0.22f,
+        blur = 0f,
+        optics = if (planning) GlassStyles.Sapphire.optics else LiquidGlassOpticalPresets.ControlPill,
+        contentColor = if (planning) Color.White else palette.foreground,
+        size = if (Ink.isElder) GlassButtonSize.Lg else GlassButtonSize.Md,
+        icon = {
+            Glyph(
+                if (planning) Glyphs.locate else Glyphs.plan,
+                stringResource(if (planning) R.string.metro_browse else R.string.metro_plan),
+                if (planning) Color.White else palette.foreground,
+                if (Ink.isElder) 20.dp else 18.dp,
+            )
+        },
+    )
+}
+
+@Composable
 fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lang = Ink.lang
+    val ui = rememberMetroUiPalette(spatial = false)
     val isHk = page.id == "8100"
     var officialIds by remember { mutableStateOf(MetroStore.cachedOfficialCityIds()) }
     var network by remember(page.id) { mutableStateOf<MetroNetwork?>(null) }
@@ -432,15 +654,16 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
         val to = end
         if (!planning || net == null || from == null || to == null) null else planMetro(net, from, to)
     }
-    val darkMap = if (Ink.isLiquidGlass) Ink.liquidDark else Ink.night
 
     fun resetQuery() {
         start = null
         end = null
     }
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
-        // Top Bar: Browse/Transfer buttons ONLY shown on Vector mode (never on raster maps!)
+        // Top Bar: Browse/Transfer toggle ONLY shown in Vector mode (never on raster maps)
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
             Row(
@@ -457,17 +680,17 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                     blur = 0f,
                     optics = LiquidGlassOpticalPresets.ControlPill,
                     contentColor = palette.foreground,
-                    size = GlassButtonSize.Md,
-                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, 18.dp) },
+                    size = if (Ink.isElder) GlassButtonSize.Lg else GlassButtonSize.Md,
+                    icon = { Glyph(Glyphs.back, stringResource(R.string.label_back), palette.foreground, if (Ink.isElder) 20.dp else 18.dp) },
                 )
                 LiquidGlassChromeSurface(
-                    modifier = Modifier.weight(1f).height(44.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = if (Ink.isElder) 50.dp else 44.dp),
                     cornerRadius = 999.dp,
                     elevation = 14.dp,
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 14.dp),
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -479,11 +702,12 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (officialIds != null && !hasOfficialPoster) VectorOnlyBadge()
+                        if (officialIds != null && !hasOfficialPoster) VectorOnlyBadge(spatial = false)
                     }
                 }
                 if (showVector) {
-                    GlassButton(
+                    MetroPlanToggleGlassButton(
+                        planning = planning,
                         onClick = {
                             planning = !planning
                             if (planning) {
@@ -493,19 +717,6 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                             } else {
                                 resetQuery()
                             }
-                        },
-                        tint = if (planning) 0.72f else if (palette.isDark) 0.28f else 0.22f,
-                        blur = 0f,
-                        optics = LiquidGlassOpticalPresets.ControlPill,
-                        contentColor = if (planning) Color.White else palette.foreground,
-                        size = GlassButtonSize.Md,
-                        icon = {
-                            Glyph(
-                                if (planning) Glyphs.locate else Glyphs.plan,
-                                stringResource(if (planning) R.string.metro_browse else R.string.metro_plan),
-                                if (planning) palette.brand else palette.foreground,
-                                18.dp,
-                            )
                         },
                     )
                 }
@@ -517,21 +728,25 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                InkButton(Glyphs.back, stringResource(R.string.label_back), label = stringResource(R.string.label_back)) {
+                InkButton(
+                    Glyphs.back,
+                    stringResource(R.string.label_back),
+                    label = if (Ink.isElder) "" else stringResource(R.string.label_back),
+                ) {
                     model.closeRail()
                 }
                 Spacer(Modifier.width(8.dp))
-                Glyph(Glyphs.city, null, Ink.black, 17.dp)
+                Glyph(Glyphs.city, null, ui.accent, 17.dp)
                 Spacer(Modifier.width(6.dp))
                 BasicText(
                     page.name,
-                    style = Ink.title,
+                    style = Ink.title.copy(color = ui.fg),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (officialIds != null && !hasOfficialPoster) {
-                    VectorOnlyBadge()
+                    VectorOnlyBadge(spatial = false)
                     Spacer(Modifier.width(6.dp))
                 }
                 if (showVector) {
@@ -539,7 +754,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                         Glyphs.locate,
                         stringResource(R.string.metro_browse),
                         selected = !planning,
-                        label = stringResource(R.string.metro_browse),
+                        label = if (Ink.isElder) "" else stringResource(R.string.metro_browse),
                     ) {
                         planning = false
                         resetQuery()
@@ -549,7 +764,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                         Glyphs.plan,
                         stringResource(R.string.metro_plan),
                         selected = planning,
-                        label = stringResource(R.string.metro_plan),
+                        label = if (Ink.isElder) "" else stringResource(R.string.metro_plan),
                     ) {
                         planning = true
                         picked = null
@@ -566,14 +781,15 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
             (!planning && (picked != null || selectedLine != null)) ||
                 (planning && start != null && end != null)
             )
+        val stageBg = if (showVector) ui.mapCanvas else if (ui.isDark) ui.mapCanvas else Color(0xFFF4F5F8)
 
-        Box(Modifier.weight(1f).fillMaxWidth().background(if (showVector && darkMap) Color(0xFF0E1014) else Color(0xFFF4F6F8))) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(stageBg)) {
             if (showVector) {
                 if (info != null) {
                     InteractiveVectorMetro(
                         network = info,
                         lang = lang,
-                        dark = darkMap,
+                        ui = ui,
                         planning = planning,
                         start = start,
                         end = end,
@@ -615,20 +831,25 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                                 emphasis = null
                             }
                         },
-                        bottomHintClearance = if (hasOfficialPoster && !hasBottomCard) 70.dp else 10.dp,
+                        safeTopPadding = if (planning && !(start != null && end != null)) 64.dp else 16.dp,
+                        safeBottomPadding = if (hasOfficialPoster && !hasBottomCard) navBottom + 86.dp else if (!hasBottomCard) navBottom + 36.dp else 16.dp,
+                        topControlsPadding = 12.dp,
+                        bottomHintClearance = if (hasOfficialPoster && !hasBottomCard) 76.dp else 10.dp,
+                        useSpatialControls = false,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    VectorLoadingPill(Modifier.align(Alignment.Center))
+                    VectorLoadingPill(Modifier.align(Alignment.Center), spatial = false)
                 }
                 if (planning && info != null && !(start != null && end != null)) {
                     val startDisp = start?.let { findStationDisplayName(info, it, lang) }
                     MetroQueryBanner(
                         startName = startDisp,
                         onClear = { resetQuery() },
+                        spatial = false,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 10.dp, start = 14.dp, end = 64.dp),
+                            .padding(top = 12.dp, start = 14.dp, end = 68.dp),
                     )
                 }
             } else {
@@ -636,7 +857,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
                 if (art != null) {
                     PosterArt(art, Modifier.fillMaxSize())
                 } else {
-                    VectorLoadingPill(Modifier.align(Alignment.Center))
+                    VectorLoadingPill(Modifier.align(Alignment.Center), spatial = false)
                 }
             }
 
@@ -659,104 +880,158 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
             }
         }
 
-        if (hasBottomCard && info != null) {
-            Hair()
-            if (!planning && selectedLine != null) {
-                val lineObj = info.lines.firstOrNull { it.id == selectedLine }
-                if (lineObj != null) {
-                    val hkCode = if (isHk) resolveHkLineCode(lineObj) else null
-                    MetroLineCard(
-                        line = lineObj,
+        if (hasBottomCard) {
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(ui.border))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (ui.isGlass) Color.Transparent else ui.surfaceElevated)
+                    .then(if (ui.isGlass) Modifier.navigationBarsPadding() else Modifier),
+            ) {
+                if (!planning && selectedLine != null) {
+                    val lineObj = info.lines.firstOrNull { it.id == selectedLine }
+                    if (lineObj != null) {
+                        val hkCode = if (isHk) resolveHkLineCode(lineObj) else null
+                        MetroLineCard(
+                            line = lineObj,
+                            lang = lang,
+                            hkLineCode = hkCode,
+                            insideDeck = false,
+                            onStationClick = { stName ->
+                                picked = stName
+                                selectedLine = null
+                                emphasis = lineObj.id
+                            },
+                            onOpenHkLine = hkCode?.let { code ->
+                                { model.openHeavyLine(code, lineObj.names.pick(lang)) }
+                            },
+                            onClose = {
+                                selectedLine = null
+                                emphasis = null
+                            },
+                        )
+                    }
+                } else if (!planning && picked != null) {
+                    val stObj = info.lines.firstNotNullOfOrNull { l -> l.stations.firstOrNull { it.name == picked } }
+                    val hkStation = if (isHk && stObj != null) {
+                        model.heavyStationByName(stObj.names.hant, stObj.names.en)
+                    } else null
+                    StationCard(
+                        network = info,
                         lang = lang,
-                        hkLineCode = hkCode,
-                        onStationClick = { stName ->
-                            picked = stName
-                            selectedLine = null
-                            emphasis = lineObj.id
+                        name = picked!!,
+                        emphasis = emphasis,
+                        insideDeck = false,
+                        onLine = { lineId -> emphasis = if (emphasis == lineId) null else lineId },
+                        onInspectLine = { lineId ->
+                            picked = null
+                            selectedLine = lineId
+                            emphasis = lineId
                         },
-                        onOpenHkLine = hkCode?.let { code ->
-                            { model.openHeavyLine(code, lineObj.names.pick(lang)) }
+                        onOpenHkStation = hkStation?.let { st ->
+                            { model.openRailStation("MTR", st.sta) }
                         },
                         onClose = {
-                            selectedLine = null
+                            picked = null
                             emphasis = null
                         },
                     )
+                } else if (planning && start != null && end != null) {
+                    RideCard(
+                        network = info,
+                        lang = lang,
+                        fromName = start!!,
+                        toName = end!!,
+                        ride = ride,
+                        insideDeck = false,
+                        onSwap = {
+                            val tmp = start
+                            start = end
+                            end = tmp
+                        },
+                        onClear = { resetQuery() },
+                    )
                 }
-            } else if (!planning && picked != null) {
-                val stObj = info.lines.firstNotNullOfOrNull { l -> l.stations.firstOrNull { it.name == picked } }
-                val hkStation = if (isHk && stObj != null) {
-                    model.heavyStationByName(stObj.names.hant, stObj.names.en)
-                } else null
-                StationCard(
-                    network = info,
-                    lang = lang,
-                    name = picked!!,
-                    emphasis = emphasis,
-                    onLine = { lineId ->
-                        if (emphasis == lineId) {
-                            emphasis = null
-                        } else {
-                            emphasis = lineId
-                        }
-                    },
-                    onInspectLine = { lineId ->
-                        picked = null
-                        selectedLine = lineId
-                        emphasis = lineId
-                    },
-                    onOpenHkStation = hkStation?.let { st ->
-                        { model.openRailStation("MTR", st.sta) }
-                    },
-                    onClose = {
-                        picked = null
-                        emphasis = null
-                    },
-                )
-            } else if (planning && start != null && end != null) {
-                RideCard(
-                    network = info,
-                    lang = lang,
-                    fromName = start!!,
-                    toName = end!!,
-                    ride = ride,
-                    onSwap = {
-                        val tmp = start
-                        start = end
-                        end = tmp
-                    },
-                    onClear = { resetQuery() },
-                )
             }
         }
     }
 }
 
 @Composable
-internal fun VectorLoadingPill(modifier: Modifier = Modifier) {
+internal fun VectorLoadingPill(
+    modifier: Modifier = Modifier,
+    spatial: Boolean = Ink.uiReorg,
+) {
+    val ui = rememberMetroUiPalette(spatial = spatial)
     val pillInner: @Composable () -> Unit = {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LivePulseDot(active = true, size = 6.dp, color = Ink.black)
+            LivePulseDot(active = true, size = 6.dp, color = ui.accent)
             Spacer(Modifier.width(8.dp))
-            BasicText(stringResource(R.string.map_loading), style = Ink.small)
+            BasicText(
+                stringResource(R.string.map_loading),
+                style = Ink.small.copy(color = ui.fg),
+            )
         }
     }
-    if (Ink.isLiquidGlass) {
-        LiquidGlassChromeSurface(
-            modifier = modifier,
-            cornerRadius = 999.dp,
-            elevation = 14.dp,
-        ) { pillInner() }
-    } else {
-        Box(
+    when {
+        ui.isGlass -> LiquidGlassChromeSurface(modifier = modifier, cornerRadius = 999.dp, elevation = 14.dp) {
+            pillInner()
+        }
+        spatial -> SpatialChromeCapsule(modifier = modifier, cornerRadius = 999.dp, elevation = 14.dp) {
+            pillInner()
+        }
+        else -> Box(
             modifier
                 .clip(PillShape)
-                .background(Ink.wash)
-                .border(Ink.lineWidth, Ink.line, PillShape),
+                .background(ui.surfaceElevated)
+                .border(ui.borderWidth, ui.border, PillShape),
         ) { pillInner() }
+    }
+}
+
+@Composable
+internal fun MetroNoticePill(
+    text: String,
+    modifier: Modifier = Modifier,
+    spatial: Boolean = Ink.uiReorg,
+) {
+    val ui = rememberMetroUiPalette(spatial = spatial)
+    val inner: @Composable () -> Unit = {
+        Row(
+            Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Glyph(Glyphs.info, null, ui.fgMuted, 12.dp)
+            BasicText(
+                text,
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = (11.5f * Ink.effectiveScale.coerceIn(1f, 1.3f)).sp,
+                    color = ui.fgMuted,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    when {
+        ui.isGlass -> LiquidGlassChromeSurface(modifier = modifier, cornerRadius = 999.dp, elevation = 10.dp) {
+            inner()
+        }
+        spatial -> SpatialChromeCapsule(modifier = modifier, cornerRadius = 999.dp, elevation = 10.dp) {
+            inner()
+        }
+        else -> Box(
+            modifier
+                .clip(PillShape)
+                .background(ui.surfaceElevated)
+                .border(ui.borderWidth, ui.border, PillShape),
+        ) { inner() }
     }
 }
 
@@ -766,6 +1041,7 @@ internal fun MapModeDock(
     onVectorChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val ui = rememberMetroUiPalette(spatial = false)
     val rasterLabel = stringResource(R.string.rail_map_raster)
     val vectorLabel = stringResource(R.string.rail_map_vector)
     if (Ink.isLiquidGlass) {
@@ -800,8 +1076,8 @@ internal fun MapModeDock(
         Row(
             modifier
                 .clip(dockShape)
-                .background(Ink.paper.copy(alpha = 0.95f))
-                .border(Ink.lineWidth, Ink.line, dockShape)
+                .background(ui.surfaceElevated)
+                .border(ui.borderWidth, ui.border, dockShape)
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -821,7 +1097,9 @@ internal fun MetroQueryBanner(
     startName: String?,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    spatial: Boolean = Ink.uiReorg,
 ) {
+    val ui = rememberMetroUiPalette(spatial = spatial)
     val text = if (startName == null) {
         stringResource(R.string.metro_pick_start)
     } else {
@@ -833,11 +1111,16 @@ internal fun MetroQueryBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Glyph(if (startName == null) Glyphs.locate else Glyphs.arrowRight, null, Ink.accent, 14.dp)
+            Glyph(if (startName == null) Glyphs.locate else Glyphs.arrowRight, null, ui.accent, 14.dp)
             BasicText(
                 text,
-                style = Ink.small.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (12.5f * Ink.effectiveScale.coerceIn(1f, 1.3f)).sp,
+                    color = ui.fg,
+                ),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
@@ -845,28 +1128,36 @@ internal fun MetroQueryBanner(
                 Box(
                     Modifier
                         .clip(PillShape)
-                        .background(Ink.accentSoft)
+                        .background(ui.accentSoft)
                         .clickable(remember { MutableInteractionSource() }, null, onClick = onClear)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
-                    BasicText(stringResource(R.string.metro_clear), style = Ink.meta.copy(color = Ink.accent))
+                    BasicText(
+                        stringResource(R.string.metro_clear),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (11.5f * Ink.effectiveScale.coerceIn(1f, 1.25f)).sp,
+                            color = ui.accent,
+                        ),
+                    )
                 }
             }
         }
     }
-    if (Ink.isLiquidGlass) {
-        LiquidGlassChromeSurface(modifier = modifier, cornerRadius = 999.dp, elevation = 12.dp) {
+    when {
+        ui.isGlass -> LiquidGlassChromeSurface(modifier = modifier, cornerRadius = 999.dp, elevation = 12.dp) {
             inner()
         }
-    } else {
-        Box(
+        spatial -> SpatialChromeCapsule(modifier = modifier, cornerRadius = 999.dp, elevation = 12.dp) {
+            inner()
+        }
+        else -> Box(
             modifier
                 .clip(PillShape)
-                .background(Ink.paper.copy(alpha = 0.94f))
-                .border(Ink.lineWidth, Ink.line, PillShape),
-        ) {
-            inner()
-        }
+                .background(ui.surfaceElevated)
+                .border(ui.borderWidth, ui.border, PillShape),
+        ) { inner() }
     }
 }
 
@@ -882,7 +1173,7 @@ internal fun findStationDisplayName(network: MetroNetwork, rawName: String, lang
 internal fun InteractiveVectorMetro(
     network: MetroNetwork,
     lang: String,
-    dark: Boolean,
+    ui: MetroUiPalette,
     planning: Boolean,
     start: String?,
     end: String?,
@@ -893,8 +1184,12 @@ internal fun InteractiveVectorMetro(
     onLine: (String) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    safeTopPadding: Dp = 16.dp,
+    safeBottomPadding: Dp = 24.dp,
+    safeSidePadding: Dp = 16.dp,
     topControlsPadding: Dp = 12.dp,
     bottomHintClearance: Dp = 0.dp,
+    useSpatialControls: Boolean = ui.isSpatial,
 ) {
     val bounds = remember(network) { metroBounds(network) } ?: return
     val density = LocalDensity.current
@@ -923,16 +1218,48 @@ internal fun InteractiveVectorMetro(
         }
     }
 
-    val canvasBg = if (dark) Color(0xFF0E1014) else Color(0xFFF4F6F8)
-    val labelFg = if (dark) Color(0xFFF2F4F8) else Color(0xFF0B0B0C)
-    val labelOutline = if (dark) Color(0xFF0E1014) else Color(0xFFFFFFFF)
-    val stationFill = if (dark) Color(0xFF1A1D24) else Color.White
-    val stationStroke = if (dark) Color(0xFFE5E7EB) else Color(0xFF111111)
+    val safeTopPx = with(density) { safeTopPadding.toPx() }
+    val safeBottomPx = with(density) { safeBottomPadding.toPx() }
+    val safeSidePx = with(density) { safeSidePadding.toPx() }
+    val hitStationPx = with(density) { (if (Ink.isElder) 30.dp else 26.dp).toPx() }
+    val hitLinePx = with(density) { (if (Ink.isElder) 22.dp else 18.dp).toPx() }
+    val towardsWord = stringResource(R.string.metro_towards, "").trim()
+
     val startColor = Color(0xFF16A34A)
     val endColor = Color(0xFFDC2626)
 
-    // Pre-index unique stations and line polylines for O(1) rendering & fast hit-testing
+    // Pre-index unique stations with terminus flags, primary line color, and track unit vectors
     val uniqueStations = remember(network, lang) {
+        val terminusSet = HashSet<String>()
+        val trackDirMap = HashMap<String, ArrayList<Pair<Float, Float>>>()
+        val stationColorMap = HashMap<String, Color>()
+
+        for (line in network.lines) {
+            val lColor = parseHex(line.color)
+            val sts = line.stations
+            if (sts.isNotEmpty()) {
+                terminusSet.add(sts.first().name)
+                terminusSet.add(sts.last().name)
+            }
+            sts.forEachIndexed { idx, st ->
+                stationColorMap.putIfAbsent(st.name, lColor)
+                val sx = st.x ?: return@forEachIndexed
+                val sy = st.y ?: return@forEachIndexed
+                val dirs = trackDirMap.getOrPut(st.name) { ArrayList(4) }
+                for (nbIdx in intArrayOf(idx - 1, idx + 1)) {
+                    val nb = sts.getOrNull(nbIdx) ?: continue
+                    val nx = nb.x ?: continue
+                    val ny = nb.y ?: continue
+                    val dx = (nx - sx).toFloat()
+                    val dy = (ny - sy).toFloat()
+                    val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    if (len > 0.01f && dirs.size < 6) {
+                        dirs.add((dx / len) to (dy / len))
+                    }
+                }
+            }
+        }
+
         val seen = HashSet<String>()
         buildList {
             for (line in network.lines) {
@@ -940,10 +1267,19 @@ internal fun InteractiveVectorMetro(
                     val x = st.x ?: continue
                     val y = st.y ?: continue
                     if (!seen.add(st.name)) continue
-                    var hash = 0
-                    for (ch in st.name) hash = (hash * 31 + ch.code) and 0x7fffffff
                     val text = st.names.pick(lang).ifBlank { st.name }
-                    add(VectorLabel(st.name, x.toFloat(), y.toFloat(), st.transfer, hash, text))
+                    add(
+                        VectorLabel(
+                            rawName = st.name,
+                            x = x.toFloat(),
+                            y = y.toFloat(),
+                            transfer = st.transfer,
+                            terminus = st.name in terminusSet,
+                            primaryColor = stationColorMap[st.name] ?: Color(0xFF5B7CFA),
+                            trackDirs = trackDirMap[st.name].orEmpty(),
+                            label = text,
+                        ),
+                    )
                 }
             }
         }
@@ -967,31 +1303,48 @@ internal fun InteractiveVectorMetro(
             if (pts.size < 2) null else parseHex(line.color) to pts
         }
     }
-    // Cache measured text layouts per rounded font bucket so panning large cities stays smooth.
-    val layoutCache = remember(network, lang, dark) { HashMap<Long, Pair<TextLayoutResult, TextLayoutResult>>() }
+    // Collision-free layout cache keyed by (label, fontSpTenths, isMajor).
+    val elderBoost = Ink.effectiveScale.coerceIn(1f, 1.38f)
+    val layoutCache = remember(network, lang, ui.mapLabel, ui.mapHalo, elderBoost, density.density) {
+        HashMap<Triple<String, Int, Boolean>, Pair<TextLayoutResult, TextLayoutResult>>()
+    }
 
-    val hitStationPx = with(density) { 26.dp.toPx() }
-    val hitLinePx = with(density) { 18.dp.toPx() }
-    val towardsWord = stringResource(R.string.metro_towards, "").trim()
+    fun safeFrame(vw: Float, vh: Float): SafeMapFrame {
+        val usableW = (vw - safeSidePx * 2f).coerceAtLeast(120f)
+        val usableH = (vh - safeTopPx - safeBottomPx).coerceAtLeast(120f)
+        val fit = uniformFit(usableW, usableH, bounds.width, bounds.height)
+        val baseOx = safeSidePx + (usableW - bounds.width * fit) / 2f
+        val baseOy = safeTopPx + (usableH - bounds.height * fit) / 2f
+        return SafeMapFrame(fit, baseOx, baseOy)
+    }
+
+    fun worldAtScreen(point: Offset, vw: Float, vh: Float, s: Float, p: Offset): Offset {
+        val f = safeFrame(vw, vh)
+        val eff = (f.fit * s).coerceAtLeast(0.0001f)
+        return Offset(
+            bounds.minX + (point.x - (f.baseOx + p.x)) / eff,
+            bounds.minY + (point.y - (f.baseOy + p.y)) / eff,
+        )
+    }
 
     fun clampVectorPan(candidate: Offset, vw: Float, vh: Float, nextScale: Float): Offset {
         if (vw <= 0f || vh <= 0f) return Offset.Zero
-        val fit = uniformFit(vw, vh, bounds.width, bounds.height)
-        val baseOx = (vw - bounds.width * fit) / 2f
-        val baseOy = (vh - bounds.height * fit) / 2f
-        val scaledW = bounds.width * fit * nextScale
-        val scaledH = bounds.height * fit * nextScale
-        val marginX = vw * 0.25f
-        val marginY = vh * 0.25f
-        val cx = if (scaledW <= vw) {
-            (vw - scaledW) / 2f - baseOx
+        val f = safeFrame(vw, vh)
+        val scaledW = bounds.width * f.fit * nextScale
+        val scaledH = bounds.height * f.fit * nextScale
+        val usableW = (vw - safeSidePx * 2f).coerceAtLeast(120f)
+        val usableH = (vh - safeTopPx - safeBottomPx).coerceAtLeast(120f)
+        val marginX = vw * 0.28f
+        val marginY = vh * 0.28f
+        val cx = if (scaledW <= usableW) {
+            (usableW - scaledW) / 2f + safeSidePx - f.baseOx
         } else {
-            candidate.x.coerceIn(vw - scaledW - marginX - baseOx, marginX - baseOx)
+            candidate.x.coerceIn(vw - safeSidePx - scaledW - marginX - f.baseOx, safeSidePx + marginX - f.baseOx)
         }
-        val cy = if (scaledH <= vh) {
-            (vh - scaledH) / 2f - baseOy
+        val cy = if (scaledH <= usableH) {
+            (usableH - scaledH) / 2f + safeTopPx - f.baseOy
         } else {
-            candidate.y.coerceIn(vh - scaledH - marginY - baseOy, marginY - baseOy)
+            candidate.y.coerceIn(vh - safeBottomPx - scaledH - marginY - f.baseOy, safeTopPx + marginY - f.baseOy)
         }
         return Offset(cx, cy)
     }
@@ -1005,16 +1358,16 @@ internal fun InteractiveVectorMetro(
             if (clamped == 1f) pan = Offset.Zero
             return
         }
-        val fit = uniformFit(vw, vh, bounds.width, bounds.height)
-        val before = schematicPoint(pivot, vw, vh, bounds, scale, pan)
+        val f = safeFrame(vw, vh)
+        val before = worldAtScreen(pivot, vw, vh, scale, pan)
         scale = clamped
-        val after = schematicPoint(pivot, vw, vh, bounds, scale, pan)
-        pan = clampVectorPan(pan + Offset((after.x - before.x) * fit * scale, (after.y - before.y) * fit * scale), vw, vh, scale)
+        val after = worldAtScreen(pivot, vw, vh, scale, pan)
+        pan = clampVectorPan(pan + Offset((after.x - before.x) * f.fit * scale, (after.y - before.y) * f.fit * scale), vw, vh, scale)
     }
 
     Box(modifier.onSizeChanged { viewport = it }) {
         Canvas(
-            Modifier.fillMaxSize().pointerInput(network, bounds, uniqueStations, linePolys) {
+            Modifier.fillMaxSize().pointerInput(network, bounds, uniqueStations, linePolys, safeTopPx, safeBottomPx, safeSidePx) {
                 awaitEachGesture {
                     val slop = viewConfiguration.touchSlop
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1032,7 +1385,7 @@ internal fun InteractiveVectorMetro(
                         }
                         val vw = size.width.toFloat()
                         val vh = size.height.toFloat()
-                        val fit = uniformFit(vw, vh, bounds.width, bounds.height)
+                        val f = safeFrame(vw, vh)
                         if (pressed.size >= 2) {
                             pinch = true
                             val now = (pressed[0].position - pressed[1].position).getDistance()
@@ -1042,11 +1395,11 @@ internal fun InteractiveVectorMetro(
                                     (pressed[0].position.x + pressed[1].position.x) / 2f,
                                     (pressed[0].position.y + pressed[1].position.y) / 2f,
                                 )
-                                val before = schematicPoint(mid, vw, vh, bounds, scale, pan)
+                                val before = worldAtScreen(mid, vw, vh, scale, pan)
                                 scale = (scale * (1f / factor)).coerceIn(1f, 9f)
-                                val after = schematicPoint(mid, vw, vh, bounds, scale, pan)
+                                val after = worldAtScreen(mid, vw, vh, scale, pan)
                                 pan = clampVectorPan(
-                                    pan + Offset((after.x - before.x) * fit * scale, (after.y - before.y) * fit * scale),
+                                    pan + Offset((after.x - before.x) * f.fit * scale, (after.y - before.y) * f.fit * scale),
                                     vw, vh, scale,
                                 )
                             }
@@ -1067,9 +1420,9 @@ internal fun InteractiveVectorMetro(
                     if (!moved && !pinch) {
                         val vw = size.width.toFloat()
                         val vh = size.height.toFloat()
-                        val fit = uniformFit(vw, vh, bounds.width, bounds.height)
-                        val eff = (fit * scale).coerceAtLeast(0.001f)
-                        val at = schematicPoint(lastPos, vw, vh, bounds, scale, pan)
+                        val f = safeFrame(vw, vh)
+                        val eff = (f.fit * scale).coerceAtLeast(0.0001f)
+                        val at = worldAtScreen(lastPos, vw, vh, scale, pan)
                         val stRadius = hitStationPx / eff
                         val hitSt = uniqueStations.minByOrNull { hypot((it.x - at.x).toDouble(), (it.y - at.y).toDouble()) }
                         val hitStDist = hitSt?.let { hypot((it.x - at.x).toDouble(), (it.y - at.y).toDouble()) } ?: Double.MAX_VALUE
@@ -1107,24 +1460,29 @@ internal fun InteractiveVectorMetro(
                 }
             },
         ) {
-            drawRect(canvasBg)
-            val fit = uniformFit(size.width, size.height, bounds.width, bounds.height)
-            val ox = (size.width - bounds.width * fit) / 2f + pan.x
-            val oy = (size.height - bounds.height * fit) / 2f + pan.y
+            drawRect(ui.mapCanvas)
+            val f = safeFrame(size.width, size.height)
+            val ox = f.baseOx + pan.x
+            val oy = f.baseOy + pan.y
+            val eff = f.fit * scale
             fun at(x: Float, y: Float): Offset =
-                Offset(ox + (x - bounds.minX) * fit * scale, oy + (y - bounds.minY) * fit * scale)
+                Offset(ox + (x - bounds.minX) * eff, oy + (y - bounds.minY) * eff)
+
+            val zoomFactor = (1f + (scale - 1f) * 0.22f).coerceIn(1f, 1.9f)
+            val baseStrokePx = (3.4f * zoomFactor).coerceIn(3.0f, 6.8f).dp.toPx()
+            val dimStrokePx = (2.1f * zoomFactor).coerceIn(2.0f, 4.2f).dp.toPx()
+            val focusStrokePx = (5.8f * zoomFactor).coerceIn(5.0f, 10.2f).dp.toPx()
+            val casingAddPx = 3.0.dp.toPx()
 
             val hasRoute = planning && routeSlices.isNotEmpty()
             val hasLineFocus = !planning && emphasisLineId != null
 
-            // 1. Base network lines (dimmed if a line or route is focused)
-            val baseStroke = (6f * fit * scale).coerceIn(2.4f, 12f)
-            val dimStroke = (4f * fit * scale).coerceIn(1.8f, 8f)
+            // 1. Base network lines (dimmed cleanly when a line or route is focused)
             for (poly in linePolys) {
                 if (hasLineFocus && poly.line.id == emphasisLineId) continue
                 val dimmed = hasRoute || hasLineFocus
-                val color = poly.color.copy(alpha = if (dimmed) 0.24f else 0.92f)
-                val sw = if (dimmed) dimStroke else baseStroke
+                val color = poly.color.copy(alpha = if (dimmed) 0.22f else 0.94f)
+                val sw = if (dimmed) dimStrokePx else baseStrokePx
                 val path = Path()
                 poly.pts.forEachIndexed { i, (px, py) ->
                     val o = at(px.toFloat(), py.toFloat())
@@ -1133,7 +1491,7 @@ internal fun InteractiveVectorMetro(
                 drawPath(path, color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
 
-            // 2. Focused single line on top (matches tools/metro highlightLine)
+            // 2. Focused single line on top with subtle overpass casing
             if (hasLineFocus) {
                 val target = linePolys.firstOrNull { it.line.id == emphasisLineId }
                 if (target != null) {
@@ -1142,27 +1500,25 @@ internal fun InteractiveVectorMetro(
                         val o = at(px.toFloat(), py.toFloat())
                         if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
                     }
-                    val hiW = (11f * fit * scale).coerceIn(5.5f, 20f)
-                    drawPath(path, labelOutline.copy(alpha = 0.8f), style = Stroke(width = hiW + 4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawPath(path, target.color, style = Stroke(width = hiW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, ui.mapHalo.copy(alpha = 0.9f), style = Stroke(width = focusStrokePx + casingAddPx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, target.color, style = Stroke(width = focusStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
 
             // 3. Exact route segments on top in Transfer Query mode
             if (hasRoute) {
-                val hiW = (10.5f * fit * scale).coerceIn(5.5f, 19f)
                 for ((segColor, segPts) in routeSlices) {
                     val path = Path()
                     segPts.forEachIndexed { i, (px, py) ->
                         val o = at(px.toFloat(), py.toFloat())
                         if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
                     }
-                    drawPath(path, labelOutline.copy(alpha = 0.85f), style = Stroke(width = hiW + 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawPath(path, segColor, style = Stroke(width = hiW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, ui.mapHalo.copy(alpha = 0.92f), style = Stroke(width = focusStrokePx + casingAddPx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, segColor, style = Stroke(width = focusStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
 
-            // 4. Stations
+            // 4. Stations (density-independent dp radii + distinct transfer double-ring)
             val routeStations = if (hasRoute) {
                 ride?.segments.orEmpty().flatMap { it.path }.toHashSet()
             } else emptySet()
@@ -1170,81 +1526,162 @@ internal fun InteractiveVectorMetro(
                 linePolys.firstOrNull { it.line.id == emphasisLineId }?.line?.stations?.map { it.name }?.toHashSet().orEmpty()
             } else emptySet()
 
+            val regRadiusPx = (3.0f * zoomFactor).coerceIn(2.6f, 5.2f).dp.toPx()
+            val xferRadiusPx = (4.5f * zoomFactor).coerceIn(4.0f, 7.0f).dp.toPx()
+            val markerRadiusPx = (6.8f * zoomFactor).coerceIn(6.4f, 9.2f).dp.toPx()
+            val regStrokePx = 1.4.dp.toPx()
+            val xferStrokePx = 2.0.dp.toPx()
+            val markerStrokePx = 2.4.dp.toPx()
+
+            val dotObstacles = ArrayList<Triple<Float, Float, Float>>(uniqueStations.size)
+            val labelRequests = ArrayList<MetroLabelRequest>(uniqueStations.size)
+
+            val majorFontSp = ((10.6f + (scale - 1f).coerceIn(0f, 3f) * 0.85f) * elderBoost).coerceIn(10.6f, 16f)
+            val regFontSp = ((9.5f + (scale - 1f).coerceIn(0f, 3f) * 0.75f) * elderBoost).coerceIn(9.5f, 14.5f)
+            val majorBucket = (majorFontSp * 10f).toInt()
+            val regBucket = (regFontSp * 10f).toInt()
+            val haloWidthPx = 3.2.dp.toPx()
+
+            fun measuredPair(text: String, isMajor: Boolean): Pair<TextLayoutResult, TextLayoutResult> {
+                val bucket = if (isMajor) majorBucket else regBucket
+                val key = Triple(text, bucket, isMajor)
+                return layoutCache.getOrPut(key) {
+                    val spSize = (bucket / 10f).sp
+                    val weight = if (isMajor) FontWeight.Bold else FontWeight.Medium
+                    val fillStyle = TextStyle(
+                        color = ui.mapLabel,
+                        fontSize = spSize,
+                        fontWeight = weight,
+                        fontFamily = FontFamily.SansSerif,
+                    )
+                    val haloStyle = fillStyle.copy(
+                        color = ui.mapHalo,
+                        drawStyle = Stroke(width = haloWidthPx, join = StrokeJoin.Round),
+                    )
+                    measurer.measure(text, haloStyle) to measurer.measure(text, fillStyle)
+                }
+            }
+
             for (st in uniqueStations) {
                 val isStart = planning && st.rawName == start
                 val isEnd = planning && st.rawName == end
                 val isPicked = !planning && st.rawName == pickedStation
+                val isSpecial = isStart || isEnd || isPicked
                 val onActivePath = (hasRoute && st.rawName in routeStations) || (hasLineFocus && st.rawName in focusLineStations)
-                val dimmed = (hasRoute || hasLineFocus) && !isStart && !isEnd && !isPicked && !onActivePath
+                val dimmed = (hasRoute || hasLineFocus) && !isSpecial && !onActivePath
 
-                val baseR = (if (st.transfer) 6.8f else 4.8f) * fit * scale
                 val radius = when {
-                    isStart || isEnd || isPicked -> maxOf(baseR * 1.45f, 9f)
-                    onActivePath -> maxOf(baseR * 1.15f, 4.5f)
-                    else -> baseR.coerceIn(2.6f, 10f)
+                    isSpecial -> markerRadiusPx
+                    st.transfer -> xferRadiusPx
+                    onActivePath -> regRadiusPx * 1.18f
+                    else -> regRadiusPx
                 }
                 val center = at(st.x, st.y)
-                val alpha = if (dimmed) 0.30f else 1f
-                val fillCol = when {
-                    isStart -> startColor
-                    isEnd -> endColor
-                    isPicked -> if (dark) Color(0xFF60A5FA) else Color(0xFF0B0B0C)
-                    else -> stationFill.copy(alpha = alpha)
+                val alpha = if (dimmed) 0.25f else 1f
+                if (center.x > -40f && center.x < size.width + 40f && center.y > -40f && center.y < size.height + 40f) {
+                    dotObstacles.add(Triple(center.x, center.y, radius))
                 }
-                val strokeCol = when {
-                    isStart || isEnd || isPicked -> Color.White
-                    else -> stationStroke.copy(alpha = alpha)
+
+                when {
+                    isStart -> {
+                        drawCircle(startColor, radius, center)
+                        drawCircle(Color.White, radius, center, style = Stroke(markerStrokePx))
+                        drawCircle(Color.White, radius * 0.34f, center)
+                    }
+                    isEnd -> {
+                        drawCircle(endColor, radius, center)
+                        drawCircle(Color.White, radius, center, style = Stroke(markerStrokePx))
+                        drawCircle(Color.White, radius * 0.34f, center)
+                    }
+                    isPicked -> {
+                        drawCircle(ui.accent, radius, center)
+                        drawCircle(Color.White, radius, center, style = Stroke(markerStrokePx))
+                        drawCircle(Color.White, radius * 0.34f, center)
+                    }
+                    st.transfer -> {
+                        drawCircle(ui.stationFill.copy(alpha = alpha), radius, center)
+                        drawCircle(ui.stationStroke.copy(alpha = alpha), radius, center, style = Stroke(xferStrokePx))
+                    }
+                    else -> {
+                        val ringCol = if (onActivePath || !dimmed) st.primaryColor.copy(alpha = alpha) else ui.stationStroke.copy(alpha = alpha)
+                        drawCircle(ui.stationFill.copy(alpha = alpha), radius, center)
+                        drawCircle(ringCol, radius, center, style = Stroke(regStrokePx))
+                    }
                 }
-                drawCircle(fillCol, radius, center)
-                drawCircle(strokeCol, radius, center, style = Stroke(if (isStart || isEnd || isPicked) 2.6f else 1.5f))
+
+                // Collect visible candidates inside viewport for collision-free label placement
+                if (center.x < -80f || center.x > size.width + 80f || center.y < -80f || center.y > size.height + 80f) continue
+                val priority = when {
+                    isSpecial -> 0
+                    onActivePath -> 1
+                    st.terminus -> 2
+                    st.transfer -> 3
+                    else -> 4
+                }
+                if (dimmed && priority > 1) continue
+                val isMajor = priority <= 3
+                val (_, fillLayout) = measuredPair(st.label, isMajor)
+                labelRequests.add(
+                    MetroLabelRequest(
+                        id = st.rawName,
+                        cx = center.x,
+                        cy = center.y,
+                        dotRadius = radius,
+                        width = fillLayout.size.width.toFloat(),
+                        height = fillLayout.size.height.toFloat(),
+                        priority = priority,
+                        trackDirs = st.trackDirs,
+                    ),
+                )
             }
 
-            // 5. Station labels (density-aware & cached layout results)
-            val fontPx = (metroLabelUserSize(bounds.width, scale) * fit * scale).coerceIn(10f, 20f)
-            val fontBucket = (fontPx * 2f).toInt()
-            val showAllLabels = uniqueStations.size <= 140 || scale >= 1.65f
-            val darkStyle = TextStyle(color = labelFg, fontSize = (fontBucket / 2f).toSp(), fontWeight = FontWeight.Bold)
-            val haloStyle = TextStyle(
-                color = labelOutline,
-                fontSize = (fontBucket / 2f).toSp(),
-                fontWeight = FontWeight.Bold,
-                drawStyle = Stroke(width = 4f, join = StrokeJoin.Round),
+            // 5. Collision-free 8-direction label placement inside safe bounds
+            val safeL = 8.dp.toPx()
+            val safeR = (size.width - 8.dp.toPx()).coerceAtLeast(safeL + 24f)
+            val safeT = (safeTopPx - 6.dp.toPx()).coerceAtLeast(4.dp.toPx())
+            val safeB = (size.height - (if (bottomHintClearance > 0.dp) bottomHintClearance.toPx() + 8.dp.toPx() else 12.dp.toPx())).coerceAtLeast(safeT + 24f)
+            val stationById = uniqueStations.associateBy { it.rawName }
+            val placements = placeMetroLabels(
+                requests = labelRequests,
+                safeLeft = safeL,
+                safeTop = safeT,
+                safeRight = safeR,
+                safeBottom = safeB,
+                gapPx = 4.dp.toPx(),
+                padX = 3.5.dp.toPx(),
+                padY = 2.dp.toPx(),
+                dotObstacles = dotObstacles,
             )
-            val worldPerPx = 1f / (fit * scale).coerceAtLeast(0.001f)
-            val baseOff = maxOf(5f, 7f * worldPerPx)
-
-            for (st in uniqueStations) {
+            for (pl in placements) {
+                val st = stationById[pl.id] ?: continue
                 val isSpecial = (planning && (st.rawName == start || st.rawName == end)) ||
-                    (!planning && st.rawName == pickedStation) ||
-                    (hasRoute && st.rawName in routeStations) ||
-                    (hasLineFocus && st.rawName in focusLineStations)
-                if (!showAllLabels && !st.transfer && !isSpecial) continue
-
-                val origin = at(
-                    st.x + baseOff * 0.6f + ((st.hash % 5) - 2) * worldPerPx * 0.8f,
-                    st.y - baseOff * 0.45f + (((st.hash shr 3) % 5) - 2) * worldPerPx * 0.8f,
-                )
-                if (origin.x < -120f || origin.x > size.width + 20f || origin.y < -40f || origin.y > size.height + 40f) continue
-
-                val cacheKey = (st.rawName.hashCode().toLong() shl 16) xor fontBucket.toLong()
-                val pair = layoutCache.getOrPut(cacheKey) {
-                    measurer.measure(st.label, haloStyle) to measurer.measure(st.label, darkStyle)
-                }
-                val dimmed = (hasRoute || hasLineFocus) && !isSpecial
-                val labelAlpha = if (dimmed) 0.35f else 1f
-                drawText(pair.first, topLeft = origin, alpha = labelAlpha)
-                drawText(pair.second, topLeft = origin, alpha = labelAlpha)
+                    (!planning && st.rawName == pickedStation)
+                val onActivePath = (hasRoute && st.rawName in routeStations) || (hasLineFocus && st.rawName in focusLineStations)
+                val isMajor = isSpecial || onActivePath || st.terminus || st.transfer
+                val (haloLayout, fillLayout) = measuredPair(st.label, isMajor)
+                val topLeft = Offset(pl.left, pl.top)
+                drawText(haloLayout, topLeft = topLeft)
+                drawText(fillLayout, topLeft = topLeft)
             }
 
-            // 6. Direction arrows on picked station (from tools/metro drawDirectionArrows)
+            // 6. Direction arrow pills on picked station (density-independent dp & rounded pills)
             if (!planning && pickedStation != null) {
-                val arrowLabelStyle = TextStyle(color = labelFg, fontSize = 11.5f.toSp(), fontWeight = FontWeight.ExtraBold)
-                val arrowHaloStyle = TextStyle(
-                    color = labelOutline,
-                    fontSize = 11.5f.toSp(),
-                    fontWeight = FontWeight.ExtraBold,
-                    drawStyle = Stroke(width = 5f, join = StrokeJoin.Round),
+                val arrowLabelStyle = TextStyle(
+                    color = ui.mapLabel,
+                    fontSize = (10.5f * elderBoost).coerceIn(10.5f, 13.5f).sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.SansSerif,
                 )
+                val arrowStartPx = markerRadiusPx + 5.dp.toPx()
+                val arrowMinPx = 24.dp.toPx()
+                val arrowMaxPx = 44.dp.toPx()
+                val arrowHeadPx = 7.5.dp.toPx()
+                val arrowStrokePx = 3.dp.toPx()
+                val pillPadX = 6.dp.toPx()
+                val pillPadY = 2.5.dp.toPx()
+                val pillBorderPx = 1.2.dp.toPx()
+                val pillCorner = CornerRadius(999f, 999f)
+
                 for (line in network.lines) {
                     if (emphasisLineId != null && line.id != emphasisLineId) continue
                     val idx = line.stations.indexOfFirst { it.name == pickedStation }
@@ -1257,7 +1694,7 @@ internal fun InteractiveVectorMetro(
                     val endTerm = line.stations.last()
                     val pFrom = at(sx, sy)
 
-                    fun drawDirArrow(neighbor: com.wusper.eta.data.MetroStation, termName: String, side: Float) {
+                    fun drawDirArrow(neighbor: MetroStation, termName: String, side: Float) {
                         val nx = neighbor.x?.toFloat() ?: return
                         val ny = neighbor.y?.toFloat() ?: return
                         val pTo = at(nx, ny)
@@ -1268,15 +1705,14 @@ internal fun InteractiveVectorMetro(
                         val uy = dy / len
                         val px = -uy
                         val py = ux
-                        val arrowStart = 18f
-                        val arrowLen = minOf(52f, maxOf(28f, len * 0.45f))
-                        val a1 = Offset(pFrom.x + ux * arrowStart + px * 4f, pFrom.y + uy * arrowStart + py * 4f)
-                        val a2 = Offset(pFrom.x + ux * (arrowStart + arrowLen) + px * 4f, pFrom.y + uy * (arrowStart + arrowLen) + py * 4f)
-                        drawLine(labelOutline, a1, a2, strokeWidth = 7f, cap = StrokeCap.Round)
-                        drawLine(lColor, a1, a2, strokeWidth = 4f, cap = StrokeCap.Round)
-                        val head = 9f
-                        val left = Offset(a2.x - ux * head - uy * head * 0.6f, a2.y - uy * head + ux * head * 0.6f)
-                        val right = Offset(a2.x - ux * head + uy * head * 0.6f, a2.y - uy * head - ux * head * 0.6f)
+                        val arrowLen = (len * 0.42f).coerceIn(arrowMinPx, arrowMaxPx)
+                        val offsetSide = 3.dp.toPx() * side
+                        val a1 = Offset(pFrom.x + ux * arrowStartPx + px * offsetSide, pFrom.y + uy * arrowStartPx + py * offsetSide)
+                        val a2 = Offset(pFrom.x + ux * (arrowStartPx + arrowLen) + px * offsetSide, pFrom.y + uy * (arrowStartPx + arrowLen) + py * offsetSide)
+                        drawLine(ui.mapHalo, a1, a2, strokeWidth = arrowStrokePx + 3.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(lColor, a1, a2, strokeWidth = arrowStrokePx, cap = StrokeCap.Round)
+                        val left = Offset(a2.x - ux * arrowHeadPx - uy * arrowHeadPx * 0.62f, a2.y - uy * arrowHeadPx + ux * arrowHeadPx * 0.62f)
+                        val right = Offset(a2.x - ux * arrowHeadPx + uy * arrowHeadPx * 0.62f, a2.y - uy * arrowHeadPx - ux * arrowHeadPx * 0.62f)
                         val tri = Path().apply {
                             moveTo(a2.x, a2.y)
                             lineTo(left.x, left.y)
@@ -1284,13 +1720,18 @@ internal fun InteractiveVectorMetro(
                             close()
                         }
                         drawPath(tri, lColor)
+
                         val caption = if (towardsWord.isNotEmpty()) "$towardsWord $termName" else termName
-                        val l1 = measurer.measure(caption, arrowHaloStyle)
-                        val l2 = measurer.measure(caption, arrowLabelStyle)
-                        val tx = a2.x + px * (16f * side) - l2.size.width / 2f
-                        val ty = a2.y + py * (16f * side) - l2.size.height / 2f
-                        drawText(l1, topLeft = Offset(tx, ty))
-                        drawText(l2, topLeft = Offset(tx, ty))
+                        val layout = measurer.measure(caption, arrowLabelStyle)
+                        val pw = layout.size.width + pillPadX * 2f
+                        val ph = layout.size.height + pillPadY * 2f
+                        val cx = a2.x + ux * (pw * 0.45f + 6.dp.toPx()) + px * (10.dp.toPx() * side)
+                        val cy = a2.y + uy * (ph * 0.55f + 4.dp.toPx()) + py * (10.dp.toPx() * side)
+                        val rx = (cx - pw / 2f).coerceIn(8.dp.toPx(), (size.width - pw - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
+                        val ry = (cy - ph / 2f).coerceIn(safeTopPx, (size.height - ph - 8.dp.toPx()).coerceAtLeast(safeTopPx))
+                        drawRoundRect(ui.mapCanvas.copy(alpha = 0.94f), Offset(rx, ry), Size(pw, ph), pillCorner)
+                        drawRoundRect(lColor.copy(alpha = 0.85f), Offset(rx, ry), Size(pw, ph), pillCorner, style = Stroke(pillBorderPx))
+                        drawText(layout, topLeft = Offset(rx + pillPadX, ry + pillPadY))
                     }
 
                     if (idx > 0) drawDirArrow(line.stations[idx - 1], startTerm.names.pick(lang), -1f)
@@ -1303,26 +1744,43 @@ internal fun InteractiveVectorMetro(
                 val center = at(hit.x, hit.y)
                 val t = ripple.value.coerceIn(0f, 1f)
                 val fade = (1f - t).coerceIn(0f, 1f)
-                drawCircle(labelFg.copy(alpha = 0.20f * fade), radius = 14f + 34f * t, center = center)
-                drawCircle(labelFg.copy(alpha = 0.85f * fade), radius = 10f + 22f * t, center = center, style = Stroke(width = 3f))
+                drawCircle(ui.accent.copy(alpha = 0.22f * fade), radius = (10.dp.toPx() + 26.dp.toPx() * t), center = center)
+                drawCircle(ui.accent.copy(alpha = 0.85f * fade), radius = (7.dp.toPx() + 18.dp.toPx() * t), center = center, style = Stroke(width = 2.dp.toPx()))
             }
         }
 
+        // Compact icon-only floating zoom controls (zero collision with banners or stations)
+        val orbSize = if (Ink.isElder) 48.dp else 42.dp
         Column(
             Modifier.align(Alignment.TopEnd).padding(top = topControlsPadding, end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = stringResource(R.string.cd_zoom_in)) {
-                zoomAround(scale * 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
-            }
-            InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = stringResource(R.string.cd_zoom_out)) {
-                zoomAround(scale / 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
-            }
-            if (scale > 1.01f || pan != Offset.Zero) {
-                InkButton(Glyphs.center, stringResource(R.string.cd_center), label = stringResource(R.string.cd_center)) {
-                    scale = 1f
-                    pan = Offset.Zero
+            if (useSpatialControls) {
+                SpatialOrbButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), size = orbSize, iconSize = 18.dp) {
+                    zoomAround(scale * 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
+                }
+                SpatialOrbButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), size = orbSize, iconSize = 18.dp) {
+                    zoomAround(scale / 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
+                }
+                if (scale > 1.01f || pan != Offset.Zero) {
+                    SpatialOrbButton(Glyphs.center, stringResource(R.string.cd_center), size = orbSize, iconSize = 18.dp) {
+                        scale = 1f
+                        pan = Offset.Zero
+                    }
+                }
+            } else {
+                InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = "") {
+                    zoomAround(scale * 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
+                }
+                InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = "") {
+                    zoomAround(scale / 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
+                }
+                if (scale > 1.01f || pan != Offset.Zero) {
+                    InkButton(Glyphs.center, stringResource(R.string.cd_center), label = "") {
+                        scale = 1f
+                        pan = Offset.Zero
+                    }
                 }
             }
         }
@@ -1330,17 +1788,21 @@ internal fun InteractiveVectorMetro(
             Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = bottomHintClearance)
-                .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier),
+                .then(if (ui.isGlass || ui.isSpatial) Modifier.navigationBarsPadding() else Modifier),
         )
     }
 }
+
+private data class SafeMapFrame(val fit: Float, val baseOx: Float, val baseOy: Float)
 
 private data class VectorLabel(
     val rawName: String,
     val x: Float,
     val y: Float,
     val transfer: Boolean,
-    val hash: Int,
+    val terminus: Boolean,
+    val primaryColor: Color,
+    val trackDirs: List<Pair<Float, Float>>,
     val label: String,
 )
 
@@ -1349,13 +1811,6 @@ private data class VectorLinePoly(
     val color: Color,
     val pts: List<Pair<Double, Double>>,
 )
-
-private fun schematicPoint(point: Offset, viewW: Float, viewH: Float, bounds: MetroBounds, scale: Float, pan: Offset): Offset {
-    val fit = uniformFit(viewW, viewH, bounds.width, bounds.height)
-    val ox = (viewW - bounds.width * fit) / 2f + pan.x
-    val oy = (viewH - bounds.height * fit) / 2f + pan.y
-    return Offset(bounds.minX + (point.x - ox) / (fit * scale), bounds.minY + (point.y - oy) / (fit * scale))
-}
 
 private fun vectorSegmentDist(point: Offset, x1: Float, y1: Float, x2: Float, y2: Float): Double {
     val dx = x2 - x1
@@ -1464,18 +1919,18 @@ internal fun PosterArt(image: ImageBitmap, modifier: Modifier) {
             }
         }
         Column(
-            Modifier.align(Alignment.TopEnd).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = stringResource(R.string.cd_zoom_in)) {
+            InkButton(Glyphs.zoomIn, stringResource(R.string.cd_zoom_in), label = "") {
                 zoomAround(scale * 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
             }
-            InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = stringResource(R.string.cd_zoom_out)) {
+            InkButton(Glyphs.zoomOut, stringResource(R.string.cd_zoom_out), label = "") {
                 zoomAround(scale / 1.35f, Offset(viewport.width / 2f, viewport.height / 2f))
             }
             if (scale > 1.01f || pan != Offset.Zero) {
-                InkButton(Glyphs.center, stringResource(R.string.cd_center), label = stringResource(R.string.cd_center)) {
+                InkButton(Glyphs.center, stringResource(R.string.cd_center), label = "") {
                     scale = 1f
                     pan = Offset.Zero
                 }
@@ -1484,7 +1939,7 @@ internal fun PosterArt(image: ImageBitmap, modifier: Modifier) {
         MapGestureHints(
             Modifier
                 .align(Alignment.BottomStart)
-                .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier),
+                .then(if (Ink.isLiquidGlass || Ink.uiReorg) Modifier.navigationBarsPadding() else Modifier),
         )
     }
 }
@@ -1515,10 +1970,13 @@ internal fun StationCard(
     name: String,
     emphasis: String?,
     onLine: (String) -> Unit,
+    insideDeck: Boolean = false,
     onInspectLine: ((String) -> Unit)? = null,
     onOpenHkStation: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
+    val ui = rememberMetroUiPalette(spatial = insideDeck)
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.38f)
     val rows = network.lines.mapNotNull { line ->
         val index = line.stations.indexOfFirst { it.name == name }
         if (index < 0) null else line to index
@@ -1527,28 +1985,46 @@ internal fun StationCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier)
-            .heightIn(max = 260.dp)
+            .heightIn(max = if (Ink.isElder) 320.dp else 264.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = if (insideDeck) 16.dp else 20.dp, vertical = 12.dp),
     ) {
         val shown = rows.firstOrNull()?.let { (line, index) -> line.stations[index].names.pick(lang) } ?: name
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(Glyphs.mtr, null, Ink.black, 18.dp)
+            Glyph(Glyphs.mtr, null, ui.fg, 18.dp)
             Spacer(Modifier.width(8.dp))
-            BasicText(shown, style = Ink.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            BasicText(
+                shown,
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (16.5f * scale).sp,
+                    color = ui.fg,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             if (isTransfer) {
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier
                         .clip(PillShape)
-                        .background(Ink.accentSoft)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .background(ui.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 2.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Glyph(Glyphs.transfer, null, Ink.accent, 11.dp)
-                    BasicText(stringResource(R.string.metro_xfer_badge), style = Ink.meta.copy(color = Ink.accent))
+                    Glyph(Glyphs.transfer, null, ui.accent, 11.dp)
+                    BasicText(
+                        stringResource(R.string.metro_xfer_badge),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (10.5f * scale.coerceAtMost(1.25f)).sp,
+                            color = ui.accent,
+                        ),
+                    )
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -1557,36 +2033,42 @@ internal fun StationCard(
                     Modifier
                         .size(30.dp)
                         .clip(CircleShape)
+                        .background(ui.well)
                         .clickable(remember { MutableInteractionSource() }, null, onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(Glyphs.close, stringResource(R.string.label_back), Ink.mute, 16.dp)
+                    Glyph(Glyphs.close, stringResource(R.string.label_back), ui.fgMuted, 15.dp)
                 }
             }
         }
         if (onOpenHkStation != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier
                     .clip(PillShape)
-                    .background(Ink.accent)
+                    .background(ui.accent)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onOpenHkStation)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Glyph(Glyphs.exit, null, Ink.onAccent, 14.dp)
+                Glyph(Glyphs.exit, null, ui.onAccent, 14.dp)
                 BasicText(
                     stringResource(R.string.metro_live_station),
-                    style = Ink.small.copy(color = Ink.onAccent, fontWeight = FontWeight.SemiBold),
+                    style = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = (12.5f * scale).sp,
+                        color = ui.onAccent,
+                    ),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         rows.forEach { (line, index) ->
             val title = line.names.pick(lang)
             val lineColor = parseHex(line.color)
-            val shape = RoundedCornerShape(14.dp)
+            val shape = RoundedCornerShape(16.dp)
             val isHighlighted = emphasis == line.id
             val lineBody: @Composable () -> Unit = {
                 Column(
@@ -1602,43 +2084,49 @@ internal fun StationCard(
                         Spacer(Modifier.width(8.dp))
                         BasicText(
                             title,
-                            style = when {
-                                isHighlighted && Ink.isLiquidGlass -> Ink.arrivalRoute.copy(color = LocalLiquidGlassPalette.current.brand, fontSize = 16.sp)
-                                isHighlighted -> Ink.title.copy(color = Ink.accent)
-                                else -> Ink.title
-                            },
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (15f * scale).sp,
+                                color = if (isHighlighted) ui.accent else ui.fg,
+                            ),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Glyph(Glyphs.chevronRight, null, Ink.mute, 14.dp)
+                        Glyph(Glyphs.chevronRight, null, ui.fgMuted, 14.dp)
                     }
                     Spacer(Modifier.height(4.dp))
                     val prev = line.stations.getOrNull(index - 1)
                     val next = line.stations.getOrNull(index + 1)
+                    val metaStyle = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = (12f * scale).sp,
+                        color = ui.fgMuted,
+                    )
                     if (prev != null) {
                         BasicText(
                             "${stringResource(R.string.metro_towards, line.stations.first().names.pick(lang))} · ${stringResource(R.string.metro_next, prev.names.pick(lang))}",
-                            style = Ink.meta,
+                            style = metaStyle,
                         )
                     } else {
-                        BasicText(stringResource(R.string.metro_terminus_start), style = Ink.meta)
+                        BasicText(stringResource(R.string.metro_terminus_start), style = metaStyle)
                     }
                     if (next != null) {
                         BasicText(
                             "${stringResource(R.string.metro_towards, line.stations.last().names.pick(lang))} · ${stringResource(R.string.metro_next, next.names.pick(lang))}",
-                            style = Ink.meta,
+                            style = metaStyle,
                         )
                     } else {
-                        BasicText(stringResource(R.string.metro_terminus_end), style = Ink.meta)
+                        BasicText(stringResource(R.string.metro_terminus_end), style = metaStyle)
                     }
                 }
             }
-            if (Ink.isLiquidGlass) {
+            if (ui.isGlass && !insideDeck) {
                 LiquidGlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    cornerRadius = 20.dp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    cornerRadius = 18.dp,
                 ) { lineBody() }
             } else {
                 Box(
@@ -1646,8 +2134,8 @@ internal fun StationCard(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .clip(shape)
-                        .background(Ink.wash)
-                        .border(if (isHighlighted) 1.5.dp else Ink.lineWidth, if (isHighlighted) lineColor else Ink.line, shape),
+                        .background(if (insideDeck) ui.well else ui.surface)
+                        .border(if (isHighlighted) 1.5.dp else ui.borderWidth, if (isHighlighted) lineColor else ui.border, shape),
                 ) { lineBody() }
             }
         }
@@ -1660,49 +2148,70 @@ internal fun MetroLineCard(
     lang: String,
     hkLineCode: String?,
     onStationClick: (String) -> Unit,
-    onOpenHkLine: (() -> Unit)? = null,
     onClose: () -> Unit,
+    insideDeck: Boolean = false,
+    onOpenHkLine: (() -> Unit)? = null,
 ) {
+    val ui = rememberMetroUiPalette(spatial = insideDeck)
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.38f)
     val lineColor = parseHex(line.color)
     val startTerm = line.stations.firstOrNull()?.names?.pick(lang).orEmpty()
     val endTerm = line.stations.lastOrNull()?.names?.pick(lang).orEmpty()
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = if (insideDeck) 16.dp else 20.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(lineColor))
             Spacer(Modifier.width(8.dp))
             BasicText(
                 line.names.pick(lang),
-                style = Ink.title,
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (16f * scale).sp,
+                    color = ui.fg,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            BasicText(stringResource(R.string.metro_total_stops, line.stations.size), style = Ink.meta)
-            Spacer(Modifier.width(6.dp))
+            BasicText(
+                stringResource(R.string.metro_total_stops, line.stations.size),
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = (12f * scale.coerceAtMost(1.25f)).sp,
+                    color = ui.fgMuted,
+                ),
+            )
+            Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .size(30.dp)
                     .clip(CircleShape)
+                    .background(ui.well)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(Glyphs.close, stringResource(R.string.label_back), Ink.mute, 16.dp)
+                Glyph(Glyphs.close, stringResource(R.string.label_back), ui.fgMuted, 15.dp)
             }
         }
         if (startTerm.isNotBlank() && endTerm.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
+            val termStyle = TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontSize = (12f * scale).sp,
+                color = ui.fgMuted,
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText(startTerm, style = Ink.meta)
-                Glyph(Glyphs.bothWays, null, Ink.mute, 12.dp)
-                BasicText(endTerm, style = Ink.meta)
+                BasicText(startTerm, style = termStyle)
+                Glyph(Glyphs.bothWays, null, ui.fgMuted, 12.dp)
+                BasicText(endTerm, style = termStyle)
                 if (hkLineCode != null) {
                     Spacer(Modifier.width(4.dp))
-                    BasicText(hkLineCode, style = Ink.meta.copy(color = lineColor, fontWeight = FontWeight.Bold))
+                    BasicText(hkLineCode, style = termStyle.copy(color = lineColor, fontWeight = FontWeight.Bold))
                 }
             }
         }
@@ -1713,18 +2222,23 @@ internal fun MetroLineCard(
                     .clip(PillShape)
                     .background(lineColor)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onOpenHkLine)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Glyph(Glyphs.mtr, null, Color.White, 14.dp)
                 BasicText(
                     stringResource(R.string.metro_live_line),
-                    style = Ink.small.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                    style = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = (12.5f * scale).sp,
+                        color = Color.White,
+                    ),
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1736,14 +2250,19 @@ internal fun MetroLineCard(
                 Box(
                     Modifier
                         .clip(shape)
-                        .background(Ink.wash)
-                        .border(0.75.dp, if (st.transfer) lineColor else Ink.line, shape)
+                        .background(if (insideDeck) ui.well else ui.surface)
+                        .border(if (st.transfer) 1.dp else ui.borderWidth, if (st.transfer) lineColor else ui.border, shape)
                         .clickable(remember { MutableInteractionSource() }, null) { onStationClick(st.name) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 11.dp, vertical = if (Ink.isElder) 8.dp else 6.dp),
                 ) {
                     BasicText(
                         st.names.pick(lang),
-                        style = Ink.small.copy(fontWeight = if (st.transfer) FontWeight.Bold else FontWeight.Medium),
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = if (st.transfer) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = (12.5f * scale).sp,
+                            color = ui.fg,
+                        ),
                         maxLines = 1,
                     )
                 }
@@ -1761,21 +2280,28 @@ internal fun RideCard(
     ride: MetroRide?,
     onSwap: () -> Unit,
     onClear: () -> Unit,
+    insideDeck: Boolean = false,
 ) {
+    val ui = rememberMetroUiPalette(spatial = insideDeck)
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.38f)
     val fromDisp = remember(network, fromName, lang) { findStationDisplayName(network, fromName, lang) }
     val toDisp = remember(network, toName, lang) { findStationDisplayName(network, toName, lang) }
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (Ink.isLiquidGlass) Modifier.navigationBarsPadding() else Modifier)
-            .heightIn(max = 260.dp)
+            .heightIn(max = if (Ink.isElder) 320.dp else 264.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = if (insideDeck) 16.dp else 20.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(
                 "$fromDisp → $toDisp",
-                style = Ink.title,
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (16f * scale).sp,
+                    color = ui.fg,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1785,70 +2311,120 @@ internal fun RideCard(
                 Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(Ink.wash)
+                    .background(ui.well)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onSwap),
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(Glyphs.swap, stringResource(R.string.metro_swap), Ink.black, 15.dp)
+                Glyph(Glyphs.swap, stringResource(R.string.metro_swap), ui.fg, 15.dp)
             }
             Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(Ink.wash)
+                    .background(ui.well)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onClear),
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(Glyphs.clear, stringResource(R.string.metro_clear), Ink.mute, 15.dp)
+                Glyph(Glyphs.clear, stringResource(R.string.metro_clear), ui.fgMuted, 15.dp)
             }
         }
         Spacer(Modifier.height(4.dp))
         if (ride == null) {
-            BasicText(stringResource(R.string.metro_route_fail), style = Ink.meta)
+            BasicText(
+                stringResource(R.string.metro_route_fail),
+                style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = (13f * scale).sp, color = ui.fgMuted),
+            )
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(Glyphs.transfer, null, Ink.accent, 14.dp)
+            Glyph(Glyphs.transfer, null, ui.accent, 14.dp)
             Spacer(Modifier.width(6.dp))
             BasicText(
                 "${stringResource(R.string.metro_xfer, ride.transfers)} · ${stringResource(R.string.metro_total_stops, ride.stops)}",
-                style = Ink.meta.copy(color = Ink.accent, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (12.5f * scale).sp,
+                    color = ui.accent,
+                ),
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         ride.segments.forEach { seg ->
             val line = network.lines.firstOrNull { it.id == seg.lineId }
             val lineColor = parseHex(line?.color ?: "#5B7CFA")
             val title = line?.names?.pick(lang) ?: seg.lineName
-            val shape = RoundedCornerShape(14.dp)
+            val shape = RoundedCornerShape(16.dp)
             val segBody: @Composable () -> Unit = {
-                Column(
+                Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(lineColor))
-                        Spacer(Modifier.width(8.dp))
-                        BasicText(title, style = Ink.title, maxLines = 1, modifier = Modifier.weight(1f))
-                        BasicText(stringResource(R.string.metro_stops, (seg.path.size - 1).coerceAtLeast(1)), style = Ink.meta)
+                    Box(
+                        Modifier
+                            .width(4.dp)
+                            .height(46.dp)
+                            .clip(PillShape)
+                            .background(lineColor),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BasicText(
+                                title,
+                                style = TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (15f * scale).sp,
+                                    color = ui.fg,
+                                ),
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            BasicText(
+                                stringResource(R.string.metro_stops, (seg.path.size - 1).coerceAtLeast(1)),
+                                style = TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = (12f * scale).sp,
+                                    color = ui.fgMuted,
+                                ),
+                            )
+                        }
+                        val segFrom = line?.stations?.firstOrNull { it.name == seg.from }?.names?.pick(lang) ?: seg.from
+                        val segTo = line?.stations?.firstOrNull { it.name == seg.to }?.names?.pick(lang) ?: seg.to
+                        BasicText(
+                            "$segFrom → $segTo",
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = (13.5f * scale).sp,
+                                color = ui.fg,
+                            ),
+                            maxLines = 2,
+                        )
+                        val pathText = seg.path.joinToString(" → ") { raw ->
+                            line?.stations?.firstOrNull { it.name == raw }?.names?.pick(lang) ?: raw
+                        }
+                        BasicText(
+                            pathText,
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontSize = (11.5f * scale).sp,
+                                color = ui.fgMuted,
+                            ),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
-                    val segFrom = line?.stations?.firstOrNull { it.name == seg.from }?.names?.pick(lang) ?: seg.from
-                    val segTo = line?.stations?.firstOrNull { it.name == seg.to }?.names?.pick(lang) ?: seg.to
-                    BasicText("$segFrom → $segTo", style = Ink.body, maxLines = 2)
-                    val pathText = seg.path.joinToString(" → ") { raw ->
-                        line?.stations?.firstOrNull { it.name == raw }?.names?.pick(lang) ?: raw
-                    }
-                    BasicText(pathText, style = Ink.meta, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (Ink.isLiquidGlass) {
+            if (ui.isGlass && !insideDeck) {
                 LiquidGlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    cornerRadius = 20.dp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    cornerRadius = 18.dp,
                 ) { segBody() }
             } else {
                 Box(
@@ -1856,8 +2432,8 @@ internal fun RideCard(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .clip(shape)
-                        .background(Ink.wash)
-                        .border(1.dp, lineColor.copy(alpha = 0.65f), shape),
+                        .background(if (insideDeck) ui.well else ui.surface)
+                        .border(1.dp, lineColor.copy(alpha = 0.55f), shape),
                 ) { segBody() }
             }
         }

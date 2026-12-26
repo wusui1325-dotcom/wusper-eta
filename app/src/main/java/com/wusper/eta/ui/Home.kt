@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -286,42 +287,39 @@ private fun MetroEntrySplitCard(
     onNation: () -> Unit,
     onLocal: () -> Unit,
 ) {
+    val ui = rememberMetroUiPalette(spatial = false)
     val glassPalette = LocalLiquidGlassPalette.current
     val nationSource = remember { MutableInteractionSource() }
     val localSource = remember { MutableInteractionSource() }
     val nationPressed by nationSource.collectIsPressedAsState()
     val localPressed by localSource.collectIsPressedAsState()
-    val dividerColor = if (Ink.isLiquidGlass) glassPalette.border else Ink.line.takeIf { it != Color.Transparent } ?: Ink.black.copy(alpha = 0.08f)
-    val badgeBg = if (Ink.isLiquidGlass) glassPalette.brandSolid.copy(alpha = 0.16f) else Ink.accentSoft
-    val badgeFg = if (Ink.isLiquidGlass) glassPalette.brand else Ink.accent
-    val titleColor = if (Ink.isLiquidGlass) glassPalette.foreground else Ink.black
-    val metaColor = if (Ink.isLiquidGlass) glassPalette.mutedForeground else Ink.mute
-    val pressOverlay = if (Ink.isLiquidGlass) Color.White.copy(alpha = if (glassPalette.isDark) 0.08f else 0.24f) else Ink.surface.copy(alpha = 0.72f)
-    val minHalfHeight = if (Ink.isElder) 68.dp else 58.dp
+    val pressOverlay = if (ui.isGlass) Color.White.copy(alpha = if (glassPalette.isDark) 0.08f else 0.24f) else ui.well.copy(alpha = 0.72f)
+    val scale = Ink.effectiveScale.coerceIn(1f, 1.32f)
+    val halfPadH = if (Ink.isElder) 12.dp else 14.dp
+    val iconBox = if (Ink.isElder) 38.dp else 36.dp
 
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
-            // Subtle eyebrow bar displaying the requested full action label
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = if (Ink.isElder) 10.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(Glyphs.map, null, badgeFg, if (Ink.isElder) 16.dp else 14.dp)
+                Glyph(Glyphs.map, null, ui.accent, if (Ink.isElder) 16.dp else 14.dp)
                 Spacer(Modifier.width(7.dp))
                 BasicText(
                     stringResource(R.string.rail_view_all),
                     style = Ink.small.copy(
-                        color = metaColor,
+                        color = ui.fgMuted,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = (12.5f * Ink.effectiveScale).sp,
+                        fontSize = (12.5f * scale).sp,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(Modifier.fillMaxWidth().height(0.75.dp).background(dividerColor))
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(ui.border))
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -332,23 +330,23 @@ private fun MetroEntrySplitCard(
                 Row(
                     Modifier
                         .weight(1f)
-                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .fillMaxHeight()
                         .background(if (nationPressed) pressOverlay else Color.Transparent)
                         .clickable(nationSource, indication = null, onClick = onNation)
-                        .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 14.dp)
+                        .padding(horizontal = halfPadH, vertical = if (Ink.isElder) 16.dp else 14.dp)
                         .semantics { role = Role.Button },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         Modifier
-                            .size(if (Ink.isElder) 42.dp else 36.dp)
+                            .size(iconBox)
                             .clip(CircleShape)
-                            .background(badgeBg),
+                            .background(ui.accentSoft),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Glyph(Glyphs.globe, null, badgeFg, if (Ink.isElder) 21.dp else 18.dp)
+                        Glyph(Glyphs.globe, null, ui.accent, if (Ink.isElder) 20.dp else 18.dp)
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(if (Ink.isElder) 8.dp else 10.dp))
                     Column(
                         Modifier.weight(1f).padding(vertical = 1.dp),
                         verticalArrangement = Arrangement.Center,
@@ -356,51 +354,56 @@ private fun MetroEntrySplitCard(
                         BasicText(
                             stringResource(R.string.rail_scope_nation),
                             style = Ink.title.copy(
-                                color = titleColor,
+                                color = ui.fg,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = (16.5f * Ink.effectiveScale).sp,
+                                fontSize = (16f * scale).sp,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         BasicText(
                             stringResource(R.string.rail_nation),
-                            style = Ink.meta.copy(color = metaColor),
+                            style = Ink.meta.copy(
+                                color = ui.fgMuted,
+                                fontSize = (11.5f * scale).sp,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Glyph(Glyphs.chevronRight, null, metaColor, 15.dp)
+                    if (!Ink.isElder) {
+                        Glyph(Glyphs.chevronRight, null, ui.fgMuted, 15.dp)
+                    }
                 }
-                // Center divider
+                // Full-height inset divider
                 Box(
                     Modifier
+                        .fillMaxHeight()
+                        .padding(vertical = 12.dp)
                         .width(0.75.dp)
-                        .padding(vertical = 10.dp)
-                        .background(dividerColor)
-                        .height(minHalfHeight - 16.dp),
+                        .background(ui.border),
                 )
                 // Right half: Local HK
                 Row(
                     Modifier
                         .weight(1f)
-                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .fillMaxHeight()
                         .background(if (localPressed) pressOverlay else Color.Transparent)
                         .clickable(localSource, indication = null, onClick = onLocal)
-                        .padding(horizontal = 14.dp, vertical = if (Ink.isElder) 16.dp else 14.dp)
+                        .padding(horizontal = halfPadH, vertical = if (Ink.isElder) 16.dp else 14.dp)
                         .semantics { role = Role.Button },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         Modifier
-                            .size(if (Ink.isElder) 42.dp else 36.dp)
+                            .size(iconBox)
                             .clip(CircleShape)
-                            .background(badgeBg),
+                            .background(ui.accentSoft),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Glyph(Glyphs.mtr, null, badgeFg, if (Ink.isElder) 21.dp else 18.dp)
+                        Glyph(Glyphs.mtr, null, ui.accent, if (Ink.isElder) 20.dp else 18.dp)
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(if (Ink.isElder) 8.dp else 10.dp))
                     Column(
                         Modifier.weight(1f).padding(vertical = 1.dp),
                         verticalArrangement = Arrangement.Center,
@@ -408,27 +411,32 @@ private fun MetroEntrySplitCard(
                         BasicText(
                             stringResource(R.string.rail_scope_local),
                             style = Ink.title.copy(
-                                color = titleColor,
+                                color = ui.fg,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = (16.5f * Ink.effectiveScale).sp,
+                                fontSize = (16f * scale).sp,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         BasicText(
                             stringResource(R.string.rail_pair),
-                            style = Ink.meta.copy(color = metaColor),
+                            style = Ink.meta.copy(
+                                color = ui.fgMuted,
+                                fontSize = (11.5f * scale).sp,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Glyph(Glyphs.chevronRight, null, metaColor, 15.dp)
+                    if (!Ink.isElder) {
+                        Glyph(Glyphs.chevronRight, null, ui.fgMuted, 15.dp)
+                    }
                 }
             }
         }
     }
 
-    if (Ink.isLiquidGlass) {
+    if (ui.isGlass) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -448,8 +456,8 @@ private fun MetroEntrySplitCard(
                 .fillMaxWidth()
                 .padding(top = 4.dp, bottom = 8.dp)
                 .clip(cardShape)
-                .background(Ink.wash)
-                .border(Ink.lineWidth, Ink.line, cardShape),
+                .background(ui.surface)
+                .border(ui.borderWidth, ui.border, cardShape),
         ) {
             body()
         }

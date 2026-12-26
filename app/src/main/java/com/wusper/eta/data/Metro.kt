@@ -679,6 +679,130 @@ fun metroSegmentPoints(line: MetroLine, segPath: List<String>): List<Pair<Double
     }
 }
 
+data class MetroLabelBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    fun intersects(other: MetroLabelBox, padX: Float = 0f, padY: Float = 0f): Boolean =
+        left - padX < other.right &&
+            right + padX > other.left &&
+            top - padY < other.bottom &&
+            bottom + padY > other.top
+}
+
+data class MetroLabelRequest(
+    val id: String,
+    val cx: Float,
+    val cy: Float,
+    val dotRadius: Float,
+    val width: Float,
+    val height: Float,
+    /** Lower value = higher priority (0 = selected/start/end, 1 = route/focus, 2 = terminus, 3 = transfer, 4 = regular). */
+    val priority: Int,
+    /** Unit vectors pointing along tracks leaving this station so labels prefer perpendicular slots. */
+    val trackDirs: List<Pair<Float, Float>> = emptyList(),
+)
+
+data class MetroLabelPlacement(val id: String, val left: Float, val top: Float, val box: MetroLabelBox)
+
+/**
+ * Pure greedy 8-direction label placement engine with track-angle avoidance,
+ * dot-overlap rejection, and safe-rect clamping. Ensures priority-0 labels
+ * (start/end/selected) always remain visible without overlapping other labels.
+ */
+fun placeMetroLabels(
+    requests: List<MetroLabelRequest>,
+    safeLeft: Float,
+    safeTop: Float,
+    safeRight: Float,
+    safeBottom: Float,
+    gapPx: Float,
+    padX: Float,
+    padY: Float,
+    dotObstacles: List<Triple<Float, Float, Float>> = emptyList(),
+): List<MetroLabelPlacement> {
+    if (requests.isEmpty()) return emptyList()
+    val sorted = requests.sortedBy { it.priority }
+    val placed = ArrayList<MetroLabelPlacement>(sorted.size)
+    val placedBoxes = ArrayList<MetroLabelBox>(sorted.size)
+
+    for (req in sorted) {
+        val r = req.dotRadius + gapPx
+        val d = r * 0.78f
+        val w = req.width
+        val h = req.height
+        val candidates = listOf(
+            // Cardinal & diagonal anchors: (left, top, unit vector from dot center to label center)
+            Triple(req.cx + r, req.cy - h / 2f, 1f to 0f),                // Right
+            Triple(req.cx - r - w, req.cy - h / 2f, -1f to 0f),           // Left
+            Triple(req.cx - w / 2f, req.cy + r, 0f to 1f),                // Bottom
+            Triple(req.cx - w / 2f, req.cy - r - h, 0f to -1f),           // Top
+            Triple(req.cx + d, req.cy - d - h, 0.707f to -0.707f),        // TopRight
+            Triple(req.cx + d, req.cy + d, 0.707f to 0.707f),             // BottomRight
+            Triple(req.cx - d - w, req.cy - d - h, -0.707f to -0.707f),   // TopLeft
+            Triple(req.cx - d - w, req.cy + d, -0.707f to 0.707f),        // BottomLeft
+        )
+
+        // Score candidates by how perpendicular they are to tracks leaving this station.
+        val scored = candidates.mapIndexed { idx, (left, top, dir) ->
+            val align = if (req.trackDirs.isEmpty()) {
+                0f
+            } else {
+                req.trackDirs.maxOf { (tx, ty) ->
+                    val dot = dir.first * tx + dir.second * ty
+                    if (dot < 0f) -dot else dot
+                }
+            }
+            // Small natural preference order tie-break: horizontal cardinals first.
+            val tie = idx * 0.02f
+            val box = MetroLabelBox(left, top, left + w, top + h)
+            Triple(align + tie, box, left to top)
+        }.sortedBy { it.first }
+
+        var chosen: MetroLabelPlacement? = null
+        for ((_, box, pos) in scored) {
+            if (box.left < safeLeft || box.right > safeRight || box.top < safeTop || box.bottom > safeBottom) {
+                continue
+            }
+            var collides = false
+            for (existing in placedBoxes) {
+                if (box.intersects(existing, padX, padY)) {
+                    collides = true
+                    break
+                }
+            }
+            if (collides) continue
+            for ((ox, oy, orad) in dotObstacles) {
+                if (ox == req.cx && oy == req.cy) continue
+                val nearestX = ox.coerceIn(box.left, box.right)
+                val nearestY = oy.coerceIn(box.top, box.bottom)
+                val dx = ox - nearestX
+                val dy = oy - nearestY
+                val minClear = orad + padY
+                if (dx * dx + dy * dy < minClear * minClear) {
+                    collides = true
+                    break
+                }
+            }
+            if (!collides) {
+                chosen = MetroLabelPlacement(req.id, pos.first, pos.second, box)
+                break
+            }
+        }
+
+        if (chosen == null && req.priority == 0) {
+            // Forced label (start/end/picked): pick best angle and clamp inside safe rect.
+            val fallback = scored.first().third
+            val clampedLeft = fallback.first.coerceIn(safeLeft, (safeRight - w).coerceAtLeast(safeLeft))
+            val clampedTop = fallback.second.coerceIn(safeTop, (safeBottom - h).coerceAtLeast(safeTop))
+            val box = MetroLabelBox(clampedLeft, clampedTop, clampedLeft + w, clampedTop + h)
+            chosen = MetroLabelPlacement(req.id, clampedLeft, clampedTop, box)
+        }
+        if (chosen != null) {
+            placed.add(chosen)
+            placedBoxes.add(chosen.box)
+        }
+    }
+    return placed
+}
+
 fun parseNetwork(root: JSONObject): MetroNetwork? {
     if (root.has("ok") && !root.optBoolean("ok")) return null
     val lines = root.optJSONArray("lines") ?: return null
