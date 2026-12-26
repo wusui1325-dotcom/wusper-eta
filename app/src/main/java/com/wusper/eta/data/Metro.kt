@@ -6,7 +6,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.GZIPInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -326,8 +325,10 @@ object MetroStore {
     }
 
     /**
-     * Lazily reads one city's schematic network from the bundled offline archive
-     * (`assets/metro_seed.json.gz`). Never called during app cold start.
+     * Lazily reads one city's schematic network from the bundled offline asset
+     * (`assets/metro_seed.json`). Stored as plain JSON so `aapt2` never strips
+     * a `.gz` suffix (APK/AAB still DEFLATE-compresses it to ~340 KB).
+     * Never called during app cold start.
      */
     fun readSeed(context: Context, id: String, key: String): MetroNetwork? {
         if (id.isBlank() || key.isBlank()) return null
@@ -335,11 +336,10 @@ object MetroStore {
         seedNetworkCache[ck]?.let { return it }
         val root = seedRootCache ?: synchronized(seedLock) {
             seedRootCache ?: runCatching {
-                context.assets.open("metro_seed.json.gz").use { raw ->
-                    GZIPInputStream(raw).bufferedReader(Charsets.UTF_8).use { reader ->
-                        JSONObject(reader.readText())
-                    }
-                }
+                val text = context.assets.open("metro_seed.json")
+                    .bufferedReader(Charsets.UTF_8)
+                    .use { it.readText() }
+                JSONObject(text)
             }.getOrNull()?.also { seedRootCache = it }
         } ?: return null
         val entry = root.optJSONObject(ck) ?: return null
