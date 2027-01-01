@@ -70,6 +70,10 @@ fun operatorLogoRes(co: String): Int? = when (co.uppercase()) {
     "DB" -> R.drawable.ic_op_db
     "PI" -> R.drawable.ic_op_pi
     "XB", "KCB" -> R.drawable.ic_op_xb
+    "SZBUS" -> R.drawable.ic_op_szbus
+    "GZBUS" -> R.drawable.ic_op_gzbus
+    "SZM" -> R.drawable.ic_op_szm
+    "GZM" -> R.drawable.ic_op_gzm
     else -> null // GMB: no verified universal mark; keep glyph
 }
 
@@ -77,8 +81,8 @@ fun operatorFallbackGlyph(co: String): ImageVector = when (co.uppercase()) {
     "KMB" -> Glyphs.kmb
     "GMB" -> Glyphs.gmb
     "LRT" -> Glyphs.lightRail
-    "MTR", "MTRB", "MTRBUS" -> Glyphs.mtr
-    "CTB", "NWFB", "LWB", "NLB" -> Glyphs.ctb
+    "MTR", "MTRB", "MTRBUS", "SZM", "GZM" -> Glyphs.mtr
+    "CTB", "NWFB", "LWB", "NLB", "SZBUS", "GZBUS" -> Glyphs.ctb
     else -> Glyphs.bus
 }
 

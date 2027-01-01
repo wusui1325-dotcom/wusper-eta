@@ -16,6 +16,10 @@ import org.json.JSONObject
 
 class TransitApi {
     suspend fun nearby(lat: Double, lng: Double, radius: Int): NearbyPage = withContext(Dispatchers.IO) {
+        val region = detectTransitRegion(lat, lng)
+        if (region == TransitRegion.SZ || region == TransitRegion.GZ) {
+            return@withContext MainlandBusClient.nearby(region, lat, lng)
+        }
         BusLocale.ensureLoaded()
         val url = "$WUSPER/nearby-routes?lat=$lat&lng=$lng&radius_m=$radius&include_gmb=1"
         val rows = JSONObject(get(url)).optJSONArray("routes")
@@ -24,6 +28,9 @@ class TransitApi {
     }
 
     suspend fun otherBound(route: Route, lat: Double, lng: Double): BoundHit? = withContext(Dispatchers.IO) {
+        if (isMainlandBusCo(route.co)) {
+            return@withContext MainlandBusClient.otherBound(route, lat, lng)
+        }
         val dir = oppositeDir(route.dir) ?: return@withContext null
         val dest = try {
             when (route.co) {
@@ -65,7 +72,11 @@ class TransitApi {
         )
     }
 
-    suspend fun search(q: String): SearchBundle = withContext(Dispatchers.IO) {
+    suspend fun search(q: String, lat: Double = 0.0, lng: Double = 0.0): SearchBundle = withContext(Dispatchers.IO) {
+        val region = detectTransitRegion(lat, lng)
+        if (region == TransitRegion.SZ || region == TransitRegion.GZ) {
+            return@withContext MainlandBusClient.search(region, q)
+        }
         val url = "$WUSPER/search?q=${enc(q)}&limit=60"
         val o = JSONObject(get(url, connectMs = 10_000, readMs = 20_000))
         SearchBundle(
@@ -165,6 +176,9 @@ class TransitApi {
 
     suspend fun routesAt(lat: Double, lng: Double, stopId: String, co: String): Stop? =
         withContext(Dispatchers.IO) {
+            if (isMainlandBusCo(co)) {
+                return@withContext MainlandBusClient.routesAt(stopId, co)
+            }
             val gmb = if (co == "GMB") "1" else "0"
             val url = "$WUSPER/routes-at?lat=$lat&lng=$lng&stop_id=${enc(stopId)}&co=${enc(co)}&include_gmb=$gmb"
             val o = JSONObject(get(url))
@@ -188,6 +202,9 @@ class TransitApi {
         }
 
     suspend fun routeStops(route: Route): List<AlongStop> = withContext(Dispatchers.IO) {
+        if (isMainlandBusCo(route.co)) {
+            return@withContext MainlandBusClient.routeStops(route)
+        }
         val url = buildString {
             append("$WUSPER/route-stops?co=${enc(route.co)}&route=${enc(route.route)}")
             append("&dir=${enc(route.dir)}&service_type=${enc(route.serviceType)}&limit=80")
@@ -215,6 +232,7 @@ class TransitApi {
     }
 
     suspend fun fares(route: Route): Map<Int, Double> = withContext(Dispatchers.IO) {
+        if (isMainlandBusCo(route.co)) return@withContext emptyMap()
         val url = buildString {
             append("$WUSPER/fares?co=${enc(route.co)}&route=${enc(route.route)}")
             append("&dir=${enc(route.dir)}&service_type=${enc(route.serviceType)}")
@@ -277,10 +295,11 @@ class TransitApi {
     }
 
     suspend fun live(route: Route): List<EtaSlot> = withContext(Dispatchers.IO) {
-        when (route.co) {
-            "KMB" -> kmb(route)
-            "CTB", "NWFB" -> ctb(route)
-            "GMB" -> gmb(route)
+        when {
+            isMainlandBusCo(route.co) -> MainlandBusClient.live(route)
+            route.co == "KMB" -> kmb(route)
+            route.co == "CTB" || route.co == "NWFB" -> ctb(route)
+            route.co == "GMB" -> gmb(route)
             else -> listOf(EtaSlot(null, false))
         }
     }

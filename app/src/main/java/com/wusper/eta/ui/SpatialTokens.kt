@@ -165,11 +165,17 @@ internal fun spatialOperatorColor(co: String, fallback: Color): Color = when (co
     "GMB" -> Color(0xFF0E9F6E)
     "LRT" -> Color(0xFFC59300)
     "MTR" -> Color(0xFFAF272F)
+    "SZBUS" -> Color(0xFF008955)
+    "GZBUS" -> Color(0xFFC82333)
+    "SZM" -> Color(0xFF007D53)
+    "GZM" -> Color(0xFFB91C2E)
     else -> fallback
 }
 
 /** Official Hong Kong MTR line colors for instant visual line recognition. */
-internal fun spatialMtrLineColor(lineCode: String): Color = when (lineCode.uppercase()) {
+internal fun spatialMtrLineColor(lineCode: String): Color {
+    com.wusper.eta.data.mainlandMetroLineColorInt(lineCode)?.let { return Color(it) }
+    return when (lineCode.uppercase()) {
     "TWL" -> Color(0xFFE2231A) // Tsuen Wan Line
     "ISL" -> Color(0xFF0071CE) // Island Line
     "KTL" -> Color(0xFF00AB4E) // Kwun Tong Line
@@ -182,7 +188,12 @@ internal fun spatialMtrLineColor(lineCode: String): Color = when (lineCode.upper
     "DRL" -> Color(0xFFF173AC) // Disneyland Resort Line
     "HSR" -> Color(0xFFD97706) // High Speed Rail (Vibrant Express)
     "LRT" -> Color(0xFFC59300) // Light Rail
-    else -> Color(0xFF007AFF)
+    else -> when {
+        lineCode.startsWith("SZM:", ignoreCase = true) -> Color(0xFF007D53)
+        lineCode.startsWith("GZM:", ignoreCase = true) -> Color(0xFFB91C2E)
+        else -> Color(0xFF007AFF)
+    }
+    }
 }
 
 internal val SpatialSquircle14 = RoundedCornerShape(14.dp)

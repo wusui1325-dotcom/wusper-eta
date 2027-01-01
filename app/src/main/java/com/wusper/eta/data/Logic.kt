@@ -567,7 +567,7 @@ fun tripFare(prices: List<Double?>): Double? {
     return sum
 }
 
-fun boardingFare(price: Double?): String? {
+fun boardingFare(price: Double?, co: String = ""): String? {
     if (price == null || price.isNaN() || price <= 0.0) return null
     val cents = kotlin.math.round(price * 100.0).toInt()
     if (cents <= 0) return null
@@ -578,7 +578,8 @@ fun boardingFare(price: Double?): String? {
         frac % 10 == 0 -> "$whole.${frac / 10}"
         else -> "$whole.${frac.toString().padStart(2, '0')}"
     }
-    return "$$body"
+    val prefix = if (isMainlandBusCo(co)) "¥" else "$"
+    return "$prefix$body"
 }
 
 fun nearestStop(stops: List<DetailStop>, lat: Double, lng: Double): DetailStop? {

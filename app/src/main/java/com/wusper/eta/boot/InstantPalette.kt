@@ -309,20 +309,27 @@ object InstantPalette {
         else -> fallback
     }
 
-    fun mtrLineColor(code: String): Int = when (code.uppercase()) {
-        "TWL" -> 0xFFE2231A.toInt()
-        "ISL" -> 0xFF0071CE.toInt()
-        "KTL" -> 0xFF00AB4E.toInt()
-        "TML" -> 0xFF9A3B26.toInt()
-        "EAL" -> 0xFF53B7E8.toInt()
-        "TCL" -> 0xFFF7943E.toInt()
-        "AEL" -> 0xFF00888A.toInt()
-        "SIL" -> 0xFFB5BE00.toInt()
-        "TKL" -> 0xFF7D499D.toInt()
-        "DRL" -> 0xFFF173AC.toInt()
-        "HSR" -> 0xFFD97706.toInt()
-        "LRT" -> 0xFFC59300.toInt()
-        else -> 0xFF007AFF.toInt()
+    fun mtrLineColor(code: String): Int {
+        com.wusper.eta.data.mainlandMetroLineColorInt(code)?.let { return it }
+        return when (code.uppercase()) {
+            "TWL" -> 0xFFE2231A.toInt()
+            "ISL" -> 0xFF0071CE.toInt()
+            "KTL" -> 0xFF00AB4E.toInt()
+            "TML" -> 0xFF9A3B26.toInt()
+            "EAL" -> 0xFF53B7E8.toInt()
+            "TCL" -> 0xFFF7943E.toInt()
+            "AEL" -> 0xFF00888A.toInt()
+            "SIL" -> 0xFFB5BE00.toInt()
+            "TKL" -> 0xFF7D499D.toInt()
+            "DRL" -> 0xFFF173AC.toInt()
+            "HSR" -> 0xFFD97706.toInt()
+            "LRT" -> 0xFFC59300.toInt()
+            else -> when {
+                code.startsWith("SZM:", ignoreCase = true) -> 0xFF007D53.toInt()
+                code.startsWith("GZM:", ignoreCase = true) -> 0xFFB91C2E.toInt()
+                else -> 0xFF007AFF.toInt()
+            }
+        }
     }
 
     fun withAlpha(color: Int, alpha: Float): Int {
