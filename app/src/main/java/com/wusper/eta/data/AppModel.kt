@@ -920,7 +920,20 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailRefreshJob = scope.launch {
             try {
                 if (focus is RouteFocus.Mtr && isMainlandMetroCode(focus.code)) {
-                    if (token == detailToken) markUpdated(force = true)
+                    val reg = if (focus.code.startsWith("SZM:", ignoreCase = true)) TransitRegion.SZ else TransitRegion.GZ
+                    MainlandMetroSchedule.ensureLoaded(reg)
+                    if (token == detailToken) {
+                        val destName = stopsSnapshot.lastOrNull()?.name.orEmpty()
+                        stopsSnapshot.forEachIndexed { idx, stop ->
+                            val slots = if (idx == stopsSnapshot.lastIndex) {
+                                listOf(EtaSlot(null, false))
+                            } else {
+                                MainlandMetroSchedule.scheduledSlots(reg, focus.code, focus.name, stop.name, destName, idx)
+                            }
+                            publishDetailEta(token, stop.id, slots)
+                        }
+                        markUpdated(force = true)
+                    }
                     return@launch
                 }
                 if (focus is RouteFocus.Bus && isMainlandBusCo(focus.route.co)) {
@@ -1422,17 +1435,25 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
     private suspend fun loadMtrDetail(focus: RouteFocus.Mtr, token: Int) {
         if (isMainlandMetroCode(focus.code)) {
             ensureMainlandMetro()
+            val reg = if (focus.code.startsWith("SZM:", ignoreCase = true)) TransitRegion.SZ else TransitRegion.GZ
+            MainlandMetroSchedule.ensureLoaded(reg)
             if (token != detailToken) return
             val rawStations = mainlandMetro?.onLine(focus.code).orEmpty()
             val orderedStations = if (focus.side == "down") rawStations.reversed() else rawStations
+            val destName = orderedStations.lastOrNull()?.name.orEmpty()
             detailStops = orderedStations.mapIndexed { i, station ->
                 DetailStop(station.sta, station.name, station.lat, station.lng, i + 1)
             }
             detailPathPoints = emptyList()
             detailFares.clear()
             detailReady = true
-            detailStops.forEach { stop ->
-                publishDetailEta(token, stop.id, listOf(EtaSlot(null, false)))
+            detailStops.forEachIndexed { idx, stop ->
+                val slots = if (idx == detailStops.lastIndex) {
+                    listOf(EtaSlot(null, false))
+                } else {
+                    MainlandMetroSchedule.scheduledSlots(reg, focus.code, focus.name, stop.name, destName, idx)
+                }
+                publishDetailEta(token, stop.id, slots)
             }
             return
         }
@@ -2235,6 +2256,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         val region = detectTransitRegion(lat, lng)
         if (region == TransitRegion.SZ || region == TransitRegion.GZ) {
             ensureMainlandMetro()
+            MainlandMetroSchedule.ensureLoaded(region)
             index?.let { applyMtr(it) } ?: applyMainlandMtr(region)
             val current = mtr
             if (current.isEmpty()) return
@@ -2245,8 +2267,11 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     val termini = mm.termini(line.code)
                     val upDest = termini?.first.orEmpty()
                     val downDest = termini?.second.orEmpty()
-                    val upTrains = if (upDest.isNotBlank()) listOf(MtrTrain(null, upDest, false, "")) else emptyList()
-                    val downTrains = if (downDest.isNotBlank()) listOf(MtrTrain(null, downDest, false, "")) else emptyList()
+                    val lineStops = mm.onLine(line.code)
+                    val stIdx = lineStops.indexOfFirst { it.sta == station.sta }.coerceAtLeast(0)
+                    val revIdx = (lineStops.lastIndex - stIdx).coerceAtLeast(0)
+                    val upTrains = MainlandMetroSchedule.scheduledTrains(region, line.code, line.name, station.name, upDest, stIdx)
+                    val downTrains = MainlandMetroSchedule.scheduledTrains(region, line.code, line.name, station.name, downDest, revIdx)
                     val board = TrainBoard(upTrains, downTrains)
                     mtrPlain[sideId] = board
                     mtrLive[sideId] = board
