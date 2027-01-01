@@ -1023,7 +1023,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 4.dp)
                             .height(mapHeight)
-                            .shadow(14.dp, mapShape, ambientColor = theme.shadowTint, spotColor = theme.shadowTint)
+                            .shadow(14.dp, mapShape, ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f), spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f))
                             .clip(mapShape)
                             .border(
                                 1.dp,
@@ -1047,7 +1047,6 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                 },
                             cornerRadius = 999.dp,
                             elevation = 8.dp,
-                            optics = LiquidGlassOpticalPresets.ControlPill,
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1215,22 +1214,12 @@ private fun SpatialExitFilterPill(
         } else {
             GlassButton(
                 onClick = onClick,
+                text = label,
                 tint = if (glassPalette.isDark) 0.28f else 0.22f,
                 blur = 0f,
                 optics = LiquidGlassOpticalPresets.ControlPill,
                 contentColor = theme.ink,
                 size = GlassButtonSize.Sm,
-                label = {
-                    BasicText(
-                        label,
-                        style = TextStyle(
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = (13f * Ink.effectiveScale).sp,
-                            color = theme.ink,
-                        ),
-                    )
-                },
             )
         }
         return
