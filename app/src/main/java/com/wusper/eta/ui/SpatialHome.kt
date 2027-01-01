@@ -218,15 +218,19 @@ internal fun SpatialBusHome(model: AppModel) {
                                 )
                             }
                         }
-                        SpatialDeckColumn(cornerRadius = 26.dp) {
-                            stopRows.forEachIndexed { idx, row ->
-                                if (idx > 0) SpatialInsetHairline(startIndent = 78.dp)
-                                SpatialBusDeckRow(
-                                    row = row.shown(model),
-                                    onFlip = { flipOf(model, it) },
-                                    onHelp = { model.help = it },
-                                    onOpen = { row.focus?.let { model.openDetail(it) } },
-                                )
+                        val chunks = if (theme.isGlass && stopRows.size > 6) stopRows.chunked(6) else listOf(stopRows)
+                        chunks.forEachIndexed { cIdx, chunk ->
+                            if (cIdx > 0) Spacer(Modifier.height(10.dp))
+                            SpatialDeckColumn(cornerRadius = 26.dp) {
+                                chunk.forEachIndexed { idx, row ->
+                                    if (idx > 0) SpatialInsetHairline(startIndent = 78.dp)
+                                    SpatialBusDeckRow(
+                                        row = row.shown(model),
+                                        onFlip = { flipOf(model, it) },
+                                        onHelp = { model.help = it },
+                                        onOpen = { row.focus?.let { model.openDetail(it) } },
+                                    )
+                                }
                             }
                         }
                     }
@@ -762,15 +766,19 @@ internal fun SpatialMtrHome(model: AppModel) {
                                 HelpMark { model.help = Help.MtrGeo }
                             }
                         }
-                        SpatialDeckColumn(cornerRadius = 26.dp) {
-                            stationRows.forEachIndexed { idx, row ->
-                                if (idx > 0) SpatialInsetHairline(startIndent = 30.dp)
-                                SpatialRailDeckRow(
-                                    row = row.shown(model),
-                                    onFlip = { flipOf(model, it) },
-                                    onHelp = { model.help = it },
-                                    onOpen = { row.focus?.let { model.openDetail(it) } },
-                                )
+                        val railChunks = if (theme.isGlass && stationRows.size > 6) stationRows.chunked(6) else listOf(stationRows)
+                        railChunks.forEachIndexed { cIdx, chunk ->
+                            if (cIdx > 0) Spacer(Modifier.height(10.dp))
+                            SpatialDeckColumn(cornerRadius = 26.dp) {
+                                chunk.forEachIndexed { idx, row ->
+                                    if (idx > 0) SpatialInsetHairline(startIndent = 30.dp)
+                                    SpatialRailDeckRow(
+                                        row = row.shown(model),
+                                        onFlip = { flipOf(model, it) },
+                                        onHelp = { model.help = it },
+                                        onOpen = { row.focus?.let { model.openDetail(it) } },
+                                    )
+                                }
                             }
                         }
                     }

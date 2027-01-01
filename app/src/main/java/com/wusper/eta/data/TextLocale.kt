@@ -57,6 +57,13 @@ object TransitLocale {
         else -> text
     }
 
+    /** Localizes Simplified Chinese mainland transit strings to Traditional Chinese when needed. */
+    fun mainlandScript(text: String, lang: String = currentLang): String = when {
+        text.isBlank() -> text
+        lang == UiPrefs.HANS -> ZhConvert.toSimplified(text)
+        else -> ZhConvert.toTraditional(text)
+    }
+
     /** Official trilingual Hong Kong MTR line names. */
     fun mtrLineName(code: String, fallbackTc: String = "", lang: String = currentLang): String {
         val (tc, sc, en) = when (code.uppercase()) {
@@ -202,6 +209,86 @@ object ZhConvert {
         for (i in 0 until text.length) {
             val ch = text[i]
             val mapped = map[ch]
+            if (mapped != null && mapped != ch) {
+                sb.append(mapped)
+                changed = true
+            } else {
+                sb.append(ch)
+            }
+        }
+        return if (changed) sb.toString() else text
+    }
+
+    private val simpToTrad: Map<Char, Char> by lazy {
+        val out = HashMap<Char, Char>(map.size + 64)
+        for ((t, s) in map) {
+            if (s != t && !out.containsKey(s)) out[s] = t
+        }
+        val extra = arrayOf(
+            '广' to '廣', '东' to '東', '总' to '總', '车' to '車', '围' to '圍', '阳' to '陽',
+            '园' to '園', '码' to '碼', '头' to '頭', '区' to '區', '线' to '線', '号' to '號',
+            '湾' to '灣', '桥' to '橋', '场' to '場', '馆' to '館', '学' to '學', '铁' to '鐵',
+            '岗' to '崗', '岭' to '嶺', '厦' to '廈', '门' to '門', '华' to '華', '龙' to '龍',
+            '凤' to '鳳', '罗' to '羅', '宝' to '寶', '盐' to '鹽', '观' to '觀', '澜' to '瀾',
+            '横' to '橫', '乡' to '鄉', '环' to '環', '镇' to '鎮', '汇' to '匯', '万' to '萬',
+            '达' to '達', '沥' to '瀝', '员' to '員', '猎' to '獵', '体' to '體', '运' to '運',
+            '枢' to '樞', '纽' to '紐', '机' to '機', '关' to '關', '边' to '邊', '检' to '檢',
+            '邮' to '郵', '轮' to '輪', '医' to '醫', '药' to '藥', '贸' to '貿', '会' to '會',
+            '议' to '議', '国' to '國', '际' to '際', '创' to '創', '业' to '業', '软' to '軟',
+            '产' to '產', '实' to '實', '验' to '驗', '师' to '師', '范' to '範', '职' to '職',
+            '术' to '術', '农' to '農', '渔' to '漁', '矿' to '礦', '电' to '電', '网' to '網',
+            '联' to '聯', '动' to '動', '银' to '銀', '购' to '購', '写' to '寫', '楼' to '樓',
+            '宾' to '賓', '风' to '風', '胜' to '勝', '游' to '遊', '乐' to '樂', '欢' to '歡',
+            '锦' to '錦', '绣' to '繡', '艺' to '藝', '图' to '圖', '书' to '書', '档' to '檔',
+            '儿' to '兒', '妇' to '婦', '肿' to '腫', '复' to '復', '护' to '護', '养' to '養',
+            '务' to '務', '税' to '稅', '军' to '軍', '篮' to '籃', '尔' to '爾', '赛' to '賽',
+            '马' to '馬', '击' to '擊', '温' to '溫', '庄' to '莊', '态' to '態', '湿' to '濕',
+            '库' to '庫', '厂' to '廠', '变' to '變', '停' to '停', '维' to '維', '仓' to '倉',
+            '储' to '儲', '递' to '遞', '货' to '貨', '装' to '裝', '开' to '開', '发' to '發',
+            '经' to '經', '济' to '濟', '辅' to '輔', '干' to '幹', '专' to '專', '驳' to '駁',
+            '制' to '製', '双' to '雙', '层' to '層', '无' to '無', '轨' to '軌', '轻' to '輕',
+            '栋' to '棟', '阁' to '閣', '轩' to '軒', '滨' to '濱', '丽' to '麗', '别' to '別',
+            '货' to '貨', '脑' to '腦', '数' to '數', '宝' to '寶', '画' to '畫', '剧' to '劇',
+            '厅' to '廳', '览' to '覽', '纪' to '紀', '诊' to '診', '卫' to '衛', '气' to '氣',
+            '绿' to '綠', '输' to '輸', '财' to '財', '规' to '規', '划' to '劃', '资' to '資',
+            '应' to '應', '监' to '監', '统' to '統', '计' to '計', '审' to '審', '侨' to '僑',
+            '办' to '辦', '访' to '訪', '协' to '協', '区' to '區', '长' to '長', '兴' to '興',
+            '丰' to '豐', '义' to '義', '云' to '雲', '亚' to '亞', '兰' to '蘭', '凤' to '鳳',
+            '凯' to '凱', '刘' to '劉', '华' to '華', '卢' to '盧', '叶' to '葉', '吴' to '吳',
+            '周' to '周', '响' to '響', '团' to '團', '坝' to '壩', '坡' to '坡', '坪' to '坪',
+            '堂' to '堂', '岗' to '崗', '岛' to '島', '岭' to '嶺', '峡' to '峽', '峰' to '峰',
+            '庆' to '慶', '庙' to '廟', '张' to '張', '弯' to '彎', '归' to '歸', '德' to '德',
+            '怀' to '懷', '惠' to '惠', '扬' to '揚', '文' to '文', '新' to '新', '晓' to '曉',
+            '显' to '顯', '树' to '樹', '桥' to '橋', '梅' to '梅', '杨' to '楊', '松' to '松',
+            '柏' to '柏', '柳' to '柳', '桂' to '桂', '桑' to '桑', '梁' to '梁', '棠' to '棠',
+            '樟' to '樟', '横' to '橫', '江' to '江', '沙' to '沙', '沟' to '溝', '河' to '河',
+            '泉' to '泉', '洲' to '洲', '海' to '海', '涌' to '涌', '湾' to '灣', '溪' to '溪',
+            '湖' to '湖', '港' to '港', '潭' to '潭', '澄' to '澄', '澳' to '澳', '燕' to '燕',
+            '狮' to '獅', '玉' to '玉', '珠' to '珠', '瑞' to '瑞', '瑶' to '瑤', '田' to '田',
+            '番' to '番', '登' to '登', '白' to '白', '盐' to '鹽', '石' to '石', '福' to '福',
+            '秀' to '秀', '竹' to '竹', '红' to '紅', '罗' to '羅', '翠' to '翠', '联' to '聯',
+            '花' to '花', '芳' to '芳', '苏' to '蘇', '莲' to '蓮', '菊' to '菊', '菜' to '菜',
+            '葵' to '葵', '蓝' to '藍', '虎' to '虎', '蛇' to '蛇', '西' to '西', '观' to '觀',
+            '象' to '象', '贝' to '貝', '赤' to '赤', '越' to '越', '辉' to '輝', '迎' to '迎',
+            '连' to '連', '通' to '通', '逸' to '逸', '金' to '金', '银' to '銀', '镇' to '鎮',
+            '门' to '門', '阳' to '陽', '陆' to '陸', '陈' to '陳', '陶' to '陶', '隆' to '隆',
+            '雅' to '雅', '集' to '集', '雨' to '雨', '青' to '青', '顺' to '順', '飞' to '飛',
+            '马' to '馬', '高' to '高', '鱼' to '魚', '鹤' to '鶴', '鹿' to '鹿', '麦' to '麥',
+            '黄' to '黃', '黑' to '黑', '龙' to '龍', '龟' to '龜',
+        )
+        for ((s, t) in extra) {
+            if (s != t) out[s] = t
+        }
+        out
+    }
+
+    fun toTraditional(text: String): String {
+        if (text.isEmpty()) return text
+        var changed = false
+        val sb = StringBuilder(text.length)
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            val mapped = simpToTrad[ch]
             if (mapped != null && mapped != ch) {
                 sb.append(mapped)
                 changed = true

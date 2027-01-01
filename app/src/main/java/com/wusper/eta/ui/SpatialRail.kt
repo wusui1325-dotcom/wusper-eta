@@ -863,10 +863,15 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                             }
                         }
                         item(key = "sp-exits-deck") {
-                            SpatialDeckColumn(cornerRadius = 26.dp) {
-                                visibleExits.forEachIndexed { idx, exit ->
-                                    if (idx > 0) SpatialInsetHairline(startIndent = 64.dp)
-                                    SpatialExitRow(exit = exit, accent = primaryAccent, lang = lang)
+                            val exitChunks = if (theme.isGlass && visibleExits.size > 6) visibleExits.chunked(6) else listOf(visibleExits)
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                exitChunks.forEach { chunk ->
+                                    SpatialDeckColumn(cornerRadius = 26.dp) {
+                                        chunk.forEachIndexed { idx, exit ->
+                                            if (idx > 0) SpatialInsetHairline(startIndent = 64.dp)
+                                            SpatialExitRow(exit = exit, accent = primaryAccent, lang = lang)
+                                        }
+                                    }
                                 }
                             }
                         }

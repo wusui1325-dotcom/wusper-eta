@@ -250,7 +250,7 @@ object MainlandBusClient {
                     val parsed = parseStationLines(linesArr, co, cityId, stub.sId)
                     val stLat = extractStopLatLng(linesArr)?.first ?: 0.0
                     val stLng = extractStopLatLng(linesArr)?.second ?: 0.0
-                    val displayName = TransitLocale.script(stub.sn)
+                    val displayName = TransitLocale.mainlandScript(stub.sn)
                     Stop(
                         key = "$co|${stub.sId}",
                         co = co,
@@ -344,7 +344,7 @@ object MainlandBusClient {
                     AlongStop(
                         co = route.co,
                         id = id,
-                        name = TransitLocale.script(sn),
+                        name = TransitLocale.mainlandScript(sn),
                         lat = lat,
                         lng = lng,
                         seq = s.optInt("order", i + 1),
@@ -376,7 +376,7 @@ object MainlandBusClient {
         val probe = route.copy(
             dir = oppDir,
             routeId = oppLineId,
-            dest = TransitLocale.script(oppEnd),
+            dest = TransitLocale.mainlandScript(oppEnd),
             serviceType = "1",
         )
         val stops = try {
@@ -397,7 +397,7 @@ object MainlandBusClient {
             route = route.route,
             dir = oppDir,
             serviceType = nearest.seq.toString(),
-            dest = TransitLocale.script(oppEnd.ifBlank { nearest.name }),
+            dest = TransitLocale.mainlandScript(oppEnd.ifBlank { nearest.name }),
             stopId = nearest.id,
             stopName = nearest.name,
             routeId = oppLineId,
@@ -419,7 +419,7 @@ object MainlandBusClient {
             key = "$co|$stopId",
             co = co,
             id = stopId,
-            name = TransitLocale.script(sn.ifBlank { stopId }),
+            name = TransitLocale.mainlandScript(sn.ifBlank { stopId }),
             meters = data.optInt("distance", 0).coerceAtLeast(0),
             lat = coords?.first ?: 0.0,
             lng = coords?.second ?: 0.0,
@@ -452,7 +452,7 @@ object MainlandBusClient {
                         route = name,
                         dir = r.optInt("direction", 0).toString(),
                         serviceType = "1",
-                        dest = TransitLocale.script(endSn),
+                        dest = TransitLocale.mainlandScript(endSn),
                         stopId = "",
                         routeId = lineId,
                         region = cityId,
@@ -476,7 +476,7 @@ object MainlandBusClient {
                         key = "$co|$sId",
                         co = co,
                         id = sId,
-                        name = TransitLocale.script(sn),
+                        name = TransitLocale.mainlandScript(sn),
                         meters = 0,
                         lat = lat,
                         lng = lng,
@@ -489,10 +489,30 @@ object MainlandBusClient {
         SearchBundle(stops = stops, routes = routes, mtr = emptyList())
     }
 
+    private fun normalizeMainlandStopKey(raw: String): String =
+        raw.replace(Regex("[（(][^）)]*[）)]"), "")
+            .replace("总站", "")
+            .replace("總站", "")
+            .replace("公交站", "")
+            .replace("站", "")
+            .replace(" ", "")
+            .trim()
+
+    private fun isArrivingTerminus(stopName: String, destName: String, targetOrder: Int, stationsNum: Int): Boolean {
+        if (stationsNum > 1 && targetOrder >= stationsNum) return true
+        if (stopName.isNotBlank() && destName.isNotBlank()) {
+            val a = normalizeMainlandStopKey(stopName)
+            val b = normalizeMainlandStopKey(destName)
+            if (a.length >= 2 && a == b) return true
+        }
+        return false
+    }
+
     private fun parseStationLines(linesArr: JSONArray?, co: String, cityId: String, stopId: String): List<Route> {
         if (linesArr == null) return emptyList()
         val seen = LinkedHashSet<String>()
-        val out = ArrayList<Route>()
+        val active = ArrayList<Route>()
+        val fallback = ArrayList<Route>()
         for (i in 0 until linesArr.length()) {
             val item = linesArr.optJSONObject(i) ?: continue
             val ln = item.optJSONObject("line") ?: continue
@@ -501,27 +521,35 @@ object MainlandBusClient {
             val name = ln.optString("name").trim()
             if (lineId.isBlank() || name.isBlank()) continue
             val dir = ln.optInt("direction", 0).toString()
-            val targetOrder = item.optJSONObject("targetStation")?.optInt("order", 1)?.coerceAtLeast(1) ?: 1
-            val dest = TransitLocale.script(ln.optString("endSn").ifBlank { ln.optString("destinationName") })
-            val dedupeKey = "$lineId|$dir"
+            val ts = item.optJSONObject("targetStation")
+            val targetOrder = ts?.optInt("order", 1)?.coerceAtLeast(1) ?: 1
+            val stationsNum = ln.optInt("stationsNum", 0)
+            val rawStopName = ts?.optString("sn").orEmpty().trim()
+            val rawDest = ln.optString("endSn").ifBlank { ln.optString("destinationName") }.trim()
+            val dest = TransitLocale.mainlandScript(rawDest)
+            val dedupeKey = "$name|${normalizeMainlandStopKey(rawDest)}|$dir"
             if (!seen.add(dedupeKey)) continue
             val etas = parseItemEtas(item)
-            out.add(
-                Route(
-                    co = co,
-                    route = name,
-                    dir = dir,
-                    serviceType = targetOrder.toString(),
-                    dest = dest,
-                    stopId = stopId,
-                    routeId = lineId,
-                    region = cityId,
-                    state = EtaState.Ready,
-                    etas = etas,
-                ),
+            val route = Route(
+                co = co,
+                route = name,
+                dir = dir,
+                serviceType = targetOrder.toString(),
+                dest = dest,
+                stopId = stopId,
+                routeId = lineId,
+                region = cityId,
+                state = EtaState.Ready,
+                etas = etas,
             )
+            if (isArrivingTerminus(rawStopName, rawDest, targetOrder, stationsNum)) {
+                fallback.add(route)
+            } else {
+                active.add(route)
+            }
         }
-        return out.sortedWith(compareBy({ routeRank(it.route) }, { it.route }, { it.dir }))
+        val chosen = if (active.isNotEmpty()) active else fallback
+        return chosen.sortedWith(compareBy({ routeRank(it.route) }, { it.route }, { it.dir }))
     }
 
     private fun parseHomeLinesAsStops(linesArr: JSONArray?, co: String, cityId: String): List<Stop> {
@@ -536,13 +564,17 @@ object MainlandBusClient {
             val lineId = ln.optString("lineId").trim()
             val name = ln.optString("name").trim()
             if (sId.isBlank() || sn.isBlank() || lineId.isBlank() || name.isBlank()) continue
-            val entry = byStop.getOrPut(sId) { TransitLocale.script(sn) to ArrayList() }
+            val entry = byStop.getOrPut(sId) { TransitLocale.mainlandScript(sn) to ArrayList() }
+            val targetOrder = ts.optInt("order", 1).coerceAtLeast(1)
+            val stationsNum = ln.optInt("stationsNum", 0)
+            val rawDest = ln.optString("endSn").trim()
+            if (isArrivingTerminus(sn, rawDest, targetOrder, stationsNum)) continue
             val route = Route(
                 co = co,
                 route = name,
                 dir = ln.optInt("direction", 0).toString(),
-                serviceType = ts.optInt("order", 1).coerceAtLeast(1).toString(),
-                dest = TransitLocale.script(ln.optString("endSn")),
+                serviceType = targetOrder.toString(),
+                dest = TransitLocale.mainlandScript(rawDest),
                 stopId = sId,
                 routeId = lineId,
                 region = cityId,

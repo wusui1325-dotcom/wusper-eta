@@ -467,8 +467,14 @@ fun DrawScope.drawGlassLens(
     cache: GlassLensCache? = null,
     forceRedraw: Boolean = true,
 ) {
-    val devW = (spec.canvasWidthDp * density).roundToInt().coerceIn(2, 4096)
-    val devH = (spec.canvasHeightDp * density).roundToInt().coerceIn(2, 4096)
+    val rawW = (spec.canvasWidthDp * density).roundToInt()
+    val rawH = (spec.canvasHeightDp * density).roundToInt()
+    if (rawW > 4096 || rawH > 3200) {
+        drawGlassLensFallback(spec, padLeftPx, padTopPx)
+        return
+    }
+    val devW = rawW.coerceIn(2, 4096)
+    val devH = rawH.coerceIn(2, 4096)
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lensLayer.isReleased) {
         val useFast = GlassEngineShader.canUseFastShader(spec)
