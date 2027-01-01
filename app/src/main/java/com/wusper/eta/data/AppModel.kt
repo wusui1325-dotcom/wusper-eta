@@ -936,22 +936,7 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     }
                     return@launch
                 }
-                if (focus is RouteFocus.Bus && isMainlandBusCo(focus.route.co)) {
-                    val byStop = withContext(Dispatchers.IO) {
-                        try {
-                            MainlandBusClient.routeStopEtas(focus.route, force = manual)
-                        } catch (_: Exception) {
-                            emptyMap()
-                        }
-                    }
-                    if (token == detailToken) {
-                        stopsSnapshot.forEach { stop ->
-                            publishDetailEta(token, stop.id, byStop[stop.id] ?: listOf(EtaSlot(null, false)))
-                        }
-                        markUpdated(force = true)
-                    }
-                    return@launch
-                }
+
                 if (focus is RouteFocus.Mtr && index == null) ensureMtrIndex()
                 val gate = Semaphore(8)
                 coroutineScope {
@@ -1400,32 +1385,26 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     detailFares.putAll(resolved)
                 }
             }
-            if (isMainlandBusCo(route.co)) {
-                launch(Dispatchers.IO) {
-                    val byStop = try {
-                        MainlandBusClient.routeStopEtas(route)
-                    } catch (_: Exception) {
-                        emptyMap()
-                    }
-                    withContext(Dispatchers.Main) {
-                        if (token != detailToken) return@withContext
-                        detailStops.forEach { stop ->
-                            publishDetailEta(token, stop.id, byStop[stop.id] ?: listOf(EtaSlot(null, false)))
-                        }
-                    }
+            val prioritized = if (route.stopId.isNotBlank()) {
+                val focusIdx = detailStops.indexOfFirst { it.id == route.stopId }
+                if (focusIdx >= 0) {
+                    detailStops.indices.sortedBy { kotlin.math.abs(it - focusIdx) }.map { detailStops[it] }
+                } else {
+                    detailStops
                 }
             } else {
-                detailStops.forEach { stop ->
-                    launch(Dispatchers.IO) {
-                        gate.withPermit {
-                            if (token != detailToken) return@withPermit
-                            val slots = try {
-                                api.live(route.copy(stopId = stop.id))
-                            } catch (_: Exception) {
-                                null
-                            }
-                            withContext(Dispatchers.Main) { publishDetailEta(token, stop.id, slots) }
+                detailStops
+            }
+            prioritized.forEach { stop ->
+                launch(Dispatchers.IO) {
+                    gate.withPermit {
+                        if (token != detailToken) return@withPermit
+                        val slots = try {
+                            api.live(route.copy(stopId = stop.id))
+                        } catch (_: Exception) {
+                            null
                         }
+                        withContext(Dispatchers.Main) { publishDetailEta(token, stop.id, slots) }
                     }
                 }
             }
