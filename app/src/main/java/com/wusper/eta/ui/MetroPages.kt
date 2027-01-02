@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -89,8 +91,10 @@ import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.InterchangeCapsule
 import com.wusper.eta.data.MetroBounds
 import com.wusper.eta.data.MetroCity
+import com.wusper.eta.data.MetroLabelBox
 import com.wusper.eta.data.MetroLine
 import com.wusper.eta.data.MetroLabelRequest
 import com.wusper.eta.data.MetroNetwork
@@ -99,18 +103,34 @@ import com.wusper.eta.data.MetroStation
 import com.wusper.eta.data.MetroStore
 import com.wusper.eta.data.RailFocus
 import com.wusper.eta.data.UiPrefs
+import com.wusper.eta.data.computeInterchangeCapsule
 import com.wusper.eta.data.filterMetroCities
 import com.wusper.eta.data.isRasterImage
 import com.wusper.eta.data.metroBounds
+import com.wusper.eta.data.metroLineBadgeCode
 import com.wusper.eta.data.metroSegmentPoints
 import com.wusper.eta.data.placeMetroLabels
 import com.wusper.eta.data.planMetro
 import com.wusper.eta.data.resolveHkLineCode
+import com.wusper.eta.data.simplifyMetroPolyline
 import com.wusper.eta.data.uniformFit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
+
+/**
+ * Dedicated international transit-signage typeface (Barlow Semi Condensed, OFL) for crisp
+ * condensed numerals, line badges, and English station names, falling back cleanly to
+ * Android's system Noto Sans CJK with matched weights for Chinese station names.
+ */
+internal val MetroTransitFont: FontFamily by lazy {
+    FontFamily(
+        Font(R.font.metro_transit_medium, FontWeight.Medium),
+        Font(R.font.metro_transit_semibold, FontWeight.SemiBold),
+        Font(R.font.metro_transit_bold, FontWeight.Bold),
+    )
+}
 
 /**
  * Unified surface & accent palette across Standard, Frameless, SimpleElder, Material (incl. Monet),
@@ -149,8 +169,9 @@ internal fun rememberMetroUiPalette(spatial: Boolean = Ink.uiReorg): MetroUiPale
         spatial -> spatialTheme.isDark
         else -> Ink.night
     }
-    val mapPair = remember(isDark, isGlass, Ink.colorTheme) {
-        vectorMapCanvasColors(isDark, Ink.colorTheme, isGlass)
+    val isEditorial = Ink.isEditorialPaper
+    val mapPair = remember(isDark, isGlass, isEditorial, Ink.colorTheme) {
+        vectorMapCanvasColors(isDark, Ink.colorTheme, isGlass, isEditorial)
     }
     val borderWidth = when {
         Ink.highContrast -> 1.5.dp
@@ -266,20 +287,30 @@ private data class MapCanvasColors(
     val stationStroke: Color,
 )
 
-private fun vectorMapCanvasColors(isDark: Boolean, theme: ColorTheme, isGlass: Boolean): MapCanvasColors = when {
-    isGlass && isDark -> MapCanvasColors(Color(0xFF0B0E14), Color(0xFFF3F6FC), Color(0xFF0B0E14), Color(0xFF171C26), Color(0xFFE5EAF2))
-    isGlass -> MapCanvasColors(Color(0xFFF2F5FA), Color(0xFF111622), Color(0xFFF2F5FA), Color(0xFFFFFFFF), Color(0xFF1E293B))
+private fun vectorMapCanvasColors(
+    isDark: Boolean,
+    theme: ColorTheme,
+    isGlass: Boolean,
+    isEditorial: Boolean = false,
+): MapCanvasColors = when {
+    isEditorial && theme == ColorTheme.Mono -> if (isDark) {
+        MapCanvasColors(Color(0xFF151412), Color(0xFFEFEAE0), Color(0xFF151412), Color(0xFF201E1B), Color(0xFFEFEAE0))
+    } else {
+        MapCanvasColors(Color(0xFFF7F3EB), Color(0xFF191714), Color(0xFFF7F3EB), Color(0xFFFDFBF6), Color(0xFF191714))
+    }
+    isGlass && isDark -> MapCanvasColors(Color(0xFF0C1017), Color(0xFFF3F6FC), Color(0xFF0C1017), Color(0xFF171D28), Color(0xFFE6ECF5))
+    isGlass -> MapCanvasColors(Color(0xFFF7F6F2), Color(0xFF151922), Color(0xFFF7F6F2), Color(0xFFFFFFFF), Color(0xFF1C2331))
     isDark -> when (theme) {
         ColorTheme.YellowPurple -> MapCanvasColors(Color(0xFF140E21), Color(0xFFFBF6E6), Color(0xFF140E21), Color(0xFF211738), Color(0xFFF4DF9A))
-        ColorTheme.GoogleAiEra -> MapCanvasColors(Color(0xFF07080B), Color(0xFFF1F5FB), Color(0xFF07080B), Color(0xFF151820), Color(0xFFE2E8F0))
+        ColorTheme.GoogleAiEra -> MapCanvasColors(Color(0xFF090B10), Color(0xFFF1F5FB), Color(0xFF090B10), Color(0xFF151820), Color(0xFFE2E8F0))
         ColorTheme.DreamyVioletBlue -> MapCanvasColors(Color(0xFF101226), Color(0xFFEEF0FF), Color(0xFF101226), Color(0xFF1C2040), Color(0xFFD8DCFF))
-        ColorTheme.Mono -> MapCanvasColors(Color(0xFF0E1015), Color(0xFFF2F4F8), Color(0xFF0E1015), Color(0xFF1A1E26), Color(0xFFE4E7EE))
+        ColorTheme.Mono -> MapCanvasColors(Color(0xFF0E1117), Color(0xFFF2F4F8), Color(0xFF0E1117), Color(0xFF191E28), Color(0xFFE6EAF2))
     }
     else -> when (theme) {
         ColorTheme.YellowPurple -> MapCanvasColors(Color(0xFFFBF7EC), Color(0xFF26124A), Color(0xFFFBF7EC), Color(0xFFFFFFFF), Color(0xFF32185E))
-        ColorTheme.GoogleAiEra -> MapCanvasColors(Color(0xFFF6F8FC), Color(0xFF181C24), Color(0xFFF6F8FC), Color(0xFFFFFFFF), Color(0xFF1F242E))
-        ColorTheme.DreamyVioletBlue -> MapCanvasColors(Color(0xFFF2F3FD), Color(0xFF1E224A), Color(0xFFF2F3FD), Color(0xFFFFFFFF), Color(0xFF272A57))
-        ColorTheme.Mono -> MapCanvasColors(Color(0xFFF4F5F8), Color(0xFF0F1115), Color(0xFFF4F5F8), Color(0xFFFFFFFF), Color(0xFF181B22))
+        ColorTheme.GoogleAiEra -> MapCanvasColors(Color(0xFFF7F8FA), Color(0xFF181C24), Color(0xFFF7F8FA), Color(0xFFFFFFFF), Color(0xFF1F242E))
+        ColorTheme.DreamyVioletBlue -> MapCanvasColors(Color(0xFFF4F5FC), Color(0xFF1E224A), Color(0xFFF4F5FC), Color(0xFFFFFFFF), Color(0xFF272A57))
+        ColorTheme.Mono -> MapCanvasColors(Color(0xFFF8F7F4), Color(0xFF161920), Color(0xFFF8F7F4), Color(0xFFFFFFFF), Color(0xFF1C2029))
     }
 }
 
@@ -300,7 +331,7 @@ fun MetroCityPane(model: AppModel, modifier: Modifier = Modifier) {
     val filtered = remember(cities, query) { filterMetroCities(cities, query) }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard || Ink.isEditorialPaper) Color.Transparent else Ink.paper)) {
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
             Row(
@@ -662,7 +693,7 @@ fun MetroMapPane(model: AppModel, page: RailFocus.Metro, modifier: Modifier = Mo
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper)) {
+    Column(modifier.fillMaxSize().background(if (Ink.isLiquidGlass || Ink.isStandard || Ink.isEditorialPaper) Color.Transparent else Ink.paper)) {
         // Top Bar: Browse/Transfer toggle ONLY shown in Vector mode (never on raster maps)
         if (Ink.isLiquidGlass) {
             val palette = LocalLiquidGlassPalette.current
@@ -1225,24 +1256,50 @@ internal fun InteractiveVectorMetro(
     val hitLinePx = with(density) { (if (Ink.isElder) 22.dp else 18.dp).toPx() }
     val towardsWord = stringResource(R.string.metro_towards, "").trim()
 
-    val startColor = Color(0xFF16A34A)
-    val endColor = Color(0xFFDC2626)
+    val cvMode = Ink.colorVisionMode
+    val boldBoost = Ink.boldText
+    val startColor = accessibleTransitColor(Color(0xFF16A34A), cvMode)
+    val endColor = accessibleTransitColor(Color(0xFFDC2626), cvMode)
 
-    // Pre-index unique stations with terminus flags, primary line color, and track unit vectors
-    val uniqueStations = remember(network, lang) {
+    // Pre-clean all polylines with international schematic simplification (removes Amap zigzags & collinear noise)
+    val linePolys = remember(network, cvMode) {
+        network.lines.mapNotNull { line ->
+            val rawPts = if (line.path.size >= 2) {
+                line.path
+            } else {
+                line.stations.mapNotNull { s ->
+                    if (s.x == null || s.y == null) null else s.x to s.y
+                }
+            }
+            val clean = simplifyMetroPolyline(rawPts)
+            if (clean.size < 2) null
+            else VectorLinePoly(
+                line = line,
+                rawColorHex = line.color.ifBlank { "#5B7CFA" },
+                color = accessibleTransitColor(parseHex(line.color), cvMode),
+                pts = clean,
+            )
+        }.sortedByDescending { it.pts.size } // Draw longer trunk corridors first, short express lines cleanly above
+    }
+
+    // Pre-index unique stations with terminus flags, bilingual secondary labels, primary line color,
+    // track unit vectors, and parallel-corridor interchange capsule geometry.
+    val uniqueStations = remember(network, lang, linePolys) {
         val terminusSet = HashSet<String>()
         val trackDirMap = HashMap<String, ArrayList<Pair<Float, Float>>>()
         val stationColorMap = HashMap<String, Color>()
+        val stationLinePaths = HashMap<String, ArrayList<Pair<String, List<Pair<Double, Double>>>>>()
 
-        for (line in network.lines) {
-            val lColor = parseHex(line.color)
+        for (poly in linePolys) {
+            val line = poly.line
             val sts = line.stations
             if (sts.isNotEmpty()) {
                 terminusSet.add(sts.first().name)
                 terminusSet.add(sts.last().name)
             }
             sts.forEachIndexed { idx, st ->
-                stationColorMap.putIfAbsent(st.name, lColor)
+                stationColorMap.putIfAbsent(st.name, poly.color)
+                stationLinePaths.getOrPut(st.name) { ArrayList(3) }.add(poly.rawColorHex to poly.pts)
                 val sx = st.x ?: return@forEachIndexed
                 val sy = st.y ?: return@forEachIndexed
                 val dirs = trackDirMap.getOrPut(st.name) { ArrayList(4) }
@@ -1262,51 +1319,101 @@ internal fun InteractiveVectorMetro(
 
         val seen = HashSet<String>()
         buildList {
-            for (line in network.lines) {
-                for (st in line.stations) {
+            for (poly in linePolys) {
+                for (st in poly.line.stations) {
                     val x = st.x ?: continue
                     val y = st.y ?: continue
                     if (!seen.add(st.name)) continue
-                    val text = st.names.pick(lang).ifBlank { st.name }
+                    val primary = st.names.pick(lang).ifBlank { st.name }
+                    val secondaryRaw = when (lang) {
+                        UiPrefs.EN -> st.names.hant.ifBlank { st.names.zh }
+                        else -> st.names.en
+                    }.trim()
+                    val secondary = if (secondaryRaw.isNotEmpty() && !secondaryRaw.equals(primary, ignoreCase = true)) {
+                        secondaryRaw
+                    } else ""
+                    val passing = stationLinePaths[st.name].orEmpty()
+                    val distinctColors = passing.map { it.first.lowercase() }.distinct().size
+                    val isInterchange = st.transfer || distinctColors >= 2
+                    val capsule = if (isInterchange && distinctColors >= 2) {
+                        computeInterchangeCapsule(x, y, passing)
+                    } else null
                     add(
                         VectorLabel(
                             rawName = st.name,
                             x = x.toFloat(),
                             y = y.toFloat(),
-                            transfer = st.transfer,
+                            transfer = isInterchange,
                             terminus = st.name in terminusSet,
                             primaryColor = stationColorMap[st.name] ?: Color(0xFF5B7CFA),
                             trackDirs = trackDirMap[st.name].orEmpty(),
-                            label = text,
+                            label = primary,
+                            secondaryLabel = secondary,
+                            capsule = capsule,
                         ),
                     )
                 }
             }
         }
     }
-    val linePolys = remember(network) {
-        network.lines.mapNotNull { line ->
-            val pts = if (line.path.size >= 2) {
-                line.path
-            } else {
-                line.stations.mapNotNull { s ->
-                    if (s.x == null || s.y == null) null else s.x to s.y
+
+    // Deduplicated international terminus line-number badges placed cleanly outward along track tangents
+    val terminusBadges = remember(network, lang, linePolys) {
+        val seen = HashSet<String>()
+        buildList {
+            for (poly in linePolys) {
+                val sts = poly.line.stations
+                if (sts.size < 2) continue
+                val code = metroLineBadgeCode(poly.line, lang)
+                if (code.isBlank()) continue
+                val endpoints = listOf(
+                    sts.first() to sts[1],
+                    sts.last() to sts[sts.lastIndex - 1],
+                )
+                for ((term, neighbor) in endpoints) {
+                    val tx = term.x ?: continue
+                    val ty = term.y ?: continue
+                    val nx = neighbor.x ?: continue
+                    val ny = neighbor.y ?: continue
+                    val dedupeKey = "${term.name}|$code|${poly.rawColorHex.lowercase()}"
+                    if (!seen.add(dedupeKey)) continue
+                    val dx = (tx - nx).toFloat()
+                    val dy = (ty - ny).toFloat()
+                    val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    val ux = if (len > 0.01f) dx / len else 1f
+                    val uy = if (len > 0.01f) dy / len else 0f
+                    add(
+                        TerminusBadge(
+                            lineId = poly.line.id,
+                            stationRawName = term.name,
+                            x = tx.toFloat(),
+                            y = ty.toFloat(),
+                            outX = ux,
+                            outY = uy,
+                            code = code,
+                            color = poly.color,
+                        ),
+                    )
                 }
             }
-            if (pts.size < 2) null else VectorLinePoly(line, parseHex(line.color), pts)
         }
     }
-    val routeSlices = remember(network, ride) {
+
+    val routeSlices = remember(network, ride, cvMode) {
         ride?.segments.orEmpty().mapNotNull { seg ->
             val line = network.lines.firstOrNull { it.id == seg.lineId } ?: return@mapNotNull null
-            val pts = metroSegmentPoints(line, seg.path)
-            if (pts.size < 2) null else parseHex(line.color) to pts
+            val pts = simplifyMetroPolyline(metroSegmentPoints(line, seg.path))
+            if (pts.size < 2) null else accessibleTransitColor(parseHex(line.color), cvMode) to pts
         }
     }
-    // Collision-free layout cache keyed by (label, fontSpTenths, isMajor).
+
+    // Collision-free typography layout cache keyed by (text, fontSpTenths, tier)
     val elderBoost = Ink.effectiveScale.coerceIn(1f, 1.38f)
-    val layoutCache = remember(network, lang, ui.mapLabel, ui.mapHalo, elderBoost, density.density) {
-        HashMap<Triple<String, Int, Boolean>, Pair<TextLayoutResult, TextLayoutResult>>()
+    val layoutCache = remember(network, lang, ui.mapLabel, ui.mapHalo, elderBoost, boldBoost, density.density) {
+        HashMap<Triple<String, Int, Int>, Pair<TextLayoutResult, TextLayoutResult>>()
+    }
+    val badgeLayoutCache = remember(network, lang, elderBoost, density.density) {
+        HashMap<Pair<String, Boolean>, TextLayoutResult>()
     }
 
     fun safeFrame(vw: Float, vh: Float): SafeMapFrame {
@@ -1468,57 +1575,103 @@ internal fun InteractiveVectorMetro(
             fun at(x: Float, y: Float): Offset =
                 Offset(ox + (x - bounds.minX) * eff, oy + (y - bounds.minY) * eff)
 
-            val zoomFactor = (1f + (scale - 1f) * 0.22f).coerceIn(1f, 1.9f)
-            val baseStrokePx = (3.4f * zoomFactor).coerceIn(3.0f, 6.8f).dp.toPx()
-            val dimStrokePx = (2.1f * zoomFactor).coerceIn(2.0f, 4.2f).dp.toPx()
-            val focusStrokePx = (5.8f * zoomFactor).coerceIn(5.0f, 10.2f).dp.toPx()
-            val casingAddPx = 3.0.dp.toPx()
+            // 0. Subtle Swiss/MTR cartographic drafting grid in world space
+            val gridWorldStep = 180f
+            val gridScreenStep = gridWorldStep * eff
+            if (gridScreenStep >= 28f) {
+                val gridColor = ui.mapLabel.copy(alpha = if (ui.isDark) 0.045f else 0.032f)
+                val gridStroke = 0.75.dp.toPx()
+                val startWx = kotlin.math.floor(((0f - ox) / eff + bounds.minX) / gridWorldStep) * gridWorldStep
+                val endWx = ((size.width - ox) / eff + bounds.minX) + gridWorldStep
+                var gx = startWx
+                while (gx <= endWx) {
+                    val sx = ox + (gx - bounds.minX) * eff
+                    if (sx in -2f..(size.width + 2f)) {
+                        drawLine(gridColor, Offset(sx, 0f), Offset(sx, size.height), strokeWidth = gridStroke)
+                    }
+                    gx += gridWorldStep
+                }
+                val startWy = kotlin.math.floor(((0f - oy) / eff + bounds.minY) / gridWorldStep) * gridWorldStep
+                val endWy = ((size.height - oy) / eff + bounds.minY) + gridWorldStep
+                var gy = startWy
+                while (gy <= endWy) {
+                    val sy = oy + (gy - bounds.minY) * eff
+                    if (sy in -2f..(size.height + 2f)) {
+                        drawLine(gridColor, Offset(0f, sy), Offset(size.width, sy), strokeWidth = gridStroke)
+                    }
+                    gy += gridWorldStep
+                }
+            }
+
+            // Proportional parallel-safe ribbon width: keeps a crisp daylight channel between
+            // parallel corridors (~14-20 world units apart) at every zoom level.
+            val worldRibbonPx = (7.2f * eff).coerceIn(2.15.dp.toPx(), 6.2.dp.toPx())
+            val dimStrokePx = (worldRibbonPx * 0.66f).coerceIn(1.7.dp.toPx(), 4.0.dp.toPx())
+            val focusStrokePx = (worldRibbonPx * 1.42f).coerceIn(4.4.dp.toPx(), 9.0.dp.toPx())
+            val bridgeCasingPx = (worldRibbonPx * 0.44f).coerceIn(1.2.dp.toPx(), 2.8.dp.toPx())
+            val focusCasingPx = (focusStrokePx * 0.46f).coerceIn(2.6.dp.toPx(), 4.4.dp.toPx())
+            val filletPx = (worldRibbonPx * 2.55f).coerceIn(5.dp.toPx(), 18.dp.toPx())
 
             val hasRoute = planning && routeSlices.isNotEmpty()
             val hasLineFocus = !planning && emphasisLineId != null
 
-            // 1. Base network lines (dimmed cleanly when a line or route is focused)
+            // 1. Base network lines with smooth tangent arc fillets + subtle overpass bridge casings
             for (poly in linePolys) {
                 if (hasLineFocus && poly.line.id == emphasisLineId) continue
                 val dimmed = hasRoute || hasLineFocus
-                val color = poly.color.copy(alpha = if (dimmed) 0.22f else 0.94f)
-                val sw = if (dimmed) dimStrokePx else baseStrokePx
-                val path = Path()
-                poly.pts.forEachIndexed { i, (px, py) ->
-                    val o = at(px.toFloat(), py.toFloat())
-                    if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                val color = poly.color.copy(alpha = if (dimmed) 0.18f else 0.96f)
+                val sw = if (dimmed) dimStrokePx else worldRibbonPx
+                val path = buildFilletedCanvasPath(poly.pts, ox, oy, bounds.minX, bounds.minY, eff, filletPx)
+                if (!dimmed) {
+                    drawPath(
+                        path = path,
+                        color = ui.mapCanvas,
+                        style = Stroke(width = sw + bridgeCasingPx, cap = StrokeCap.Butt, join = StrokeJoin.Round),
+                    )
                 }
-                drawPath(path, color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(
+                    path = path,
+                    color = color,
+                    style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
             }
 
-            // 2. Focused single line on top with subtle overpass casing
+            // 2. Focused single line on top with elevated international overpass casing
             if (hasLineFocus) {
                 val target = linePolys.firstOrNull { it.line.id == emphasisLineId }
                 if (target != null) {
-                    val path = Path()
-                    target.pts.forEachIndexed { i, (px, py) ->
-                        val o = at(px.toFloat(), py.toFloat())
-                        if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
-                    }
-                    drawPath(path, ui.mapHalo.copy(alpha = 0.9f), style = Stroke(width = focusStrokePx + casingAddPx, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawPath(path, target.color, style = Stroke(width = focusStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    val path = buildFilletedCanvasPath(target.pts, ox, oy, bounds.minX, bounds.minY, eff, filletPx * 1.15f)
+                    drawPath(
+                        path = path,
+                        color = ui.mapHalo.copy(alpha = 0.94f),
+                        style = Stroke(width = focusStrokePx + focusCasingPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path = path,
+                        color = target.color,
+                        style = Stroke(width = focusStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
                 }
             }
 
-            // 3. Exact route segments on top in Transfer Query mode
+            // 3. Exact planned transfer route segments on top with filleted smooth corners
             if (hasRoute) {
                 for ((segColor, segPts) in routeSlices) {
-                    val path = Path()
-                    segPts.forEachIndexed { i, (px, py) ->
-                        val o = at(px.toFloat(), py.toFloat())
-                        if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
-                    }
-                    drawPath(path, ui.mapHalo.copy(alpha = 0.92f), style = Stroke(width = focusStrokePx + casingAddPx, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawPath(path, segColor, style = Stroke(width = focusStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    val path = buildFilletedCanvasPath(segPts, ox, oy, bounds.minX, bounds.minY, eff, filletPx * 1.15f)
+                    drawPath(
+                        path = path,
+                        color = ui.mapHalo.copy(alpha = 0.95f),
+                        style = Stroke(width = focusStrokePx + focusCasingPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path = path,
+                        color = segColor,
+                        style = Stroke(width = focusStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
                 }
             }
 
-            // 4. Stations (density-independent dp radii + distinct transfer double-ring)
+            // 4. International Station Symbols (Ringed Stops, MTR/Tube Interchange Capsules & Concentric Hubs)
             val routeStations = if (hasRoute) {
                 ride?.segments.orEmpty().flatMap { it.path }.toHashSet()
             } else emptySet()
@@ -1526,39 +1679,97 @@ internal fun InteractiveVectorMetro(
                 linePolys.firstOrNull { it.line.id == emphasisLineId }?.line?.stations?.map { it.name }?.toHashSet().orEmpty()
             } else emptySet()
 
-            val regRadiusPx = (3.0f * zoomFactor).coerceIn(2.6f, 5.2f).dp.toPx()
-            val xferRadiusPx = (4.5f * zoomFactor).coerceIn(4.0f, 7.0f).dp.toPx()
-            val markerRadiusPx = (6.8f * zoomFactor).coerceIn(6.4f, 9.2f).dp.toPx()
-            val regStrokePx = 1.4.dp.toPx()
-            val xferStrokePx = 2.0.dp.toPx()
+            val regRadiusPx = (worldRibbonPx * 0.68f).coerceIn(2.4.dp.toPx(), 4.9.dp.toPx())
+            val xferRadiusPx = (worldRibbonPx * 1.02f).coerceIn(3.9.dp.toPx(), 6.8.dp.toPx())
+            val markerRadiusPx = (worldRibbonPx * 1.38f).coerceIn(6.2.dp.toPx(), 9.2.dp.toPx())
+            val regStrokePx = (worldRibbonPx * 0.34f).coerceIn(1.35.dp.toPx(), 2.2.dp.toPx())
+            val xferStrokePx = (worldRibbonPx * 0.44f).coerceIn(1.85.dp.toPx(), 2.8.dp.toPx())
             val markerStrokePx = 2.4.dp.toPx()
 
             val dotObstacles = ArrayList<Triple<Float, Float, Float>>(uniqueStations.size)
             val labelRequests = ArrayList<MetroLabelRequest>(uniqueStations.size)
+            val reservedBoxes = ArrayList<MetroLabelBox>(terminusBadges.size)
 
-            val majorFontSp = ((10.6f + (scale - 1f).coerceIn(0f, 3f) * 0.85f) * elderBoost).coerceIn(10.6f, 16f)
-            val regFontSp = ((9.5f + (scale - 1f).coerceIn(0f, 3f) * 0.75f) * elderBoost).coerceIn(9.5f, 14.5f)
-            val majorBucket = (majorFontSp * 10f).toInt()
-            val regBucket = (regFontSp * 10f).toInt()
-            val haloWidthPx = 3.2.dp.toPx()
+            // 4-Tier Cartographic Transit Typography (Barlow Semi Condensed + CJK fallback)
+            val zoomTextDelta = (scale - 1f).coerceIn(0f, 3.2f)
+            val specialSp = ((11.8f + zoomTextDelta * 0.85f) * elderBoost).coerceIn(11.8f, 16.5f)
+            val termSp = ((11.0f + zoomTextDelta * 0.80f) * elderBoost).coerceIn(11.0f, 15.6f)
+            val xferSp = ((10.4f + zoomTextDelta * 0.78f) * elderBoost).coerceIn(10.4f, 15.0f)
+            val regSp = ((9.2f + zoomTextDelta * 0.70f) * elderBoost).coerceIn(9.2f, 13.6f)
+            val subSp = ((7.8f + zoomTextDelta * 0.42f) * elderBoost).coerceIn(7.8f, 10.2f)
 
-            fun measuredPair(text: String, isMajor: Boolean): Pair<TextLayoutResult, TextLayoutResult> {
-                val bucket = if (isMajor) majorBucket else regBucket
-                val key = Triple(text, bucket, isMajor)
+            val showBilingualSub = scale >= 2.15f
+            val subGapPx = 1.dp.toPx()
+
+            fun tierStyle(tier: Int, spTenths: Int): Pair<TextStyle, TextStyle> {
+                val spSize = (spTenths / 10f).sp
+                val baseWeight = when (tier) {
+                    0, 1 -> FontWeight.Bold
+                    2 -> FontWeight.SemiBold
+                    3 -> FontWeight.Medium
+                    else -> FontWeight.Medium // tier 4 = bilingual subtitle
+                }
+                val resolvedWeight = if (boldBoost) {
+                    when (baseWeight) {
+                        FontWeight.Medium -> FontWeight.SemiBold
+                        else -> FontWeight.Bold
+                    }
+                } else baseWeight
+                val textColor = when (tier) {
+                    0, 1, 2 -> ui.mapLabel
+                    3 -> ui.mapLabel.copy(alpha = if (Ink.highContrast) 1f else 0.88f)
+                    else -> ui.mapLabel.copy(alpha = if (Ink.highContrast) 0.90f else 0.66f)
+                }
+                val tracking = when (tier) {
+                    0, 1 -> (-0.15).sp
+                    2 -> 0.0.sp
+                    3 -> 0.05.sp
+                    else -> 0.15.sp
+                }
+                val haloPx = when (tier) {
+                    0, 1 -> 3.6.dp.toPx()
+                    2 -> 3.2.dp.toPx()
+                    3 -> 2.7.dp.toPx()
+                    else -> 2.4.dp.toPx()
+                }
+                val fillStyle = TextStyle(
+                    color = textColor,
+                    fontSize = spSize,
+                    fontWeight = resolvedWeight,
+                    fontFamily = MetroTransitFont,
+                    letterSpacing = tracking,
+                    fontFeatureSettings = "tnum",
+                )
+                val haloStyle = fillStyle.copy(
+                    color = ui.mapHalo,
+                    drawStyle = Stroke(width = haloPx, join = StrokeJoin.Round, miter = 2f),
+                )
+                return haloStyle to fillStyle
+            }
+
+            fun measuredTierPair(text: String, tier: Int, spFloat: Float): Pair<TextLayoutResult, TextLayoutResult> {
+                val bucket = (spFloat * 10f).toInt()
+                val key = Triple(text, bucket, tier)
                 return layoutCache.getOrPut(key) {
-                    val spSize = (bucket / 10f).sp
-                    val weight = if (isMajor) FontWeight.Bold else FontWeight.Medium
-                    val fillStyle = TextStyle(
-                        color = ui.mapLabel,
-                        fontSize = spSize,
-                        fontWeight = weight,
-                        fontFamily = FontFamily.SansSerif,
-                    )
-                    val haloStyle = fillStyle.copy(
-                        color = ui.mapHalo,
-                        drawStyle = Stroke(width = haloWidthPx, join = StrokeJoin.Round),
-                    )
+                    val (haloStyle, fillStyle) = tierStyle(tier, bucket)
                     measurer.measure(text, haloStyle) to measurer.measure(text, fillStyle)
+                }
+            }
+
+            val badgeSp = ((8.6f + zoomTextDelta * 0.48f) * elderBoost).coerceIn(8.6f, 11.4f)
+            fun measuredBadgeText(code: String, darkInk: Boolean): TextLayoutResult {
+                return badgeLayoutCache.getOrPut(code to darkInk) {
+                    measurer.measure(
+                        text = code,
+                        style = TextStyle(
+                            color = if (darkInk) Color(0xFF181B22) else Color.White,
+                            fontSize = badgeSp.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = MetroTransitFont,
+                            letterSpacing = (-0.2).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
                 }
             }
 
@@ -1577,30 +1788,51 @@ internal fun InteractiveVectorMetro(
                     else -> regRadiusPx
                 }
                 val center = at(st.x, st.y)
-                val alpha = if (dimmed) 0.25f else 1f
-                if (center.x > -40f && center.x < size.width + 40f && center.y > -40f && center.y < size.height + 40f) {
+                val alpha = if (dimmed) 0.22f else 1f
+                if (center.x > -48f && center.x < size.width + 48f && center.y > -48f && center.y < size.height + 48f) {
                     dotObstacles.add(Triple(center.x, center.y, radius))
                 }
 
                 when {
                     isStart -> {
+                        drawCircle(startColor.copy(alpha = 0.22f), radius + 4.dp.toPx(), center)
                         drawCircle(startColor, radius, center)
                         drawCircle(Color.White, radius, center, style = Stroke(markerStrokePx))
                         drawCircle(Color.White, radius * 0.34f, center)
                     }
                     isEnd -> {
+                        drawCircle(endColor.copy(alpha = 0.22f), radius + 4.dp.toPx(), center)
                         drawCircle(endColor, radius, center)
                         drawCircle(Color.White, radius, center, style = Stroke(markerStrokePx))
                         drawCircle(Color.White, radius * 0.34f, center)
                     }
                     isPicked -> {
+                        drawCircle(ui.accent.copy(alpha = 0.22f), radius + 4.dp.toPx(), center)
                         drawCircle(ui.accent, radius, center)
                         drawCircle(Color.White, radius, center, style = Stroke(markerStrokePx))
                         drawCircle(Color.White, radius * 0.34f, center)
                     }
+                    st.transfer && st.capsule != null && !dimmed -> {
+                        // Authentic MTR / London Tube elongated interchange capsule spanning parallel corridors
+                        val p1 = at(st.capsule.x1, st.capsule.y1)
+                        val p2 = at(st.capsule.x2, st.capsule.y2)
+                        val capOuterW = (xferRadiusPx * 2.05f).coerceIn(8.5.dp.toPx(), 14.5.dp.toPx())
+                        val capInnerW = (capOuterW - xferStrokePx * 2f).coerceAtLeast(3.dp.toPx())
+                        drawLine(ui.mapCanvas, p1, p2, strokeWidth = capOuterW + 2.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(ui.stationStroke, p1, p2, strokeWidth = capOuterW, cap = StrokeCap.Round)
+                        drawLine(ui.stationFill, p1, p2, strokeWidth = capInnerW, cap = StrokeCap.Round)
+                        // Register both ends of the capsule as obstacles for labels
+                        dotObstacles.add(Triple(p1.x, p1.y, capOuterW * 0.55f))
+                        dotObstacles.add(Triple(p2.x, p2.y, capOuterW * 0.55f))
+                    }
                     st.transfer -> {
+                        // Iconic concentric international interchange hub
+                        if (!dimmed) {
+                            drawCircle(ui.mapCanvas, radius + 1.4.dp.toPx(), center)
+                        }
                         drawCircle(ui.stationFill.copy(alpha = alpha), radius, center)
                         drawCircle(ui.stationStroke.copy(alpha = alpha), radius, center, style = Stroke(xferStrokePx))
+                        drawCircle(ui.stationStroke.copy(alpha = alpha * 0.85f), radius * 0.28f, center)
                     }
                     else -> {
                         val ringCol = if (onActivePath || !dimmed) st.primaryColor.copy(alpha = alpha) else ui.stationStroke.copy(alpha = alpha)
@@ -1619,27 +1851,87 @@ internal fun InteractiveVectorMetro(
                     else -> 4
                 }
                 if (dimmed && priority > 1) continue
-                val isMajor = priority <= 3
-                val (_, fillLayout) = measuredPair(st.label, isMajor)
+                val tier = when {
+                    isSpecial -> 0
+                    st.terminus -> 1
+                    st.transfer || onActivePath -> 2
+                    else -> 3
+                }
+                val tierSp = when (tier) {
+                    0 -> specialSp
+                    1 -> termSp
+                    2 -> xferSp
+                    else -> regSp
+                }
+                val (_, fillLayout) = measuredTierPair(st.label, tier, tierSp)
+                val includeSub = showBilingualSub && tier <= 2 && st.secondaryLabel.isNotEmpty()
+                val subLayout = if (includeSub) measuredTierPair(st.secondaryLabel, 4, subSp).second else null
+                val boxW = maxOf(fillLayout.size.width, subLayout?.size?.width ?: 0).toFloat()
+                val boxH = fillLayout.size.height.toFloat() + if (subLayout != null) (subGapPx + subLayout.size.height) else 0f
+                val extraDotR = if (st.capsule != null && !dimmed) (st.capsule.span * eff * 0.5f).coerceAtMost(12.dp.toPx()) else 0f
                 labelRequests.add(
                     MetroLabelRequest(
                         id = st.rawName,
                         cx = center.x,
                         cy = center.y,
-                        dotRadius = radius,
-                        width = fillLayout.size.width.toFloat(),
-                        height = fillLayout.size.height.toFloat(),
+                        dotRadius = radius + extraDotR,
+                        width = boxW,
+                        height = boxH,
                         priority = priority,
                         trackDirs = st.trackDirs,
                     ),
                 )
             }
 
-            // 5. Collision-free 8-direction label placement inside safe bounds
+            // 5. International Terminus Line Badges (placed cleanly outward from line ends)
             val safeL = 8.dp.toPx()
             val safeR = (size.width - 8.dp.toPx()).coerceAtLeast(safeL + 24f)
             val safeT = (safeTopPx - 6.dp.toPx()).coerceAtLeast(4.dp.toPx())
             val safeB = (size.height - (if (bottomHintClearance > 0.dp) bottomHintClearance.toPx() + 8.dp.toPx() else 12.dp.toPx())).coerceAtLeast(safeT + 24f)
+
+            val badgePadX = 5.5.dp.toPx()
+            val badgePadY = 2.dp.toPx()
+            val badgeGapPx = 6.dp.toPx()
+            val badgeCorner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+            for (badge in terminusBadges) {
+                val dimmed = (hasRoute && badge.stationRawName !in routeStations) ||
+                    (hasLineFocus && badge.lineId != emphasisLineId)
+                if (dimmed) continue
+                val center = at(badge.x, badge.y)
+                if (center.x < safeL - 20f || center.x > safeR + 20f || center.y < safeT - 20f || center.y > safeB + 20f) continue
+                val useDarkInk = badge.color.luminance() > 0.58f
+                val txtLayout = measuredBadgeText(badge.code, useDarkInk)
+                val bw = (txtLayout.size.width + badgePadX * 2f).coerceAtLeast(18.dp.toPx())
+                val bh = (txtLayout.size.height + badgePadY * 2f).coerceAtLeast(15.dp.toPx())
+                val bx = center.x + badge.outX * (xferRadiusPx + badgeGapPx + bw * 0.5f) - bw * 0.5f
+                val by = center.y + badge.outY * (xferRadiusPx + badgeGapPx + bh * 0.5f) - bh * 0.5f
+                val box = MetroLabelBox(bx, by, bx + bw, by + bh)
+                if (box.left < safeL || box.right > safeR || box.top < safeT || box.bottom > safeB) continue
+                if (reservedBoxes.any { box.intersects(it, 2.dp.toPx(), 2.dp.toPx()) }) continue
+                reservedBoxes.add(box)
+                // Crisp outer canvas halo + solid official line badge
+                drawRoundRect(
+                    color = ui.mapCanvas,
+                    topLeft = Offset(bx - 1.5.dp.toPx(), by - 1.5.dp.toPx()),
+                    size = Size(bw + 3.dp.toPx(), bh + 3.dp.toPx()),
+                    cornerRadius = CornerRadius(6.5.dp.toPx(), 6.5.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = badge.color,
+                    topLeft = Offset(bx, by),
+                    size = Size(bw, bh),
+                    cornerRadius = badgeCorner,
+                )
+                drawText(
+                    textLayoutResult = txtLayout,
+                    topLeft = Offset(
+                        bx + (bw - txtLayout.size.width) / 2f,
+                        by + (bh - txtLayout.size.height) / 2f,
+                    ),
+                )
+            }
+
+            // 6. Collision-free 8-direction transit label placement inside safe bounds
             val stationById = uniqueStations.associateBy { it.rawName }
             val placements = placeMetroLabels(
                 requests = labelRequests,
@@ -1647,49 +1939,70 @@ internal fun InteractiveVectorMetro(
                 safeTop = safeT,
                 safeRight = safeR,
                 safeBottom = safeB,
-                gapPx = 4.dp.toPx(),
+                gapPx = 4.5.dp.toPx(),
                 padX = 3.5.dp.toPx(),
                 padY = 2.dp.toPx(),
                 dotObstacles = dotObstacles,
+                reservedBoxes = reservedBoxes,
             )
             for (pl in placements) {
                 val st = stationById[pl.id] ?: continue
                 val isSpecial = (planning && (st.rawName == start || st.rawName == end)) ||
                     (!planning && st.rawName == pickedStation)
                 val onActivePath = (hasRoute && st.rawName in routeStations) || (hasLineFocus && st.rawName in focusLineStations)
-                val isMajor = isSpecial || onActivePath || st.terminus || st.transfer
-                val (haloLayout, fillLayout) = measuredPair(st.label, isMajor)
+                val tier = when {
+                    isSpecial -> 0
+                    st.terminus -> 1
+                    st.transfer || onActivePath -> 2
+                    else -> 3
+                }
+                val tierSp = when (tier) {
+                    0 -> specialSp
+                    1 -> termSp
+                    2 -> xferSp
+                    else -> regSp
+                }
+                val (haloLayout, fillLayout) = measuredTierPair(st.label, tier, tierSp)
                 val topLeft = Offset(pl.left, pl.top)
                 drawText(haloLayout, topLeft = topLeft)
                 drawText(fillLayout, topLeft = topLeft)
+
+                if (showBilingualSub && tier <= 2 && st.secondaryLabel.isNotEmpty()) {
+                    val (subHalo, subFill) = measuredTierPair(st.secondaryLabel, 4, subSp)
+                    val subTop = Offset(pl.left, pl.top + fillLayout.size.height + subGapPx)
+                    drawText(subHalo, topLeft = subTop)
+                    drawText(subFill, topLeft = subTop)
+                }
             }
 
-            // 6. Direction arrow pills on picked station (density-independent dp & rounded pills)
+            // 7. Direction arrow pills on picked station (Barlow Semi Condensed transit signage style)
             if (!planning && pickedStation != null) {
                 val arrowLabelStyle = TextStyle(
                     color = ui.mapLabel,
                     fontSize = (10.5f * elderBoost).coerceIn(10.5f, 13.5f).sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = MetroTransitFont,
+                    letterSpacing = (-0.1).sp,
                 )
                 val arrowStartPx = markerRadiusPx + 5.dp.toPx()
                 val arrowMinPx = 24.dp.toPx()
                 val arrowMaxPx = 44.dp.toPx()
                 val arrowHeadPx = 7.5.dp.toPx()
                 val arrowStrokePx = 3.dp.toPx()
-                val pillPadX = 6.dp.toPx()
-                val pillPadY = 2.5.dp.toPx()
-                val pillBorderPx = 1.2.dp.toPx()
+                val pillPadX = 7.dp.toPx()
+                val pillPadY = 3.dp.toPx()
+                val pillBorderPx = 1.25.dp.toPx()
                 val pillCorner = CornerRadius(999f, 999f)
 
-                for (line in network.lines) {
+                for (poly in linePolys) {
+                    val line = poly.line
                     if (emphasisLineId != null && line.id != emphasisLineId) continue
                     val idx = line.stations.indexOfFirst { it.name == pickedStation }
                     if (idx < 0) continue
                     val st = line.stations[idx]
                     val sx = st.x?.toFloat() ?: continue
                     val sy = st.y?.toFloat() ?: continue
-                    val lColor = parseHex(line.color)
+                    val lColor = poly.color
                     val startTerm = line.stations.first()
                     val endTerm = line.stations.last()
                     val pFrom = at(sx, sy)
@@ -1729,8 +2042,8 @@ internal fun InteractiveVectorMetro(
                         val cy = a2.y + uy * (ph * 0.55f + 4.dp.toPx()) + py * (10.dp.toPx() * side)
                         val rx = (cx - pw / 2f).coerceIn(8.dp.toPx(), (size.width - pw - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
                         val ry = (cy - ph / 2f).coerceIn(safeTopPx, (size.height - ph - 8.dp.toPx()).coerceAtLeast(safeTopPx))
-                        drawRoundRect(ui.mapCanvas.copy(alpha = 0.94f), Offset(rx, ry), Size(pw, ph), pillCorner)
-                        drawRoundRect(lColor.copy(alpha = 0.85f), Offset(rx, ry), Size(pw, ph), pillCorner, style = Stroke(pillBorderPx))
+                        drawRoundRect(ui.mapCanvas.copy(alpha = 0.96f), Offset(rx, ry), Size(pw, ph), pillCorner)
+                        drawRoundRect(lColor.copy(alpha = 0.88f), Offset(rx, ry), Size(pw, ph), pillCorner, style = Stroke(pillBorderPx))
                         drawText(layout, topLeft = Offset(rx + pillPadX, ry + pillPadY))
                     }
 
@@ -1739,18 +2052,18 @@ internal fun InteractiveVectorMetro(
                 }
             }
 
-            // 7. Tap ripple
+            // 8. Subtle tap ripple
             tapFeedback?.let { hit ->
                 val center = at(hit.x, hit.y)
                 val t = ripple.value.coerceIn(0f, 1f)
                 val fade = (1f - t).coerceIn(0f, 1f)
-                drawCircle(ui.accent.copy(alpha = 0.22f * fade), radius = (10.dp.toPx() + 26.dp.toPx() * t), center = center)
-                drawCircle(ui.accent.copy(alpha = 0.85f * fade), radius = (7.dp.toPx() + 18.dp.toPx() * t), center = center, style = Stroke(width = 2.dp.toPx()))
+                drawCircle(ui.accent.copy(alpha = 0.20f * fade), radius = (10.dp.toPx() + 24.dp.toPx() * t), center = center)
+                drawCircle(ui.accent.copy(alpha = 0.82f * fade), radius = (7.dp.toPx() + 16.dp.toPx() * t), center = center, style = Stroke(width = 1.8.dp.toPx()))
             }
         }
 
         // Compact icon-only floating zoom controls (zero collision with banners or stations)
-        val orbSize = if (Ink.isElder) 48.dp else 42.dp
+        val orbSize = if (Ink.isElder || Ink.largeTouch) 48.dp else 42.dp
         Column(
             Modifier.align(Alignment.TopEnd).padding(top = topControlsPadding, end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1793,6 +2106,58 @@ internal fun InteractiveVectorMetro(
     }
 }
 
+/**
+ * Builds a Compose [Path] with smooth tangent quadratic arc fillets at every corner bend,
+ * conforming to international Beck / Hong Kong MTR / London Underground schematic curve norms.
+ */
+private fun buildFilletedCanvasPath(
+    pts: List<Pair<Double, Double>>,
+    ox: Float,
+    oy: Float,
+    minX: Float,
+    minY: Float,
+    eff: Float,
+    filletRadiusPx: Float,
+): Path {
+    val path = Path()
+    if (pts.size < 2) return path
+    fun sx(x: Double): Float = ox + (x.toFloat() - minX) * eff
+    fun sy(y: Double): Float = oy + (y.toFloat() - minY) * eff
+
+    path.moveTo(sx(pts[0].first), sy(pts[0].second))
+    for (i in 1 until pts.lastIndex) {
+        val px = sx(pts[i - 1].first)
+        val py = sy(pts[i - 1].second)
+        val cx = sx(pts[i].first)
+        val cy = sy(pts[i].second)
+        val nx = sx(pts[i + 1].first)
+        val ny = sy(pts[i + 1].second)
+        val v1x = px - cx
+        val v1y = py - cy
+        val v2x = nx - cx
+        val v2y = ny - cy
+        val l1 = hypot(v1x.toDouble(), v1y.toDouble()).toFloat()
+        val l2 = hypot(v2x.toDouble(), v2y.toDouble()).toFloat()
+        if (l1 > 1.5f && l2 > 1.5f) {
+            val dot = (v1x * v2x + v1y * v2y) / (l1 * l2)
+            if (dot > -0.995f && dot < 0.985f) {
+                val r = minOf(filletRadiusPx, l1 * 0.42f, l2 * 0.42f)
+                val inX = cx + (v1x / l1) * r
+                val inY = cy + (v1y / l1) * r
+                val outX = cx + (v2x / l2) * r
+                val outY = cy + (v2y / l2) * r
+                path.lineTo(inX, inY)
+                path.quadraticTo(cx, cy, outX, outY)
+                continue
+            }
+        }
+        path.lineTo(cx, cy)
+    }
+    val last = pts.last()
+    path.lineTo(sx(last.first), sy(last.second))
+    return path
+}
+
 private data class SafeMapFrame(val fit: Float, val baseOx: Float, val baseOy: Float)
 
 private data class VectorLabel(
@@ -1804,12 +2169,26 @@ private data class VectorLabel(
     val primaryColor: Color,
     val trackDirs: List<Pair<Float, Float>>,
     val label: String,
+    val secondaryLabel: String,
+    val capsule: InterchangeCapsule?,
 )
 
 private data class VectorLinePoly(
     val line: MetroLine,
+    val rawColorHex: String,
     val color: Color,
     val pts: List<Pair<Double, Double>>,
+)
+
+private data class TerminusBadge(
+    val lineId: String,
+    val stationRawName: String,
+    val x: Float,
+    val y: Float,
+    val outX: Float,
+    val outY: Float,
+    val code: String,
+    val color: Color,
 )
 
 private fun vectorSegmentDist(point: Offset, x1: Float, y1: Float, x2: Float, y2: Float): Double {
@@ -1964,6 +2343,38 @@ internal fun decodePoster(bytes: ByteArray): ImageBitmap? {
 }
 
 @Composable
+private fun MetroLineCodePill(
+    code: String,
+    color: Color,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val safeColor = accessibleTransitColor(color)
+    val inkColor = if (safeColor.luminance() > 0.56f) Color(0xFF181B22) else Color.White
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(safeColor)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            code,
+            style = TextStyle(
+                fontFamily = MetroTransitFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = (11.5f * scale.coerceAtMost(1.25f)).sp,
+                color = inkColor,
+                letterSpacing = 0.2.sp,
+                fontFeatureSettings = "tnum",
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 internal fun StationCard(
     network: MetroNetwork,
     lang: String,
@@ -1996,10 +2407,11 @@ internal fun StationCard(
             BasicText(
                 shown,
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = MetroTransitFont,
                     fontWeight = FontWeight.Bold,
-                    fontSize = (16.5f * scale).sp,
+                    fontSize = (17f * scale).sp,
                     color = ui.fg,
+                    letterSpacing = (-0.1).sp,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2019,7 +2431,7 @@ internal fun StationCard(
                     BasicText(
                         stringResource(R.string.metro_xfer_badge),
                         style = TextStyle(
-                            fontFamily = FontFamily.SansSerif,
+                            fontFamily = MetroTransitFont,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = (10.5f * scale.coerceAtMost(1.25f)).sp,
                             color = ui.accent,
@@ -2056,7 +2468,7 @@ internal fun StationCard(
                 BasicText(
                     stringResource(R.string.metro_live_station),
                     style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = MetroTransitFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = (12.5f * scale).sp,
                         color = ui.onAccent,
@@ -2067,7 +2479,8 @@ internal fun StationCard(
         Spacer(Modifier.height(8.dp))
         rows.forEach { (line, index) ->
             val title = line.names.pick(lang)
-            val lineColor = parseHex(line.color)
+            val lineColor = accessibleTransitColor(parseHex(line.color))
+            val badgeCode = metroLineBadgeCode(line, lang)
             val shape = RoundedCornerShape(16.dp)
             val isHighlighted = emphasis == line.id
             val lineBody: @Composable () -> Unit = {
@@ -2080,12 +2493,12 @@ internal fun StationCard(
                         .padding(12.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(lineColor))
+                        MetroLineCodePill(code = badgeCode, color = lineColor, scale = scale)
                         Spacer(Modifier.width(8.dp))
                         BasicText(
                             title,
                             style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
+                                fontFamily = MetroTransitFont,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = (15f * scale).sp,
                                 color = if (isHighlighted) ui.accent else ui.fg,
@@ -2100,7 +2513,7 @@ internal fun StationCard(
                     val prev = line.stations.getOrNull(index - 1)
                     val next = line.stations.getOrNull(index + 1)
                     val metaStyle = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = MetroTransitFont,
                         fontWeight = FontWeight.Medium,
                         fontSize = (12f * scale).sp,
                         color = ui.fgMuted,
@@ -2154,7 +2567,8 @@ internal fun MetroLineCard(
 ) {
     val ui = rememberMetroUiPalette(spatial = insideDeck)
     val scale = Ink.effectiveScale.coerceIn(1f, 1.38f)
-    val lineColor = parseHex(line.color)
+    val lineColor = accessibleTransitColor(parseHex(line.color))
+    val badgeCode = hkLineCode ?: metroLineBadgeCode(line, lang)
     val startTerm = line.stations.firstOrNull()?.names?.pick(lang).orEmpty()
     val endTerm = line.stations.lastOrNull()?.names?.pick(lang).orEmpty()
     Column(
@@ -2163,12 +2577,12 @@ internal fun MetroLineCard(
             .padding(horizontal = if (insideDeck) 16.dp else 20.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).clip(CircleShape).background(lineColor))
+            MetroLineCodePill(code = badgeCode, color = lineColor, scale = scale)
             Spacer(Modifier.width(8.dp))
             BasicText(
                 line.names.pick(lang),
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = MetroTransitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = (16f * scale).sp,
                     color = ui.fg,
@@ -2180,10 +2594,11 @@ internal fun MetroLineCard(
             BasicText(
                 stringResource(R.string.metro_total_stops, line.stations.size),
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = MetroTransitFont,
                     fontWeight = FontWeight.Medium,
                     fontSize = (12f * scale.coerceAtMost(1.25f)).sp,
                     color = ui.fgMuted,
+                    fontFeatureSettings = "tnum",
                 ),
             )
             Spacer(Modifier.width(8.dp))
@@ -2201,7 +2616,8 @@ internal fun MetroLineCard(
         if (startTerm.isNotBlank() && endTerm.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             val termStyle = TextStyle(
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = MetroTransitFont,
+                fontWeight = FontWeight.Medium,
                 fontSize = (12f * scale).sp,
                 color = ui.fgMuted,
             )
@@ -2209,14 +2625,11 @@ internal fun MetroLineCard(
                 BasicText(startTerm, style = termStyle)
                 Glyph(Glyphs.bothWays, null, ui.fgMuted, 12.dp)
                 BasicText(endTerm, style = termStyle)
-                if (hkLineCode != null) {
-                    Spacer(Modifier.width(4.dp))
-                    BasicText(hkLineCode, style = termStyle.copy(color = lineColor, fontWeight = FontWeight.Bold))
-                }
             }
         }
         if (onOpenHkLine != null) {
             Spacer(Modifier.height(8.dp))
+            val onLineColor = if (lineColor.luminance() > 0.56f) Color(0xFF181B22) else Color.White
             Row(
                 Modifier
                     .clip(PillShape)
@@ -2226,14 +2639,14 @@ internal fun MetroLineCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Glyph(Glyphs.mtr, null, Color.White, 14.dp)
+                Glyph(Glyphs.mtr, null, onLineColor, 14.dp)
                 BasicText(
                     stringResource(R.string.metro_live_line),
                     style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = MetroTransitFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = (12.5f * scale).sp,
-                        color = Color.White,
+                        color = onLineColor,
                     ),
                 )
             }
@@ -2258,7 +2671,7 @@ internal fun MetroLineCard(
                     BasicText(
                         st.names.pick(lang),
                         style = TextStyle(
-                            fontFamily = FontFamily.SansSerif,
+                            fontFamily = MetroTransitFont,
                             fontWeight = if (st.transfer) FontWeight.Bold else FontWeight.Medium,
                             fontSize = (12.5f * scale).sp,
                             color = ui.fg,
@@ -2297,7 +2710,7 @@ internal fun RideCard(
             BasicText(
                 "$fromDisp → $toDisp",
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = MetroTransitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = (16f * scale).sp,
                     color = ui.fg,
@@ -2333,7 +2746,7 @@ internal fun RideCard(
         if (ride == null) {
             BasicText(
                 stringResource(R.string.metro_route_fail),
-                style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = (13f * scale).sp, color = ui.fgMuted),
+                style = TextStyle(fontFamily = MetroTransitFont, fontSize = (13f * scale).sp, color = ui.fgMuted),
             )
             return@Column
         }
@@ -2343,18 +2756,20 @@ internal fun RideCard(
             BasicText(
                 "${stringResource(R.string.metro_xfer, ride.transfers)} · ${stringResource(R.string.metro_total_stops, ride.stops)}",
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = MetroTransitFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = (12.5f * scale).sp,
                     color = ui.accent,
+                    fontFeatureSettings = "tnum",
                 ),
             )
         }
         Spacer(Modifier.height(8.dp))
         ride.segments.forEach { seg ->
             val line = network.lines.firstOrNull { it.id == seg.lineId }
-            val lineColor = parseHex(line?.color ?: "#5B7CFA")
+            val lineColor = accessibleTransitColor(parseHex(line?.color ?: "#5B7CFA"))
             val title = line?.names?.pick(lang) ?: seg.lineName
+            val badgeCode = line?.let { metroLineBadgeCode(it, lang) }
             val shape = RoundedCornerShape(16.dp)
             val segBody: @Composable () -> Unit = {
                 Row(
@@ -2373,24 +2788,31 @@ internal fun RideCard(
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (badgeCode != null) {
+                                MetroLineCodePill(code = badgeCode, color = lineColor, scale = scale)
+                                Spacer(Modifier.width(7.dp))
+                            }
                             BasicText(
                                 title,
                                 style = TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
+                                    fontFamily = MetroTransitFont,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = (15f * scale).sp,
                                     color = ui.fg,
                                 ),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                            Spacer(Modifier.width(6.dp))
                             BasicText(
                                 stringResource(R.string.metro_stops, (seg.path.size - 1).coerceAtLeast(1)),
                                 style = TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
+                                    fontFamily = MetroTransitFont,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = (12f * scale).sp,
                                     color = ui.fgMuted,
+                                    fontFeatureSettings = "tnum",
                                 ),
                             )
                         }
@@ -2399,7 +2821,7 @@ internal fun RideCard(
                         BasicText(
                             "$segFrom → $segTo",
                             style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
+                                fontFamily = MetroTransitFont,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = (13.5f * scale).sp,
                                 color = ui.fg,
@@ -2412,7 +2834,7 @@ internal fun RideCard(
                         BasicText(
                             pathText,
                             style = TextStyle(
-                                fontFamily = FontFamily.SansSerif,
+                                fontFamily = MetroTransitFont,
                                 fontSize = (11.5f * scale).sp,
                                 color = ui.fgMuted,
                             ),

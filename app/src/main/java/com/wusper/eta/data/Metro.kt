@@ -206,6 +206,231 @@ fun planMetro(network: MetroNetwork, fromName: String, toName: String): MetroRid
 
 private data class Quad(val transfers: Int, val stops: Int, val station: String, val lineId: String)
 
+/**
+ * Cleans raw schematic polylines (e.g. Amap SVG vertices) for international transit map rendering:
+ * removes duplicate/micro-jitter vertices, eliminates 180-degree backtracking spikes, and collapses
+ * redundant collinear points while preserving endpoints and every genuine schematic bend.
+ */
+fun simplifyMetroPolyline(
+    raw: List<Pair<Double, Double>>,
+    minDist: Double = 2.4,
+    colinearEps: Double = 0.75,
+): List<Pair<Double, Double>> {
+    if (raw.size <= 2) return raw
+    // Pass 1: distance deduplication preserving endpoints
+    val dedup = ArrayList<Pair<Double, Double>>(raw.size)
+    dedup.add(raw.first())
+    for (i in 1 until raw.lastIndex) {
+        val prev = dedup.last()
+        val curr = raw[i]
+        if (kotlin.math.hypot(curr.first - prev.first, curr.second - prev.second) >= minDist) {
+            dedup.add(curr)
+        }
+    }
+    val tail = raw.last()
+    if (dedup.size == 1 || kotlin.math.hypot(tail.first - dedup.last().first, tail.second - dedup.last().second) >= 0.5) {
+        dedup.add(tail)
+    } else {
+        dedup[dedup.lastIndex] = tail
+    }
+    if (dedup.size <= 2) return dedup
+
+    // Pass 2: remove sharp micro backtracking zigzags (e.g. [734,1073] -> [734,1071] -> [734,1070])
+    val unspiked = ArrayList<Pair<Double, Double>>(dedup.size)
+    unspiked.add(dedup.first())
+    for (i in 1 until dedup.lastIndex) {
+        val a = unspiked.last()
+        val b = dedup[i]
+        val c = dedup[i + 1]
+        val v1x = b.first - a.first
+        val v1y = b.second - a.second
+        val v2x = c.first - b.first
+        val v2y = c.second - b.second
+        val l1 = kotlin.math.hypot(v1x, v1y)
+        val l2 = kotlin.math.hypot(v2x, v2y)
+        if (l1 < 0.001 || l2 < 0.001) continue
+        val dot = (v1x * v2x + v1y * v2y) / (l1 * l2)
+        if (dot < -0.80 && (l1 < 18.0 || l2 < 18.0)) {
+            continue
+        }
+        unspiked.add(b)
+    }
+    unspiked.add(dedup.last())
+    if (unspiked.size <= 2) return unspiked
+
+    // Pass 3: collapse near-collinear interior vertices
+    val out = ArrayList<Pair<Double, Double>>(unspiked.size)
+    out.add(unspiked.first())
+    for (i in 1 until unspiked.lastIndex) {
+        val a = out.last()
+        val b = unspiked[i]
+        val c = unspiked[i + 1]
+        val acx = c.first - a.first
+        val acy = c.second - a.second
+        val acLen = kotlin.math.hypot(acx, acy)
+        if (acLen < 0.001) continue
+        val perpDist = kotlin.math.abs((b.first - a.first) * acy - (b.second - a.second) * acx) / acLen
+        val v1x = b.first - a.first
+        val v1y = b.second - a.second
+        val v2x = c.first - b.first
+        val v2y = c.second - b.second
+        val l1 = kotlin.math.hypot(v1x, v1y)
+        val l2 = kotlin.math.hypot(v2x, v2y)
+        val dot = if (l1 > 0.001 && l2 > 0.001) (v1x * v2x + v1y * v2y) / (l1 * l2) else 1.0
+        if (perpDist <= colinearEps && dot > 0.992) {
+            continue
+        }
+        out.add(b)
+    }
+    out.add(unspiked.last())
+    return out
+}
+
+/**
+ * Generates an SVG path `d` string with uniform geometric tangent fillets at every bend,
+ * matching Harry Beck / Hong Kong MTR / London Underground schematic curve conventions.
+ */
+fun buildFilletedSvgPath(pts: List<Pair<Double, Double>>, filletRadius: Double = 14.0): String {
+    if (pts.size < 2) return ""
+    fun fmt(v: Double): String = String.format(java.util.Locale.US, "%.1f", v)
+    return buildString {
+        append("M").append(fmt(pts[0].first)).append(',').append(fmt(pts[0].second))
+        for (i in 1 until pts.lastIndex) {
+            val prev = pts[i - 1]
+            val curr = pts[i]
+            val next = pts[i + 1]
+            val v1x = prev.first - curr.first
+            val v1y = prev.second - curr.second
+            val v2x = next.first - curr.first
+            val v2y = next.second - curr.second
+            val l1 = kotlin.math.hypot(v1x, v1y)
+            val l2 = kotlin.math.hypot(v2x, v2y)
+            if (l1 > 1.0 && l2 > 1.0) {
+                val dot = (v1x * v2x + v1y * v2y) / (l1 * l2)
+                if (dot > -0.995 && dot < 0.985) {
+                    val r = minOf(filletRadius, l1 * 0.42, l2 * 0.42)
+                    val inX = curr.first + (v1x / l1) * r
+                    val inY = curr.second + (v1y / l1) * r
+                    val outX = curr.first + (v2x / l2) * r
+                    val outY = curr.second + (v2y / l2) * r
+                    append(" L").append(fmt(inX)).append(',').append(fmt(inY))
+                    append(" Q").append(fmt(curr.first)).append(',').append(fmt(curr.second))
+                    append(' ').append(fmt(outX)).append(',').append(fmt(outY))
+                    continue
+                }
+            }
+            append(" L").append(fmt(curr.first)).append(',').append(fmt(curr.second))
+        }
+        val last = pts.last()
+        append(" L").append(fmt(last.first)).append(',').append(fmt(last.second))
+    }
+}
+
+/**
+ * Extracts a concise international transit line code for terminus badges & legends
+ * (e.g. "ISL", "TWL", "1", "2/8", "11", "APM", "GF", "S1", "F2").
+ */
+fun metroLineBadgeCode(line: MetroLine, lang: String): String {
+    resolveHkLineCode(line)?.let { return it }
+    val raw = line.name.ifBlank { line.names.zh }.trim()
+    val norm = normalizeHkRailName(raw)
+    if ("apm" in norm) return "APM"
+    if ("广佛" in norm) return "GF"
+    if ("磁浮" in norm) return "ML"
+    Regex("""(?:^|[^a-z])s(\d+)""").find(norm)?.let { return "S${it.groupValues[1]}" }
+    Regex("""(\d+)号线/(\d+)号线""").find(norm)?.let {
+        return "${it.groupValues[1]}/${it.groupValues[2]}"
+    }
+    Regex("""云巴(\d+)""").find(norm)?.let { return "YB${it.groupValues[1]}" }
+    Regex("""佛山(\d+)""").find(norm)?.let { return "F${it.groupValues[1]}" }
+    Regex("""(\d+)号线支线""").find(norm)?.let {
+        val n = it.groupValues[1]
+        return if (lang == UiPrefs.EN) "${n}B" else "${n}支"
+    }
+    Regex("""有轨.*?(\d+)""").find(norm)?.let { return "T${it.groupValues[1]}" }
+    Regex("""(\d+)""").find(norm)?.let { return it.groupValues[1] }
+    if ("机场" in norm || "airport" in norm) return "AP"
+    if ("环线" in norm || "loop" in norm) return if (lang == UiPrefs.EN) "LP" else "環"
+    val picked = line.names.pick(lang).trim()
+    return picked.take(3).uppercase()
+}
+
+/**
+ * Axis of an international MTR / London Tube style elongated interchange capsule
+ * spanning parallel multi-line corridors at a transfer station.
+ */
+data class InterchangeCapsule(
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val span: Float,
+)
+
+/**
+ * Detects whether a transfer station serves parallel offset tracks (e.g. Mong Kok, Prince Edward,
+ * Admiralty, Kowloon, Hong Kong) and returns the capsule axis spanning those ribbons.
+ */
+fun computeInterchangeCapsule(
+    stationX: Double,
+    stationY: Double,
+    linePathsByColor: List<Pair<String, List<Pair<Double, Double>>>>,
+): InterchangeCapsule? {
+    if (linePathsByColor.size < 2) return null
+    val anchors = ArrayList<Pair<Double, Double>>(linePathsByColor.size)
+    val seenColors = HashSet<String>()
+    for ((colorKey, pts) in linePathsByColor) {
+        if (!seenColors.add(colorKey.lowercase())) continue
+        if (pts.size < 2) continue
+        var bestDistSq = Double.MAX_VALUE
+        var bestX = stationX
+        var bestY = stationY
+        for (i in 0 until pts.lastIndex) {
+            val x1 = pts[i].first
+            val y1 = pts[i].second
+            val x2 = pts[i + 1].first
+            val y2 = pts[i + 1].second
+            val dx = x2 - x1
+            val dy = y2 - y1
+            val lenSq = dx * dx + dy * dy
+            val t = if (lenSq > 1e-6) (((stationX - x1) * dx + (stationY - y1) * dy) / lenSq).coerceIn(0.0, 1.0) else 0.0
+            val px = x1 + dx * t
+            val py = y1 + dy * t
+            val dSq = (px - stationX) * (px - stationX) + (py - stationY) * (py - stationY)
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq
+                bestX = px
+                bestY = py
+            }
+        }
+        if (bestDistSq <= 32.0 * 32.0) {
+            anchors.add(bestX to bestY)
+        }
+    }
+    if (anchors.size < 2) return null
+    var maxDist = 0.0
+    var pA = anchors[0]
+    var pB = anchors[1]
+    for (i in anchors.indices) {
+        for (j in i + 1 until anchors.size) {
+            val d = kotlin.math.hypot(anchors[i].first - anchors[j].first, anchors[i].second - anchors[j].second)
+            if (d > maxDist) {
+                maxDist = d
+                pA = anchors[i]
+                pB = anchors[j]
+            }
+        }
+    }
+    if (maxDist < 6.0 || maxDist > 34.0) return null
+    return InterchangeCapsule(
+        x1 = pA.first.toFloat(),
+        y1 = pA.second.toFloat(),
+        x2 = pB.first.toFloat(),
+        y2 = pB.second.toFloat(),
+        span = maxDist.toFloat(),
+    )
+}
+
 fun metroSvg(network: MetroNetwork, lang: String): String {
     val points = ArrayList<Pair<Double, Double>>()
     for (line in network.lines) {
@@ -226,38 +451,43 @@ fun metroSvg(network: MetroNetwork, lang: String): String {
         if (x > maxX) maxX = x
         if (y > maxY) maxY = y
     }
-    val pad = 48.0
+    val pad = 56.0
     val vb = "${minX - pad} ${minY - pad} ${(maxX - minX) + pad * 2} ${(maxY - minY) + pad * 2}"
+    val fontStack = "'Barlow Semi Condensed', 'Noto Sans TC', 'Noto Sans SC', 'Helvetica Neue', sans-serif"
     val body = buildString {
+        // 1. Filleted international transit ribbons with clean overpass bridge casings
         for (line in network.lines) {
-            val pts = if (line.path.size >= 2) line.path else line.stations.mapNotNull { station ->
+            val rawPts = if (line.path.size >= 2) line.path else line.stations.mapNotNull { station ->
                 if (station.x == null || station.y == null) null else station.x to station.y
             }
+            val pts = simplifyMetroPolyline(rawPts)
             if (pts.size < 2) continue
-            append("<polyline data-line=\"")
-            append(xml(line.id))
-            append("\" points=\"")
-            append(pts.joinToString(" ") { "${it.first},${it.second}" })
-            append("\" fill=\"none\" stroke=\"")
-            append(xml(line.color.ifBlank { "#5B7CFA" }))
-            append("\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
+            val d = buildFilletedSvgPath(pts, filletRadius = 14.0)
+            val strokeColor = xml(line.color.ifBlank { "#5B7CFA" })
+            append("<path d=\"$d\" fill=\"none\" stroke=\"#F8F7F4\" stroke-width=\"11.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
+            append("<path data-line=\"${xml(line.id)}\" d=\"$d\" fill=\"none\" stroke=\"$strokeColor\" stroke-width=\"7.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
         }
+        // 2. Station nodes & transit typography
         val seen = HashSet<String>()
         for (line in network.lines) {
+            val strokeColor = xml(line.color.ifBlank { "#5B7CFA" })
             for (station in line.stations) {
                 if (station.x == null || station.y == null) continue
                 if (!seen.add(station.name)) continue
-                val r = if (station.transfer) 7 else 5
-                append("<circle data-station=\"")
-                append(xml(station.name))
-                append("\" cx=\"${station.x}\" cy=\"${station.y}\" r=\"$r\" fill=\"#ffffff\" stroke=\"#222222\" stroke-width=\"2\"/>")
-                append("<text x=\"${station.x + 8}\" y=\"${station.y - 8}\" font-size=\"14\" fill=\"#1A1A1A\">")
-                append(xml(station.names.pick(lang)))
-                append("</text>")
+                val label = xml(station.names.pick(lang))
+                if (station.transfer) {
+                    append("<circle data-station=\"${xml(station.name)}\" cx=\"${station.x}\" cy=\"${station.y}\" r=\"7.5\" fill=\"#ffffff\" stroke=\"#1C1F26\" stroke-width=\"2.6\"/>")
+                    append("<circle cx=\"${station.x}\" cy=\"${station.y}\" r=\"2.3\" fill=\"#1C1F26\"/>")
+                } else {
+                    append("<circle data-station=\"${xml(station.name)}\" cx=\"${station.x}\" cy=\"${station.y}\" r=\"4.8\" fill=\"#ffffff\" stroke=\"$strokeColor\" stroke-width=\"2.2\"/>")
+                }
+                val fw = if (station.transfer) "700" else "500"
+                val fs = if (station.transfer) "14" else "12.5"
+                append("<text x=\"${station.x + 10}\" y=\"${station.y - 8}\" font-family=\"$fontStack\" font-weight=\"$fw\" font-size=\"$fs\" fill=\"#181B22\" paint-order=\"stroke\" stroke=\"#F8F7F4\" stroke-width=\"3.5\" stroke-linejoin=\"round\">$label</text>")
             }
         }
     }
-    return """<svg xmlns="http://www.w3.org/2000/svg" viewBox="$vb">$body</svg>"""
+    return """<svg xmlns="http://www.w3.org/2000/svg" viewBox="$vb" style="background:#F8F7F4">$body</svg>"""
 }
 
 private fun xml(value: String): String = value
@@ -717,11 +947,13 @@ fun placeMetroLabels(
     padX: Float,
     padY: Float,
     dotObstacles: List<Triple<Float, Float, Float>> = emptyList(),
+    reservedBoxes: List<MetroLabelBox> = emptyList(),
 ): List<MetroLabelPlacement> {
     if (requests.isEmpty()) return emptyList()
     val sorted = requests.sortedBy { it.priority }
     val placed = ArrayList<MetroLabelPlacement>(sorted.size)
-    val placedBoxes = ArrayList<MetroLabelBox>(sorted.size)
+    val placedBoxes = ArrayList<MetroLabelBox>(sorted.size + reservedBoxes.size)
+    placedBoxes.addAll(reservedBoxes)
 
     for (req in sorted) {
         val r = req.dotRadius + gapPx

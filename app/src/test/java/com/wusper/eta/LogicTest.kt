@@ -68,6 +68,7 @@ import com.wusper.eta.data.otherBound
 import com.wusper.eta.data.preferredMtrSide
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -888,6 +889,115 @@ class LogicTest {
         newGlyphs.forEach { vec ->
             assertTrue("Glyph vector must contain path nodes", vec.root.size > 0)
         }
+    }
+
+    @Test
+    fun internationalMetroGeometrySimplifiesFilletedPathsAndBadges() {
+        // 1. simplifyMetroPolyline strips duplicates, 180-degree backtracking spikes, and collinear noise
+        val noisy = listOf(
+            0.0 to 0.0,
+            0.5 to 0.0,       // micro-duplicate
+            40.0 to 0.0,      // collinear interior
+            80.0 to 0.0,      // true 90-degree bend
+            80.0 to 6.0,      // backtracking spike tip
+            80.0 to 3.0,      // reversal
+            80.0 to 80.0,     // endpoint
+        )
+        val clean = com.wusper.eta.data.simplifyMetroPolyline(noisy)
+        assertEquals(0.0 to 0.0, clean.first())
+        assertEquals(80.0 to 80.0, clean.last())
+        assertTrue("Expected compact 3-vertex L-bend, got $clean", clean.size == 3)
+        assertEquals(80.0 to 0.0, clean[1])
+
+        // 2. buildFilletedSvgPath produces smooth M / L / Q tangent arcs at bends
+        val svgD = com.wusper.eta.data.buildFilletedSvgPath(clean, filletRadius = 14.0)
+        assertTrue("Expected M command in $svgD", svgD.startsWith("M0.0,0.0"))
+        assertTrue("Expected quadratic fillet Q command in $svgD", " Q80.0,0.0 " in svgD)
+        assertTrue("Expected endpoint L80.0,80.0 in $svgD", svgD.endsWith(" L80.0,80.0"))
+
+        // 3. metroLineBadgeCode resolves international line codes across HK, SZ, GZ, and mainland lines
+        fun dummyLine(name: String, en: String = name) = MetroLine(
+            id = name,
+            name = name,
+            names = MetroNames(name, name, en),
+            stations = emptyList(),
+            path = emptyList(),
+            color = "#0075C2",
+        )
+        assertEquals("ISL", com.wusper.eta.data.metroLineBadgeCode(dummyLine("港岛线", "Island Line"), UiPrefs.HANT))
+        assertEquals("TWL", com.wusper.eta.data.metroLineBadgeCode(dummyLine("荃湾线", "Tsuen Wan Line"), UiPrefs.EN))
+        assertEquals("1", com.wusper.eta.data.metroLineBadgeCode(dummyLine("1号线", "Line 1"), UiPrefs.HANT))
+        assertEquals("2/8", com.wusper.eta.data.metroLineBadgeCode(dummyLine("2号线/8号线"), UiPrefs.HANT))
+        assertEquals("APM", com.wusper.eta.data.metroLineBadgeCode(dummyLine("APM线"), UiPrefs.EN))
+        assertEquals("GF", com.wusper.eta.data.metroLineBadgeCode(dummyLine("广佛线"), UiPrefs.HANT))
+        assertEquals("F2", com.wusper.eta.data.metroLineBadgeCode(dummyLine("佛山2号线"), UiPrefs.HANT))
+        assertEquals("YB1", com.wusper.eta.data.metroLineBadgeCode(dummyLine("云巴1号线"), UiPrefs.HANT))
+        assertEquals("S1", com.wusper.eta.data.metroLineBadgeCode(dummyLine("S1线"), UiPrefs.HANT))
+    }
+
+    @Test
+    fun interchangeCapsuleAndReservedLabelBoxesConformToStandards() {
+        // Parallel tracks 16 units apart (like HK Mong Kok / Prince Edward) yield a capsule spanning both ribbons
+        val parallel = listOf(
+            "#E2231A" to listOf(914.0 to 100.0, 914.0 to 300.0),
+            "#00A040" to listOf(930.0 to 100.0, 930.0 to 300.0),
+        )
+        val cap = com.wusper.eta.data.computeInterchangeCapsule(922.0, 200.0, parallel)
+        assertNotNull("Expected parallel interchange capsule", cap)
+        assertTrue("Expected capsule span ~16, got ${cap!!.span}", cap.span in 15.5f..16.5f)
+
+        // Coincident crossing at same point returns null (uses concentric hub instead of capsule)
+        val crossing = listOf(
+            "#E2231A" to listOf(0.0 to 100.0, 200.0 to 100.0),
+            "#00A040" to listOf(100.0 to 0.0, 100.0 to 200.0),
+        )
+        assertNull(com.wusper.eta.data.computeInterchangeCapsule(100.0, 100.0, crossing))
+
+        // placeMetroLabels respects reservedBoxes (e.g. terminus badges)
+        val reserved = listOf(com.wusper.eta.data.MetroLabelBox(105f, 90f, 165f, 110f))
+        val placed = com.wusper.eta.data.placeMetroLabels(
+            requests = listOf(
+                com.wusper.eta.data.MetroLabelRequest("term", 100f, 100f, 5f, 44f, 16f, priority = 2),
+            ),
+            safeLeft = 0f,
+            safeTop = 0f,
+            safeRight = 300f,
+            safeBottom = 200f,
+            gapPx = 4f,
+            padX = 3f,
+            padY = 2f,
+            reservedBoxes = reserved,
+        ).single()
+        assertFalse(
+            "Station label must not intersect reserved terminus badge box",
+            placed.box.intersects(reserved.first(), padX = 0f, padY = 0f),
+        )
+
+        // Upgraded metroSvg emits filleted paths, bridge casings, and Barlow Semi Condensed transit font stack
+        val net = MetroNetwork(
+            id = "8100",
+            key = "xianggang",
+            city = "香港",
+            lines = listOf(
+                MetroLine(
+                    id = "isl",
+                    name = "港岛线",
+                    names = MetroNames("港岛线", "港島綫", "Island Line"),
+                    stations = listOf(
+                        MetroStation("中环", MetroNames("中环", "中環", "Central"), true, 0.0, 0.0),
+                        MetroStation("金钟", MetroNames("金钟", "金鐘", "Admiralty"), true, 80.0, 0.0),
+                        MetroStation("湾仔", MetroNames("湾仔", "灣仔", "Wan Chai"), false, 80.0, 80.0),
+                    ),
+                    path = listOf(0.0 to 0.0, 80.0 to 0.0, 80.0 to 80.0),
+                    color = "#0075C2",
+                ),
+            ),
+        )
+        val svg = com.wusper.eta.data.metroSvg(net, UiPrefs.HANT)
+        assertTrue(svg.contains("<path "))
+        assertTrue(svg.contains("Q80.0,0.0"))
+        assertTrue(svg.contains("stroke=\"#F8F7F4\""))
+        assertTrue(svg.contains("Barlow Semi Condensed"))
     }
 
 }
