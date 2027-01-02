@@ -92,10 +92,26 @@
     <string name="language">語言</string>
     <string name="a11y">無障礙</string>
     <string name="a11y_large">更大文字</string>
+    <string name="a11y_bold">加粗字體</string>
     <string name="a11y_contrast">高對比</string>
     <string name="a11y_motion">減少動態</string>
+    <string name="a11y_large_touch">加大觸控區域</string>
+    <string name="a11y_voice">語音播報到站</string>
+    <string name="a11y_voice_test">試聽語音播報</string>
+    <string name="a11y_voice_sample">測試語音播報：1A 號線，往尖沙咀碼頭，預計 3 分鐘、10 分鐘後到站。</string>
+    <string name="a11y_haptic">觸覺震動回饋</string>
+    <string name="a11y_color_vision">色覺無障礙配色</string>
+    <string name="a11y_cv_standard">標準</string>
+    <string name="a11y_cv_red_green">紅綠色覺輔助</string>
+    <string name="a11y_cv_blue_yellow">藍黃色覺輔助</string>
+    <string name="a11y_group_vision">視覺與排版</string>
+    <string name="a11y_group_audio">語音與觸覺</string>
+    <string name="a11y_group_motor">操作與動態</string>
+    <string name="a11y_banner_title">人人可用的交通時刻</string>
+    <string name="a11y_banner_sub">支援語音朗讀到站、色覺無障礙配色、加大觸控與 TalkBack 螢幕閱讀器</string>
+    <string name="cd_speak_eta">語音朗讀到站時間</string>
     <string name="help_a11y_t">無障礙</string>
-    <string name="help_a11y_b">更大文字放大到站列。高對比加強黑白。減少動態停用過渡。</string>
+    <string name="help_a11y_b">提供更大文字、加粗字體、高對比、色覺無障礙配色、語音朗讀到站、觸覺回饋、加大觸控區域與減少動態。</string>
     <string name="platform">月台 %1$s</string>
     <string name="service_n">類別 %1$s</string>
 
@@ -190,6 +206,8 @@
     <string name="design_material_sub">遵循 Android 原生質感層次與底部導覽列</string>
     <string name="design_liquid_glass">液態玻璃</string>
     <string name="design_liquid_glass_sub">光學折射玻璃、鏡面高光與懸浮流體導覽（停用色調主題）</string>
+    <string name="design_editorial_paper">紙墨刊版</string>
+    <string name="design_editorial_paper_sub">溫潤宣紙肌理、襯線排印與精密時刻表細線</string>
     <string name="theme_disabled_liquid_glass">液態玻璃設計已自動停用色調主題</string>
     <string name="ob_step_1_tag">第 1 步 · 語言</string>
     <string name="ob_lang_title">選擇你的語言</string>

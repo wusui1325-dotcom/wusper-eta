@@ -503,6 +503,51 @@ object Glyphs {
             softFill = ring,
         )
     }
+    val editorialPaper: ImageVector by lazy {
+        val sheet = squircle(4.2f, 3.6f, 15.6f, 16.8f, 2.2f)
+        glyph(
+            stroke = "$sheet M7.6,8.2 H16.4 M7.6,12 H16.4 M7.6,15.8 H12.6",
+            softFill = sheet,
+            fill = dot(15.6f, 15.8f, 1.15f),
+        )
+    }
+    val voice: ImageVector by lazy {
+        val body = "M4.8,9.8 H8.2 L12.8,6.2 V17.8 L8.2,14.2 H4.8 C4.2,14.2 3.8,13.8 3.8,13.2 V10.8 C3.8,10.2 4.2,9.8 4.8,9.8 Z"
+        glyph(
+            stroke = "$body M15.8,9.2 C17.1,10.6 17.1,13.4 15.8,14.8 M18.3,6.8 C20.8,9.6 20.8,14.4 18.3,17.2",
+            softFill = body,
+        )
+    }
+    val haptic: ImageVector by lazy {
+        val phone = squircle(8.2f, 4.4f, 7.6f, 15.2f, 2.2f)
+        glyph(
+            stroke = "$phone M5.4,7.8 C4.2,9.6 4.2,14.4 5.4,16.2 M18.6,7.8 C19.8,9.6 19.8,14.4 18.6,16.2",
+            softFill = phone,
+        )
+    }
+    val boldType: ImageVector by lazy {
+        glyph(
+            stroke = "M7,5.4 H13.4 C15.2,5.4 16.5,6.6 16.5,8.3 C16.5,9.9 15.3,11.1 13.7,11.4 C15.7,11.7 17.1,13 17.1,14.9 C17.1,17 15.5,18.6 13.3,18.6 H7 Z M7,11.5 H13.4",
+            strokeWidth = 2.35f,
+        )
+    }
+    val touchTarget: ImageVector by lazy {
+        val outer = "M12,3.6 A8.4,8.4 0 1,0 12,20.4 A8.4,8.4 0 1,0 12,3.6 Z"
+        val inner = "M12,7.8 A4.2,4.2 0 1,0 12,16.2 A4.2,4.2 0 1,0 12,7.8 Z"
+        glyph(
+            stroke = "$outer $inner",
+            softFill = outer,
+            fill = dot(12f, 12f, 1.5f),
+        )
+    }
+    val colorVision: ImageVector by lazy {
+        val eye = "M3.2,12 C5.4,7.8 8.4,6 12,6 C15.6,6 18.6,7.8 20.8,12 C18.6,16.2 15.6,18 12,18 C8.4,18 5.4,16.2 3.2,12 Z"
+        glyph(
+            stroke = "$eye M12,9 A3,3 0 1,0 12,15 A3,3 0 1,0 12,9 Z",
+            softFill = eye,
+            fill = dot(12f, 12f, 1.35f),
+        )
+    }
 }
 
 private fun dot(cx: Float, cy: Float, r: Float): String =

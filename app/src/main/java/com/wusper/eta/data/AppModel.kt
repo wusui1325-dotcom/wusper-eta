@@ -937,6 +937,39 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     return@launch
                 }
 
+                if (focus is RouteFocus.Bus && isMainlandBusCo(focus.route.co)) {
+                    val targetStop = stopsSnapshot.firstOrNull { it.id == focus.focusStopId }
+                        ?: nearestStop(stopsSnapshot, lat, lng)
+                        ?: stopsSnapshot.firstOrNull()
+                    val targetOrder = targetStop?.seq ?: focus.route.serviceType.toIntOrNull() ?: 1
+                    val batch = try {
+                        MainlandBusClient.routeStopEtas(focus.route, targetOrder = targetOrder, force = true)
+                    } catch (_: Exception) {
+                        emptyMap()
+                    }
+                    if (token == detailToken) {
+                        stopsSnapshot.forEach { stop ->
+                            val slots = batch[stop.id] ?: listOf(EtaSlot(null, false))
+                            publishDetailEta(token, stop.id, slots)
+                        }
+                        if (targetStop != null) {
+                            val exact = try {
+                                MainlandBusClient.live(
+                                    focus.route.copy(stopId = targetStop.id, serviceType = targetStop.seq.toString()),
+                                    force = true,
+                                )
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (exact != null && exact.any { it.minutes != null }) {
+                                publishDetailEta(token, targetStop.id, exact)
+                            }
+                        }
+                        markUpdated(force = true)
+                    }
+                    return@launch
+                }
+
                 if (focus is RouteFocus.Mtr && index == null) ensureMtrIndex()
                 val gate = Semaphore(8)
                 coroutineScope {
@@ -1281,17 +1314,47 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         favJob?.cancel()
         favJob = scope.launch {
             try {
-                if (rows.any { it.line.isNotBlank() } && index == null) {
+                if (rows.any { it.line.isNotBlank() && !isMainlandMetroCode(it.line) } && index == null) {
                     ensureMtrIndex()
                 }
+                val hasMainlandMetroFav = rows.any { isMainlandMetroCode(it.line) }
+                if (hasMainlandMetroFav) {
+                    ensureMainlandMetro()
+                    if (rows.any { it.line.startsWith("SZM:", ignoreCase = true) }) {
+                        MainlandMetroSchedule.ensureLoaded(TransitRegion.SZ)
+                    }
+                    if (rows.any { it.line.startsWith("GZM:", ignoreCase = true) }) {
+                        MainlandMetroSchedule.ensureLoaded(TransitRegion.GZ)
+                    }
+                }
                 val idx = index
+                val mm = mainlandMetro
                 val gate = Semaphore(8)
                 coroutineScope {
                     rows.forEach { row ->
                         launch(Dispatchers.IO) {
                             gate.withPermit {
                                 val slots = try {
-                                    if (row.line.isNotBlank() && row.stopId.isNotBlank() && idx != null) {
+                                    if (isMainlandMetroCode(row.line) && row.stopId.isNotBlank() && mm != null) {
+                                        val reg = if (row.line.startsWith("SZM:", ignoreCase = true)) TransitRegion.SZ else TransitRegion.GZ
+                                        val rawStations = mm.onLine(row.line)
+                                        val ordered = if (row.side == "down") rawStations.reversed() else rawStations
+                                        val stIdx = ordered.indexOfFirst { it.sta == row.stopId }
+                                        val stName = mm.station(row.stopId)?.name ?: row.stopName
+                                        val destName = ordered.lastOrNull()?.name.orEmpty().ifBlank { row.dest }
+                                        if (stIdx >= 0 && stIdx == ordered.lastIndex) {
+                                            listOf(EtaSlot(null, false))
+                                        } else {
+                                            MainlandMetroSchedule.scheduledSlots(
+                                                reg,
+                                                row.line,
+                                                row.title.ifBlank { mm.lineName(row.line) },
+                                                stName,
+                                                destName,
+                                                stIdx.coerceAtLeast(0),
+                                            )
+                                        }
+                                    } else if (row.line.isNotBlank() && row.stopId.isNotBlank() && idx != null) {
                                         val pair = api.mtr(row.line, row.stopId, idx::name)
                                         val trains = if (row.side == "down") pair.second else pair.first
                                         trains.map { EtaSlot(it.minutes, it.scheduled) }
@@ -1366,6 +1429,48 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
         detailFares.clear()
         detailFares.putAll(resolveStopFares(ordered, emptyMap()))
         detailReady = true
+
+        if (isMainlandBusCo(route.co)) {
+            val targetStop = detailStops.firstOrNull { it.id == route.stopId }
+                ?: nearestStop(detailStops, lat, lng)
+                ?: detailStops.firstOrNull()
+            val targetOrder = targetStop?.seq ?: route.serviceType.toIntOrNull() ?: 1
+            coroutineScope {
+                launch(Dispatchers.IO) {
+                    loadDetailGeometry(token, route.co, route.route, route.dir, route.serviceType, route.routeId, "", detailStops)
+                }
+                launch(Dispatchers.IO) {
+                    val batch = try {
+                        MainlandBusClient.routeStopEtas(route, targetOrder = targetOrder, force = false)
+                    } catch (_: Exception) {
+                        emptyMap()
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (token != detailToken) return@withContext
+                        detailStops.forEach { stop ->
+                            publishDetailEta(token, stop.id, batch[stop.id] ?: listOf(EtaSlot(null, false)))
+                        }
+                    }
+                }
+                if (targetStop != null) {
+                    launch(Dispatchers.IO) {
+                        val exact = try {
+                            MainlandBusClient.live(
+                                route.copy(stopId = targetStop.id, serviceType = targetStop.seq.toString()),
+                                force = false,
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (exact != null && exact.any { it.minutes != null }) {
+                            withContext(Dispatchers.Main) { publishDetailEta(token, targetStop.id, exact) }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         val gate = Semaphore(8)
         coroutineScope {
             launch(Dispatchers.IO) {
@@ -1659,10 +1764,16 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 nameEn = station.nameEn,
             )
         }
+        val region = detectTransitRegion(lat, lng)
+        val mainlandStations = if (region == TransitRegion.SZ || region == TransitRegion.GZ) {
+            mainlandMetro?.search(region, raw).orEmpty()
+        } else {
+            emptyList()
+        }
         return SearchBundle(
             stops = stops.filter { matchesStopName(raw, it.name, it.nameEn) },
             routes = known,
-            mtr = (mtr.filter { matchesStopName(raw, it.name, it.nameEn) } + stations).distinctBy { it.sta },
+            mtr = (mainlandStations + mtr.filter { matchesStopName(raw, it.name, it.nameEn) } + stations).distinctBy { it.sta },
         )
     }
 
@@ -2151,7 +2262,9 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     lng = old?.lng ?: stop.lng,
                     routes = stop.routes.map { route ->
                         val prior = previous[route.key]
-                        if (prior != null && prior.state == EtaState.Ready) {
+                        if (route.state == EtaState.Ready) {
+                            route
+                        } else if (prior != null && prior.state == EtaState.Ready) {
                             route.copy(state = prior.state, etas = prior.etas)
                         } else {
                             route
@@ -2160,6 +2273,16 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 )
             }
             stops = merged
+            merged.forEach { stop ->
+                stop.routes.forEach { route ->
+                    if (route.state == EtaState.Ready) {
+                        etaPlain[route.key] = route.etas
+                        statePlain[route.key] = EtaState.Ready
+                        etaState[route.key] = EtaState.Ready
+                        etaSlots[route.key] = route.etas
+                    }
+                }
+            }
             if (stops.none { it.key == openKey }) openKey = stops.firstOrNull()?.key.orEmpty()
             enrichCoords()
             refreshVisibleEtas()
@@ -2418,7 +2541,10 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                 if (force || moved > 150) {
                     lat = fix.latitude
                     lng = fix.longitude
-                    index?.let { applyMtr(it) }
+                    val reg = detectTransitRegion(lat, lng)
+                    if (reg == TransitRegion.SZ || reg == TransitRegion.GZ) ensureMainlandMetro()
+                    val idx = index
+                    if (idx != null) applyMtr(idx) else if (reg != TransitRegion.HK) applyMainlandMtr(reg)
                     refreshNearby()
                 }
             }
@@ -2435,8 +2561,17 @@ class AppModel(initial: Snapshot, onboardingDone: Boolean = true) {
                     if (moved > 80) {
                         lat = location.latitude
                         lng = location.longitude
-                        index?.let { applyMtr(it) }
-                        refreshNearby()
+                        val reg = detectTransitRegion(lat, lng)
+                        if (reg == TransitRegion.SZ || reg == TransitRegion.GZ) {
+                            scope.launch {
+                                ensureMainlandMetro()
+                                applyMainlandMtr(reg)
+                                refreshNearby()
+                            }
+                        } else {
+                            index?.let { applyMtr(it) }
+                            refreshNearby()
+                        }
                     }
                 }
             }

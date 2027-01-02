@@ -813,4 +813,81 @@ class LogicTest {
         assertTrue(clamped.box.top >= 10f && clamped.box.bottom <= 200f)
     }
 
+    @Test
+    fun mainlandTransitRegionAccuratelySeparatesHkSzAndGz() {
+        // Shenzhen border ports and downtown must resolve to SZ
+        assertEquals(com.wusper.eta.data.TransitRegion.SZ, com.wusper.eta.data.detectTransitRegion(22.4737, 113.9114)) // Shekou Port
+        assertEquals(com.wusper.eta.data.TransitRegion.SZ, com.wusper.eta.data.detectTransitRegion(22.5164, 114.0696)) // Futian Port
+        assertEquals(com.wusper.eta.data.TransitRegion.SZ, com.wusper.eta.data.detectTransitRegion(22.5313, 114.1173)) // Luohu Port
+        assertEquals(com.wusper.eta.data.TransitRegion.SZ, com.wusper.eta.data.detectTransitRegion(22.5431, 114.0579)) // Civic Center
+
+        // Hong Kong downtown and northern New Territories must stay HK
+        assertEquals(com.wusper.eta.data.TransitRegion.HK, com.wusper.eta.data.detectTransitRegion(22.2819, 114.1580)) // Central
+        assertEquals(com.wusper.eta.data.TransitRegion.HK, com.wusper.eta.data.detectTransitRegion(22.5015, 114.1277)) // Sheung Shui
+        assertEquals(com.wusper.eta.data.TransitRegion.HK, com.wusper.eta.data.detectTransitRegion(22.4445, 114.0222)) // Yuen Long
+
+        // Guangzhou urban core & Nansha must resolve to GZ
+        assertEquals(com.wusper.eta.data.TransitRegion.GZ, com.wusper.eta.data.detectTransitRegion(23.1291, 113.2644)) // Yuexiu
+        assertEquals(com.wusper.eta.data.TransitRegion.GZ, com.wusper.eta.data.detectTransitRegion(23.1065, 113.3245)) // Canton Tower
+        assertEquals(com.wusper.eta.data.TransitRegion.GZ, com.wusper.eta.data.detectTransitRegion(22.8017, 113.5250)) // Nansha
+    }
+
+    @Test
+    fun transitSpeechFormatsLocalizedAnnouncements() {
+        val en = com.wusper.eta.data.TransitSpeech.formatEtaAnnouncement(
+            routeLabel = "1A",
+            stopName = "Central",
+            dest = "Sau Mau Ping",
+            minutes = listOf(0, 6),
+            scheduled = false,
+            langTag = UiPrefs.EN,
+        )
+        assertTrue(en.contains("Route 1A"))
+        assertTrue(en.contains("arriving now"))
+        assertTrue(en.contains("6 minutes"))
+
+        val hant = com.wusper.eta.data.TransitSpeech.formatEtaAnnouncement(
+            routeLabel = "204",
+            stopName = "市民中心東",
+            dest = "福田口岸",
+            minutes = listOf(3, 10),
+            scheduled = true,
+            langTag = UiPrefs.HANT,
+        )
+        assertTrue(hant.contains("204號線"))
+        assertTrue(hant.contains("預定班次"))
+        assertTrue(hant.contains("3分鐘"))
+
+        val hans = com.wusper.eta.data.TransitSpeech.formatEtaAnnouncement(
+            routeLabel = "102",
+            stopName = "财厅",
+            dest = "文化公园",
+            minutes = emptyList(),
+            scheduled = false,
+            langTag = UiPrefs.HANS,
+        )
+        assertTrue(hans.contains("102路"))
+        assertTrue(hans.contains("暂无班次"))
+    }
+
+    @Test
+    fun editorialPaperAndColorVisionModelsAndGlyphsExist() {
+        assertEquals(com.wusper.eta.data.DesignStyle.EditorialPaper, com.wusper.eta.data.DesignStyle.fromKey("editorial_paper"))
+        assertEquals(com.wusper.eta.data.ColorVisionMode.RedGreen, com.wusper.eta.data.ColorVisionMode.fromKey("red_green"))
+        assertEquals(com.wusper.eta.data.ColorVisionMode.BlueYellow, com.wusper.eta.data.ColorVisionMode.fromKey("blue_yellow"))
+        assertEquals(com.wusper.eta.data.ColorVisionMode.Standard, com.wusper.eta.data.ColorVisionMode.fromKey("unknown"))
+
+        val newGlyphs = listOf(
+            com.wusper.eta.ui.Glyphs.editorialPaper,
+            com.wusper.eta.ui.Glyphs.voice,
+            com.wusper.eta.ui.Glyphs.haptic,
+            com.wusper.eta.ui.Glyphs.boldType,
+            com.wusper.eta.ui.Glyphs.touchTarget,
+            com.wusper.eta.ui.Glyphs.colorVision,
+        )
+        newGlyphs.forEach { vec ->
+            assertTrue("Glyph vector must contain path nodes", vec.root.size > 0)
+        }
+    }
+
 }

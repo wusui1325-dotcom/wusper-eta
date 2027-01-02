@@ -51,18 +51,20 @@ import com.onemorethink.liquidglass.components.GlassButtonSize
 import com.onemorethink.liquidglass.engine.GlassStyles
 import com.wusper.eta.R
 import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.ColorVisionMode
 import com.wusper.eta.data.EtaSlot
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
 
 /**
- * Adaptive iOS 26 Spatial palette that harmonizes with Liquid Glass wallpapers when active
- * and renders refined translucent Apple-like depth surfaces across every other design style.
+ * Adaptive iOS 26 Spatial palette that harmonizes with Liquid Glass wallpapers when active,
+ * adapts to Editorial Paper archival typography, and respects Color Vision accessibility modes.
  */
 @Immutable
 internal data class SpatialTheme(
     val isDark: Boolean,
     val isGlass: Boolean,
+    val isEditorial: Boolean,
     val canvas: Color,
     val cardBg: Color,
     val chromeBg: Color,
@@ -79,13 +81,26 @@ internal data class SpatialTheme(
 @Composable
 internal fun rememberSpatialTheme(): SpatialTheme {
     val isGlass = Ink.isLiquidGlass
+    val isEditorial = Ink.isEditorialPaper
     val glass = LocalLiquidGlassPalette.current
     val isDark = if (isGlass) glass.isDark else Ink.night
-    return remember(isGlass, isDark, glass, Ink.colorTheme, Ink.highContrast) {
+    val cvMode = Ink.colorVisionMode
+    return remember(isGlass, isEditorial, isDark, glass, Ink.colorTheme, Ink.highContrast, cvMode) {
+        val safeLiveGreen = when (cvMode) {
+            ColorVisionMode.RedGreen -> if (isDark) Color(0xFF56B4E9) else Color(0xFF0072B2) // Okabe-Ito sky/blue
+            ColorVisionMode.BlueYellow -> if (isDark) Color(0xFFE69F00) else Color(0xFFB45309) // High-contrast amber
+            ColorVisionMode.Standard -> when {
+                isGlass -> glass.emerald
+                isEditorial -> if (isDark) Color(0xFF5FA681) else Color(0xFF1F6F50)
+                isDark -> Color(0xFF34D399)
+                else -> Color(0xFF059669)
+            }
+        }
         if (isGlass) {
             SpatialTheme(
                 isDark = glass.isDark,
                 isGlass = true,
+                isEditorial = false,
                 canvas = Color.Transparent,
                 cardBg = glass.surface,
                 chromeBg = glass.surface,
@@ -96,7 +111,29 @@ internal fun rememberSpatialTheme(): SpatialTheme {
                 inkSecondary = glass.mutedForeground,
                 accent = glass.brandSolid,
                 accentSoft = glass.brand.copy(alpha = if (glass.isDark) 0.22f else 0.14f),
-                liveGreen = glass.emerald,
+                liveGreen = safeLiveGreen,
+            )
+        } else if (isEditorial) {
+            val useMono = Ink.colorTheme == ColorTheme.Mono
+            val baseAccent = if (useMono) (if (isDark) Color(0xFFD87A6A) else Color(0xFFB83B2A)) else Ink.accent
+            val baseInk = Ink.black
+            val baseSub = Ink.mute
+            val baseHair = if (Ink.highContrast) baseInk else Ink.line
+            SpatialTheme(
+                isDark = isDark,
+                isGlass = false,
+                isEditorial = true,
+                canvas = Color.Transparent, // lets archival cotton paper backdrop show through
+                cardBg = if (isDark) Color(0xE8201E1B) else Color(0xF5FDFBF6),
+                chromeBg = if (isDark) Color(0xF21A1815) else Color(0xF5F3ECE0),
+                wellBg = if (isDark) Color(0xFF2B2824) else Color(0xFFEAE2D3),
+                rimLight = baseHair,
+                hairline = baseHair,
+                ink = baseInk,
+                inkSecondary = baseSub,
+                accent = baseAccent,
+                accentSoft = Ink.accentSoft,
+                liveGreen = safeLiveGreen,
             )
         } else if (isDark) {
             val useMono = Ink.colorTheme == ColorTheme.Mono
@@ -114,6 +151,7 @@ internal fun rememberSpatialTheme(): SpatialTheme {
             SpatialTheme(
                 isDark = true,
                 isGlass = false,
+                isEditorial = false,
                 canvas = baseCanvas,
                 cardBg = baseCard,
                 chromeBg = baseChrome,
@@ -124,7 +162,7 @@ internal fun rememberSpatialTheme(): SpatialTheme {
                 inkSecondary = baseSub,
                 accent = baseAccent,
                 accentSoft = if (useMono) Color(0x2E0A84FF) else Ink.accentSoft,
-                liveGreen = Color(0xFF34D399),
+                liveGreen = safeLiveGreen,
             )
         } else {
             val useMono = Ink.colorTheme == ColorTheme.Mono
@@ -142,6 +180,7 @@ internal fun rememberSpatialTheme(): SpatialTheme {
             SpatialTheme(
                 isDark = false,
                 isGlass = false,
+                isEditorial = false,
                 canvas = baseCanvas,
                 cardBg = baseCard,
                 chromeBg = baseChrome,
@@ -152,48 +191,79 @@ internal fun rememberSpatialTheme(): SpatialTheme {
                 inkSecondary = baseSub,
                 accent = baseAccent,
                 accentSoft = if (useMono) Color(0x1C007AFF) else Ink.accentSoft,
-                liveGreen = Color(0xFF059669),
+                liveGreen = safeLiveGreen,
             )
         }
     }
 }
 
-/** Authentic Hong Kong transit operator accent colors. */
-internal fun spatialOperatorColor(co: String, fallback: Color): Color = when (co.uppercase()) {
-    "KMB" -> Color(0xFFD92B2B)
-    "CTB", "NWFB" -> Color(0xFFD88C00)
-    "GMB" -> Color(0xFF0E9F6E)
-    "LRT" -> Color(0xFFC59300)
-    "MTR" -> Color(0xFFAF272F)
-    "SZBUS" -> Color(0xFF008955)
-    "GZBUS" -> Color(0xFFC82333)
-    "SZM" -> Color(0xFF007D53)
-    "GZM" -> Color(0xFFB91C2E)
-    else -> fallback
+/**
+ * Remaps transit accent colors into Okabe-Ito / colorblind-safe distinct hues when the user
+ * enables Red-Green (Deuteranopia/Protanopia) or Blue-Yellow (Tritanopia) vision assistance.
+ */
+internal fun accessibleTransitColor(color: Color, mode: ColorVisionMode = Ink.colorVisionMode): Color {
+    if (mode == ColorVisionMode.Standard) return color
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    return when (mode) {
+        ColorVisionMode.RedGreen -> when {
+            // Distinguish reds/oranges from greens using vermilion-orange vs blue-cyan
+            g > r * 1.15f && g > b * 1.1f -> Color(0xFF0072B2) // Green -> Deep Okabe Blue
+            r > g * 1.35f && r > b * 1.25f -> Color(0xFFD55E00) // Red -> Vermilion Orange
+            r > 0.7f && g > 0.5f && b < 0.35f -> Color(0xFFE69F00) // Amber/Gold -> Bright Amber
+            else -> color
+        }
+        ColorVisionMode.BlueYellow -> when {
+            // Distinguish blues/yellows using crimson-rose vs teal-cyan
+            b > r * 1.2f && b > g * 1.05f -> Color(0xFF008080) // Blue -> Deep Teal
+            r > 0.7f && g > 0.55f && b < 0.35f -> Color(0xFFCC3366) // Yellow/Gold -> Crimson Rose
+            else -> color
+        }
+        ColorVisionMode.Standard -> color
+    }
 }
 
-/** Official Hong Kong MTR line colors for instant visual line recognition. */
+/** Authentic Hong Kong, Shenzhen & Guangzhou transit operator accent colors (color-vision aware). */
+internal fun spatialOperatorColor(co: String, fallback: Color): Color {
+    val raw = when (co.uppercase()) {
+        "KMB" -> Color(0xFFD92B2B)
+        "CTB", "NWFB" -> Color(0xFFD88C00)
+        "GMB" -> Color(0xFF0E9F6E)
+        "LRT" -> Color(0xFFC59300)
+        "MTR" -> Color(0xFFAF272F)
+        "SZBUS" -> Color(0xFF008955)
+        "GZBUS" -> Color(0xFFC82333)
+        "SZM" -> Color(0xFF007D53)
+        "GZM" -> Color(0xFFB91C2E)
+        else -> fallback
+    }
+    return accessibleTransitColor(raw)
+}
+
+/** Official Hong Kong MTR & Mainland Metro line colors (color-vision aware). */
 internal fun spatialMtrLineColor(lineCode: String): Color {
-    com.wusper.eta.data.mainlandMetroLineColorInt(lineCode)?.let { return Color(it) }
-    return when (lineCode.uppercase()) {
-    "TWL" -> Color(0xFFE2231A) // Tsuen Wan Line
-    "ISL" -> Color(0xFF0071CE) // Island Line
-    "KTL" -> Color(0xFF00AB4E) // Kwun Tong Line
-    "TML" -> Color(0xFF9A3B26) // Tuen Ma Line
-    "EAL" -> Color(0xFF53B7E8) // East Rail Line
-    "TCL" -> Color(0xFFF7943E) // Tung Chung Line
-    "AEL" -> Color(0xFF00888A) // Airport Express
-    "SIL" -> Color(0xFFB5BE00) // South Island Line
-    "TKL" -> Color(0xFF7D499D) // Tseung Kwan O Line
-    "DRL" -> Color(0xFFF173AC) // Disneyland Resort Line
-    "HSR" -> Color(0xFFD97706) // High Speed Rail (Vibrant Express)
-    "LRT" -> Color(0xFFC59300) // Light Rail
-    else -> when {
-        lineCode.startsWith("SZM:", ignoreCase = true) -> Color(0xFF007D53)
-        lineCode.startsWith("GZM:", ignoreCase = true) -> Color(0xFFB91C2E)
-        else -> Color(0xFF007AFF)
+    com.wusper.eta.data.mainlandMetroLineColorInt(lineCode)?.let { return accessibleTransitColor(Color(it)) }
+    val raw = when (lineCode.uppercase()) {
+        "TWL" -> Color(0xFFE2231A) // Tsuen Wan Line
+        "ISL" -> Color(0xFF0071CE) // Island Line
+        "KTL" -> Color(0xFF00AB4E) // Kwun Tong Line
+        "TML" -> Color(0xFF9A3B26) // Tuen Ma Line
+        "EAL" -> Color(0xFF53B7E8) // East Rail Line
+        "TCL" -> Color(0xFFF7943E) // Tung Chung Line
+        "AEL" -> Color(0xFF00888A) // Airport Express
+        "SIL" -> Color(0xFFB5BE00) // South Island Line
+        "TKL" -> Color(0xFF7D499D) // Tseung Kwan O Line
+        "DRL" -> Color(0xFFF173AC) // Disneyland Resort Line
+        "HSR" -> Color(0xFFD97706) // High Speed Rail (Vibrant Express)
+        "LRT" -> Color(0xFFC59300) // Light Rail
+        else -> when {
+            lineCode.startsWith("SZM:", ignoreCase = true) -> Color(0xFF007D53)
+            lineCode.startsWith("GZM:", ignoreCase = true) -> Color(0xFFB91C2E)
+            else -> Color(0xFF007AFF)
+        }
     }
-    }
+    return accessibleTransitColor(raw)
 }
 
 internal val SpatialSquircle14 = RoundedCornerShape(14.dp)
@@ -257,16 +327,21 @@ internal fun SpatialGlassSheet(
         }
         return
     }
-    val sheetBg = if (theme.isDark) Color(0xF0121722) else Color(0xF5FFFFFF)
+    val effectiveSheetShape = if (theme.isEditorial) RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp) else SpatialSheet32
+    val sheetBg = when {
+        theme.isEditorial -> theme.cardBg
+        theme.isDark -> Color(0xF0121722)
+        else -> Color(0xF5FFFFFF)
+    }
     Column(
         modifier = modifier
-            .shadow(22.dp, SpatialSheet32, clip = false)
-            .clip(SpatialSheet32)
+            .shadow(if (theme.isEditorial) 6.dp else 22.dp, effectiveSheetShape, clip = false)
+            .clip(effectiveSheetShape)
             .background(sheetBg)
             .border(
-                width = 0.9.dp,
-                color = if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
-                shape = SpatialSheet32,
+                width = if (theme.isEditorial) 1.dp else 0.9.dp,
+                color = if (theme.isEditorial) theme.hairline else if (theme.isDark) Color.White.copy(alpha = 0.16f) else Color.White,
+                shape = effectiveSheetShape,
             ),
         content = content,
     )
@@ -276,6 +351,7 @@ internal fun SpatialGlassSheet(
 /**
  * Primary iOS 26 Spatial Deck container:
  * - In Liquid Glass mode: renders true AGSL refracting [LiquidGlassCard] sampling the pre-blurred frosted backdrop.
+ * - In Editorial Paper mode: renders crisp letterpress archival cards with 10dp corners and warm hairline borders.
  * - In other styles: renders a lush elevated translucent card with crisp specular rim highlight.
  */
 @Composable
@@ -301,26 +377,31 @@ internal fun SpatialGlassDeck(
         )
         return
     }
-    val shape = RoundedCornerShape(cornerRadius)
+    val resolvedRadius = if (theme.isEditorial) minOf(cornerRadius, 10.dp) else cornerRadius
+    val shape = RoundedCornerShape(resolvedRadius)
     val bg = if (tinted) (tintedColor ?: theme.accent) else theme.cardBg
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(
-            if (theme.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.92f),
-            theme.hairline,
-        ),
-    )
+    val borderBrush = if (theme.isEditorial) {
+        Brush.verticalGradient(colors = listOf(theme.hairline, theme.hairline))
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (theme.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.92f),
+                theme.hairline,
+            ),
+        )
+    }
     Box(
         modifier = modifier
             .shadow(
-                elevation = elevation,
+                elevation = if (theme.isEditorial) 2.dp else elevation,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.34f else 0.10f),
-                spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.40f else 0.12f),
+                ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.34f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.40f else 0.10f),
                 clip = false,
             )
             .clip(shape)
             .background(bg)
-            .border(0.85.dp, borderBrush, shape),
+            .border(if (theme.isEditorial) 1.dp else 0.85.dp, borderBrush, shape),
         content = content,
     )
 }
@@ -347,25 +428,30 @@ internal fun SpatialChromeCapsule(
         )
         return
     }
-    val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(
-            if (theme.isDark) Color.White.copy(alpha = 0.26f) else Color.White,
-            theme.hairline,
-        ),
-    )
+    val resolvedRadius = if (theme.isEditorial) minOf(cornerRadius, 10.dp) else cornerRadius
+    val shape = RoundedCornerShape(resolvedRadius)
+    val borderBrush = if (theme.isEditorial) {
+        Brush.verticalGradient(colors = listOf(theme.hairline, theme.hairline))
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (theme.isDark) Color.White.copy(alpha = 0.26f) else Color.White,
+                theme.hairline,
+            ),
+        )
+    }
     Box(
         modifier = modifier
             .shadow(
-                elevation = elevation,
+                elevation = if (theme.isEditorial) 4.dp else elevation,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f),
-                spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.48f else 0.16f),
+                ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.12f),
+                spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.48f else 0.14f),
                 clip = false,
             )
             .clip(shape)
             .background(theme.chromeBg)
-            .border(0.9.dp, borderBrush, shape),
+            .border(if (theme.isEditorial) 1.dp else 0.9.dp, borderBrush, shape),
         contentAlignment = contentAlignment,
         content = content,
     )
@@ -387,11 +473,12 @@ internal fun SpatialOrbButton(
     onClick: () -> Unit,
 ) {
     val theme = rememberSpatialTheme()
+    val effectiveSize = if (Ink.largeTouch && !inScrollList) maxOf(size, 50.dp) else size
     if (theme.isGlass) {
         val fg = if (selected) Color.White else theme.ink
         val btnSize = when {
-            size >= 52.dp -> GlassButtonSize.Lg
-            size >= 40.dp -> GlassButtonSize.Md
+            effectiveSize >= 50.dp -> GlassButtonSize.Lg
+            effectiveSize >= 40.dp -> GlassButtonSize.Md
             else -> GlassButtonSize.Sm
         }
         GlassButton(
@@ -404,8 +491,11 @@ internal fun SpatialOrbButton(
             size = btnSize,
             pull = !inScrollList,
             cohesionEnabled = !inScrollList,
-            modifier = modifier,
-            icon = { Glyph(icon, cd, fg, iconSize) },
+            modifier = modifier.semantics {
+                contentDescription = cd
+                role = Role.Button
+            },
+            icon = { Glyph(icon, null, fg, iconSize) },
         )
         return
     }
@@ -418,30 +508,31 @@ internal fun SpatialOrbButton(
         else -> theme.chromeBg
     }
     val fg = if (selected) {
-        if (Ink.colorTheme == ColorTheme.Mono) Color.White else Ink.onAccent
+        if (theme.isEditorial) Ink.onAccent else if (Ink.colorTheme == ColorTheme.Mono) Color.White else Ink.onAccent
     } else {
         theme.ink
     }
+    val btnShape = if (theme.isEditorial) RoundedCornerShape(10.dp) else CircleShape
     Box(
         modifier = modifier
-            .size(size)
+            .size(effectiveSize)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .shadow(
-                elevation = if (inScrollList) 2.dp else 12.dp,
-                shape = CircleShape,
+                elevation = if (inScrollList || theme.isEditorial) 2.dp else 12.dp,
+                shape = btnShape,
                 ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.36f else 0.12f),
                 spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f),
                 clip = false,
             )
-            .clip(CircleShape)
+            .clip(btnShape)
             .background(bg)
             .border(
-                width = 0.85.dp,
+                width = if (theme.isEditorial) 1.dp else 0.85.dp,
                 color = if (selected) fg.copy(alpha = 0.32f) else theme.rimLight,
-                shape = CircleShape,
+                shape = btnShape,
             )
             .semantics {
                 contentDescription = cd
@@ -465,7 +556,8 @@ internal fun SpatialRouteSquircle(
     icon: ImageVector? = null,
     large: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(if (large) 16.dp else 12.dp)
+    val isEditorial = Ink.isEditorialPaper
+    val shape = RoundedCornerShape(if (isEditorial) 6.dp else if (large) 16.dp else 12.dp)
     val hPad = if (large) 13.dp else 10.dp
     val vPad = if (large) 7.dp else 5.dp
     val fontSize = ((if (large) 19f else 15.5f) * Ink.effectiveScale).sp
@@ -476,11 +568,11 @@ internal fun SpatialRouteSquircle(
                 Brush.verticalGradient(
                     colors = listOf(
                         accentColor,
-                        accentColor.copy(alpha = 0.86f),
+                        accentColor.copy(alpha = if (isEditorial) 0.94f else 0.86f),
                     ),
                 ),
             )
-            .border(0.85.dp, Color.White.copy(alpha = 0.34f), shape)
+            .border(0.85.dp, Color.White.copy(alpha = if (isEditorial) 0.20f else 0.34f), shape)
             .padding(horizontal = hPad, vertical = vPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -492,8 +584,8 @@ internal fun SpatialRouteSquircle(
         BasicText(
             text = code,
             style = TextStyle(
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Bold,
+                fontFamily = Ink.displayFontFamily,
+                fontWeight = if (Ink.boldText) FontWeight.ExtraBold else FontWeight.Bold,
                 fontSize = fontSize,
                 letterSpacing = (-0.3).sp,
                 color = Color.White,
@@ -528,9 +620,9 @@ internal fun SpatialMasthead(
                     text = eyebrow,
                     style = TextStyle(
                         fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (Ink.boldText) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = (12f * Ink.effectiveScale).sp,
-                        letterSpacing = 0.4.sp,
+                        letterSpacing = if (theme.isEditorial) 1.0.sp else 0.4.sp,
                         color = theme.inkSecondary,
                     ),
                     maxLines = 1,
@@ -541,10 +633,10 @@ internal fun SpatialMasthead(
             BasicText(
                 text = title,
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = Ink.displayFontFamily,
+                    fontWeight = if (Ink.boldText) FontWeight.ExtraBold else FontWeight.Bold,
                     fontSize = (30f * Ink.effectiveScale).sp,
-                    letterSpacing = (-0.9).sp,
+                    letterSpacing = if (theme.isEditorial) (-0.3).sp else (-0.9).sp,
                     lineHeight = (34f * Ink.effectiveScale).sp,
                     color = theme.ink,
                 ),

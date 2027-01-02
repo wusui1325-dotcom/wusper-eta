@@ -44,7 +44,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +63,8 @@ import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.EtaState
 import com.wusper.eta.data.Help
 import com.wusper.eta.data.RouteFocus
+import com.wusper.eta.data.TransitHaptics
+import com.wusper.eta.data.TransitSpeech
 import com.wusper.eta.data.formatMeters
 
 /**
@@ -247,11 +256,26 @@ private fun SpatialHeroDepartureCard(
     onHelp: (Help) -> Unit,
     onOpen: () -> Unit,
 ) {
+    val context = LocalContext.current
     val theme = rememberSpatialTheme()
     val co = (row.focus as? RouteFocus.Bus)?.route?.co.orEmpty()
     val accent = spatialOperatorColor(co, theme.accent)
     val bound = if (row.dest.isBlank()) "" else stringResource(R.string.bound_to, row.dest)
     val primaryMin = row.etas.firstOrNull { it.minutes != null }?.minutes
+    val upcomingMins = remember(row.etas) { row.etas.mapNotNull { it.minutes }.take(3) }
+    val primaryScheduled = row.etas.firstOrNull { it.minutes != null }?.scheduled == true
+    val speakCd = stringResource(R.string.cd_speak_eta)
+    val flipCd = stringResource(R.string.cd_flip)
+    val heroSummary = remember(row.route, row.stop, row.dest, upcomingMins, primaryScheduled, Ink.lang) {
+        TransitSpeech.formatEtaAnnouncement(
+            routeLabel = row.route,
+            stopName = row.stop,
+            dest = row.dest,
+            minutes = upcomingMins,
+            scheduled = primaryScheduled,
+            langTag = Ink.lang,
+        )
+    }
     val urgencyFraction = when {
         primaryMin == null -> 0.25f
         primaryMin <= 1 -> 1f
@@ -266,7 +290,12 @@ private fun SpatialHeroDepartureCard(
     )
 
     SpatialGlassDeck(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = heroSummary
+                liveRegion = LiveRegionMode.Polite
+            },
         cornerRadius = 30.dp,
         interactive = true,
         elevation = 14.dp,
@@ -277,7 +306,7 @@ private fun SpatialHeroDepartureCard(
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onOpen)
                 .padding(horizontal = 18.dp, vertical = 18.dp),
         ) {
-            // Top bar: Eyebrow + Route Squircle + Operator + Flip Orb
+            // Top bar: Eyebrow + Route Squircle + Operator + Speak/Flip actions
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -317,17 +346,49 @@ private fun SpatialHeroDepartureCard(
                         }
                     }
                 }
-                if (row.flip != null) {
-                    SpatialOrbButton(
-                        icon = Glyphs.bothWays,
-                        cd = stringResource(R.string.cd_flip),
-                        size = 38.dp,
-                        iconSize = 16.dp,
-                        inScrollList = true,
-                        modifier = Modifier.graphicsLayer { rotationZ = flipRot },
+                if (Ink.voiceAnnounce) {
+                    val btnSize = if (Ink.largeTouch || Ink.isElder) 46.dp else 38.dp
+                    Box(
+                        modifier = Modifier
+                            .size(btnSize)
+                            .clip(CircleShape)
+                            .background(theme.wellBg)
+                            .border(0.75.dp, theme.hairline, CircleShape)
+                            .semantics {
+                                contentDescription = speakCd
+                                role = Role.Button
+                            }
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                TransitHaptics.confirm(context, Ink.hapticFeedback)
+                                TransitSpeech.speak(context, heroSummary, Ink.lang)
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        flipTurns += 1
-                        onFlip(row.flip)
+                        Glyph(Glyphs.voice, null, theme.ink, 16.dp)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (row.flip != null) {
+                    val btnSize = if (Ink.largeTouch || Ink.isElder) 46.dp else 38.dp
+                    Box(
+                        modifier = Modifier
+                            .size(btnSize)
+                            .graphicsLayer { rotationZ = flipRot }
+                            .clip(CircleShape)
+                            .background(theme.wellBg)
+                            .border(0.75.dp, theme.hairline, CircleShape)
+                            .semantics {
+                                contentDescription = flipCd
+                                role = Role.Button
+                            }
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                TransitHaptics.confirm(context, Ink.hapticFeedback)
+                                flipTurns += 1
+                                onFlip(row.flip)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Glyphs.bothWays, null, theme.ink, 16.dp)
                     }
                 }
             }

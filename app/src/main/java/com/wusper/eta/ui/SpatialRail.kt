@@ -494,7 +494,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+            .then(if (!theme.isGlass && !Ink.isStandard && !Ink.isEditorialPaper) Modifier.background(theme.canvas) else Modifier),
     ) {
         val targetMapHeight = when {
             !hasCoords -> 0.dp
@@ -595,30 +595,96 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
             }
         }
 
-        val stationList: @Composable () -> Unit = {
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val stationList: @Composable (Boolean) -> Unit = { includeGlassMap ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     modifier = Modifier
                         .widthIn(max = 640.dp)
                         .fillMaxSize()
-                        .padding(horizontal = if (theme.isGlass) 12.dp else 16.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
+                        .padding(horizontal = if (theme.isGlass) 14.dp else 16.dp),
+                    contentPadding = PaddingValues(
+                        top = if (theme.isGlass) statusTop + 68.dp else 4.dp,
+                        bottom = navBottom + 28.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (theme.isGlass) 10.dp else 0.dp),
                 ) {
-                    // Station Title + Official Line Color Pills (Full Liquid Glass Hero Card in glass mode)
+                    if (includeGlassMap && hasCoords) {
+                        item(key = "sp-sta-glass-map") {
+                            val mapShape = RoundedCornerShape(28.dp)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(mapHeight)
+                                    .shadow(
+                                        14.dp,
+                                        mapShape,
+                                        ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f),
+                                        spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f),
+                                    )
+                                    .clip(mapShape)
+                                    .border(
+                                        1.dp,
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = if (glassPalette.isDark) 0.36f else 0.88f),
+                                                glassPalette.border,
+                                                Color.White.copy(alpha = if (glassPalette.isDark) 0.14f else 0.44f),
+                                            ),
+                                        ),
+                                        mapShape,
+                                    ),
+                            ) {
+                                StationMap(lat, lng, name, Modifier.fillMaxSize())
+                                LiquidGlassChromeSurface(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
+                                        .clickable(remember { MutableInteractionSource() }, null) {
+                                            mapExpanded = !mapExpanded
+                                        },
+                                    cornerRadius = 999.dp,
+                                    elevation = 8.dp,
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Glyph(
+                                            if (mapExpanded) Glyphs.toBottom else Glyphs.map,
+                                            null,
+                                            theme.ink,
+                                            13.dp,
+                                        )
+                                        BasicText(
+                                            stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.SansSerif,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = (11.5f * Ink.effectiveScale).sp,
+                                                color = theme.ink,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Station Title + Official Line Color Pills (Standalone top-level LiquidGlassCard in glass mode)
                     item(key = "sp-sta-hero") {
                         if (theme.isGlass) {
-                            val heroShape = RoundedCornerShape(22.dp)
-                            val causticRes = if (glassPalette.isDark) {
-                                R.drawable.bg_glass_detail_obsidian
+                            val heroShape = RoundedCornerShape(28.dp)
+                            val stationHeroRes = if (glassPalette.isDark) {
+                                R.drawable.bg_station_hero_obsidian
                             } else {
-                                R.drawable.bg_glass_detail_crystal
+                                R.drawable.bg_station_hero_crystal
                             }
                             LiquidGlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
-                                cornerRadius = 22.dp,
-                                elevation = 6.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 28.dp,
+                                elevation = 10.dp,
                             ) {
                                 Box(
                                     Modifier
@@ -626,12 +692,12 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                         .clip(heroShape),
                                 ) {
                                     Image(
-                                        painter = painterResource(causticRes),
+                                        painter = painterResource(stationHeroRes),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .matchParentSize()
-                                            .alpha(if (glassPalette.isDark) 0.30f else 0.24f),
+                                            .alpha(if (glassPalette.isDark) 0.34f else 0.28f),
                                     )
                                     Box(
                                         Modifier
@@ -648,7 +714,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 15.dp, vertical = 14.dp),
+                                            .padding(horizontal = 16.dp, vertical = 16.dp),
                                     ) {
                                         Row(
                                             Modifier.fillMaxWidth(),
@@ -660,7 +726,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                                     style = TextStyle(
                                                         fontFamily = FontFamily.SansSerif,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = (23f * Ink.effectiveScale).sp,
+                                                        fontSize = (24f * Ink.effectiveScale).sp,
                                                         letterSpacing = (-0.5).sp,
                                                         color = theme.ink,
                                                     ),
@@ -680,27 +746,52 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                             }
                                             if (exits.isNotEmpty()) {
                                                 val exitBadge = stringResource(R.string.spatial_exits_count, exits.size)
-                                                GlassBadge(
-                                                    text = exitBadge,
-                                                    color = primaryAccent,
-                                                    speed = 0f,
-                                                    width = (exitBadge.length * 9 + 22).coerceIn(58, 108).dp,
-                                                    height = 24.dp,
-                                                )
+                                                Box(
+                                                    Modifier
+                                                        .clip(PillShape)
+                                                        .background(primaryAccent.copy(alpha = if (glassPalette.isDark) 0.32f else 0.16f))
+                                                        .border(0.75.dp, primaryAccent.copy(alpha = 0.45f), PillShape)
+                                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                ) {
+                                                    BasicText(
+                                                        exitBadge,
+                                                        style = TextStyle(
+                                                            fontFamily = FontFamily.SansSerif,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = (12f * Ink.effectiveScale).sp,
+                                                            color = if (glassPalette.isDark) Color.White else primaryAccent,
+                                                            fontFeatureSettings = "tnum",
+                                                        ),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             } else if (heavy != null && heavy.lines.isNotEmpty()) {
-                                                val lineCountText = "${heavy.lines.size}"
-                                                GlassBadge(
-                                                    text = lineCountText,
-                                                    color = primaryAccent,
-                                                    speed = 0f,
-                                                    width = 40.dp,
-                                                    height = 22.dp,
-                                                )
+                                                Box(
+                                                    Modifier
+                                                        .clip(PillShape)
+                                                        .background(primaryAccent.copy(alpha = if (glassPalette.isDark) 0.32f else 0.16f))
+                                                        .border(0.75.dp, primaryAccent.copy(alpha = 0.45f), PillShape)
+                                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                ) {
+                                                    BasicText(
+                                                        stringResource(R.string.spatial_nearby_count, heavy.lines.size),
+                                                        style = TextStyle(
+                                                            fontFamily = FontFamily.SansSerif,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = (11.5f * Ink.effectiveScale).sp,
+                                                            color = if (glassPalette.isDark) Color.White else primaryAccent,
+                                                            fontFeatureSettings = "tnum",
+                                                        ),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             }
                                         }
 
                                         if (heavy != null && heavy.lines.isNotEmpty()) {
-                                            Spacer(Modifier.height(11.dp))
+                                            Spacer(Modifier.height(12.dp))
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 items(heavy.lines.zip(heavy.lineNames), key = { "pill-${it.first}" }) { (code, label) ->
                                                     val lineColor = spatialMtrLineColor(code)
@@ -752,7 +843,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                         BasicText(
                                             name,
                                             style = TextStyle(
-                                                fontFamily = FontFamily.SansSerif,
+                                                fontFamily = Ink.displayFontFamily,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = (24f * Ink.effectiveScale).sp,
                                                 letterSpacing = (-0.6).sp,
@@ -843,7 +934,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                             item(key = "sp-exits-filter") {
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    contentPadding = PaddingValues(bottom = 10.dp),
+                                    contentPadding = PaddingValues(bottom = 4.dp),
                                 ) {
                                     item(key = "ex-all") {
                                         SpatialExitFilterPill(
@@ -919,7 +1010,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                                             BasicText(
                                                 label,
                                                 style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
+                                                    fontFamily = Ink.displayFontFamily,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = (15.5f * Ink.effectiveScale).sp,
                                                     color = theme.ink,
@@ -1014,99 +1105,16 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
         }
 
         if (theme.isGlass) {
-            val mapShape = RoundedCornerShape(26.dp)
-            Column(Modifier.fillMaxSize()) {
-                headerRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-                if (hasCoords) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
-                            .height(mapHeight)
-                            .shadow(14.dp, mapShape, ambientColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f), spotColor = Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f))
-                            .clip(mapShape)
-                            .border(
-                                1.dp,
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (glassPalette.isDark) 0.34f else 0.78f),
-                                        glassPalette.border,
-                                        Color.White.copy(alpha = if (glassPalette.isDark) 0.14f else 0.42f),
-                                    ),
-                                ),
-                                mapShape,
-                            ),
-                    ) {
-                        StationMap(lat, lng, name, Modifier.fillMaxSize())
-                        LiquidGlassChromeSurface(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp)
-                                .clickable(remember { MutableInteractionSource() }, null) {
-                                    mapExpanded = !mapExpanded
-                                },
-                            cornerRadius = 999.dp,
-                            elevation = 8.dp,
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Glyph(
-                                    if (mapExpanded) Glyphs.toBottom else Glyphs.map,
-                                    null,
-                                    theme.ink,
-                                    13.dp,
-                                )
-                                BasicText(
-                                    stringResource(if (mapExpanded) R.string.spatial_map_collapse else R.string.spatial_map_expand),
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.SansSerif,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = (11.5f * Ink.effectiveScale).sp,
-                                        color = theme.ink,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                SpatialGlassSheet(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp),
-                    floating = true,
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(remember { MutableInteractionSource() }, null) {
-                                if (hasCoords) mapExpanded = !mapExpanded
-                            }
-                            .padding(top = 10.dp, bottom = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .width(42.dp)
-                                .height(4.5.dp)
-                                .clip(PillShape)
-                                .background(Color.White.copy(alpha = if (glassPalette.isDark) 0.30f else 0.72f)),
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        stationList()
-                    }
-                }
-            }
+            // ZERO GLASS-IN-GLASS: Unified LazyColumn over live wallpaper + Floating Top Header
+            stationList(true)
+            headerRow(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
         } else {
             // 1. Full-Bleed Station Map behind Status Bar
             if (hasCoords) {
@@ -1174,7 +1182,7 @@ private fun SpatialStationPane(model: AppModel, page: RailFocus.Station, modifie
                     }
 
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        stationList()
+                        stationList(false)
                     }
                 }
             }
@@ -1356,7 +1364,7 @@ private fun SpatialMetroCityPane(model: AppModel, modifier: Modifier) {
     Box(
         modifier
             .fillMaxSize()
-            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+            .then(if (!theme.isGlass && !Ink.isStandard && !Ink.isEditorialPaper) Modifier.background(theme.canvas) else Modifier),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(

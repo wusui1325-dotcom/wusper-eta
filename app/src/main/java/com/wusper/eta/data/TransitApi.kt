@@ -590,6 +590,12 @@ class TransitApi {
         side: String,
         stops: List<AlongStop>,
     ): RouteGeometry? = withContext(Dispatchers.IO) {
+        if (isMainlandBusCo(co) && routeId.isNotBlank()) {
+            val pts = MainlandBusClient.routeGeometry(co, routeId)
+            if (pts.size >= 2) {
+                return@withContext RouteGeometry(polyline = "", points = pts, source = "chelaile", mode = "bus")
+            }
+        }
         if (stops.count { it.lat != 0.0 && it.lng != 0.0 } < 2) return@withContext null
         val payload = JSONObject()
             .put("co", co)

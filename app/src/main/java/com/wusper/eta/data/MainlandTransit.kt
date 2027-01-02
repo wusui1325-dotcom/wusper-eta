@@ -5,10 +5,14 @@ import android.graphics.Color
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -41,15 +45,21 @@ enum class TransitRegion(
 
 /**
  * Piecewise linear Hong Kong / Shenzhen border latitude curve (WGS-84).
- * Separates Shekou / Shenzhen Bay / Futian / Luohu / Shatoujiao / Dapeng cleanly from HK.
+ * Calibrated along Shenzhen River and Deep Bay so Shekou Port (22.4737, 113.9114),
+ * Shenzhen Bay Port (22.5039, 113.9445), Futian Port (22.5164, 114.0696),
+ * Huanggang Port (22.5256, 114.0748), Luohu Port (22.5313, 114.1173),
+ * Liantang Port (22.5535, 114.1558), and Shatoujiao (22.550, 114.225) classify as SZ
+ * while Tuen Mun, Lau Fau Shan, Lok Ma Chau (HK side), Sheung Shui, and Sha Tau Kok stay HK.
  */
 private fun hkSzBorderLat(lng: Double): Double = when {
-    lng <= 113.90 -> 22.470
-    lng <= 113.95 -> 22.470 + (lng - 113.90) / 0.05 * (22.490 - 22.470)
-    lng <= 114.05 -> 22.490 + (lng - 113.95) / 0.10 * (22.515 - 22.490)
-    lng <= 114.12 -> 22.515 + (lng - 114.05) / 0.07 * (22.530 - 22.515)
-    lng <= 114.22 -> 22.530 + (lng - 114.12) / 0.10 * (22.548 - 22.530)
-    else -> 22.550
+    lng <= 113.90 -> 22.460
+    lng <= 113.95 -> 22.460 + (lng - 113.90) / 0.05 * (22.478 - 22.460)
+    lng <= 114.05 -> 22.478 + (lng - 113.95) / 0.10 * (22.508 - 22.478)
+    lng <= 114.08 -> 22.508 + (lng - 114.05) / 0.03 * (22.5155 - 22.508)
+    lng <= 114.12 -> 22.5155 + (lng - 114.08) / 0.04 * (22.529 - 22.5155)
+    lng <= 114.16 -> 22.529 + (lng - 114.12) / 0.04 * (22.5515 - 22.529)
+    lng <= 114.22 -> 22.5515 + (lng - 114.16) / 0.06 * (22.548 - 22.5515)
+    else -> 22.548
 }
 
 /**
@@ -58,7 +68,7 @@ private fun hkSzBorderLat(lng: Double): Double = when {
  */
 fun detectTransitRegion(lat: Double, lng: Double): TransitRegion {
     if (lat == 0.0 && lng == 0.0) return TransitRegion.HK
-    // Shenzhen: north of HK–SZ border curve, 22.44..22.86N, 113.75..114.63E
+    // Shenzhen: north of HK-SZ border curve, 22.44..22.86N, 113.75..114.63E
     if (lat in 22.44..22.86 && lng in 113.75..114.63 && lat > hkSzBorderLat(lng)) {
         return TransitRegion.SZ
     }
@@ -142,29 +152,123 @@ private fun gcjOffset(lat: Double, lng: Double): Pair<Double, Double> {
 }
 
 /**
- * Real-time Shenzhen & Guangzhou Bus ETA client backed by public Chelaile H5 endpoints.
- * Produces standard Wusper ETA [Stop], [Route], [BoundHit], [EtaSlot], and [AlongStop] models
- * so Mainland cities behave identically to Hong Kong with zero UI friction.
+ * Real-time Shenzhen & Guangzhou Bus ETA client backed by the signed & AES-encrypted
+ * Chelaile MiniProgram live GPS endpoints (`encryptedHomePage`, `encryptedPhyStnDetail`,
+ * `encryptedLineDetail`, `lineRoute`, `preStartTimetableNew`, and `query!nSearch`),
+ * with automatic legacy fallback for maximum resilience.
  */
 object MainlandBusClient {
     private const val BASE = "https://web.chelaile.net.cn/api"
-    private const val COMMON_QS = "s=h5&v=3.3.19&src=webapp_weixin_mp&sign=1"
+    private const val LEGACY_QS = "s=h5&v=3.3.19&src=webapp_weixin_mp&sign=1"
+    private const val SIGN_SALT = "qwihrnbtmj"
+    private const val AES_KEY = "FF32AE65FBFD19414EAAFF6291A54B42"
+    private const val MP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/132.0.0.0 Safari/537.36 MicroMessenger/7.0.20.1781(0x6700143B) NetType/WIFI " +
+            "MiniProgramEnv/Windows WindowsWechat/WMPF WindowsWechat(0x63090a13) UnifiedPCWindowsWechat(0xf254160a) XWEB/18055"
+    private const val MP_REFERER = "https://servicewechat.com/wx71d589ea01ce3321/814/page-frame.html"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private data class CacheEntry<T>(val at: Long, val value: T)
+    private data class StopMeta(val physicalStId: String, val namesakeStId: String, val lat: Double = 0.0, val lng: Double = 0.0)
 
     private val stationCache = ConcurrentHashMap<String, CacheEntry<JSONObject>>()
     private val lineCache = ConcurrentHashMap<String, CacheEntry<JSONObject>>()
+    private val timetableCache = ConcurrentHashMap<String, CacheEntry<List<Int>>>()
+    private val routeGeoCache = ConcurrentHashMap<String, CacheEntry<List<Pair<Double, Double>>>>()
+    private val stopMetaCache = ConcurrentHashMap<String, StopMeta>()
 
     private const val STATION_TTL_MS = 14_000L
-    private const val LINE_TTL_MS = 18_000L
+    private const val LINE_TTL_MS = 15_000L
+    private const val TIMETABLE_TTL_MS = 300_000L
+    private const val GEO_TTL_MS = 1_800_000L
 
-    private fun getYgkj(url: String): JSONObject {
+    internal fun cryptoSign(params: LinkedHashMap<String, String>): String {
+        val sb = StringBuilder(params.size * 24 + SIGN_SALT.length)
+        var first = true
+        for ((k, v) in params) {
+            if (!first) sb.append('&')
+            first = false
+            sb.append('"').append(k).append("\"=\"").append(v).append('"')
+        }
+        sb.append(SIGN_SALT)
+        val digest = MessageDigest.getInstance("MD5").digest(sb.toString().toByteArray(Charsets.UTF_8))
+        val hex = StringBuilder(32)
+        for (b in digest) {
+            val v = b.toInt() and 0xFF
+            hex.append("0123456789abcdef"[v ushr 4])
+            hex.append("0123456789abcdef"[v and 0x0F])
+        }
+        return hex.toString()
+    }
+
+    internal fun decryptEnvelopeResult(ciphertextBase64: String): String {
+        val raw = Base64.getDecoder().decode(ciphertextBase64.trim())
+        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(AES_KEY.toByteArray(Charsets.UTF_8), "AES"))
+        return String(cipher.doFinal(raw), Charsets.UTF_8)
+    }
+
+    private fun defaultMpParams(): LinkedHashMap<String, String> = linkedMapOf(
+        "s" to "h5",
+        "wxs" to "wx_app",
+        "sign" to "1",
+        "h5RealData" to "1",
+        "v" to "3.11.28",
+        "src" to "weixinapp_cx",
+        "ctm_mp" to "mp_wx",
+        "vc" to "2",
+        "favoriteGray" to "1",
+        "gpstype" to "wgs",
+        "geo_type" to "wgs",
+        "scene" to "1256",
+    )
+
+    private fun getSigned(path: String, extra: Map<String, String>): JSONObject {
+        val params = defaultMpParams()
+        for ((k, v) in extra) params[k] = v
+        val sig = cryptoSign(params)
+        params["cryptoSign"] = sig
+        val qs = params.entries.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
+        val url = "$BASE/$path?$qs"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", MP_UA)
+            .header("xweb_xhr", "1")
+            .header("Content-Type", "text")
+            .header("Accept", "*/*")
+            .header("Sec-Fetch-Site", "cross-site")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Referer", MP_REFERER)
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .build()
+        val raw = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            resp.body?.string().orEmpty().trim()
+        }
+        return parseEncryptedEnvelope(raw)
+    }
+
+    internal fun parseEncryptedEnvelope(raw: String): JSONObject {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) error("Not JSON envelope")
+        val root = JSONObject(raw.substring(start, end + 1))
+        val data = root.optJSONObject("jsonr")?.optJSONObject("data") ?: root
+        val enc = data.optString("encryptResult").trim()
+        if (enc.isNotEmpty()) {
+            return JSONObject(decryptEnvelopeResult(enc))
+        }
+        return data
+    }
+
+    private fun getLegacyYgkj(url: String): JSONObject {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
@@ -174,22 +278,70 @@ object MainlandBusClient {
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             resp.body?.string().orEmpty().trim()
         }
-        val unwrapped = raw
-            .removePrefix("**YGKJ")
-            .removeSuffix("YGKJ##")
-            .trim()
+        val unwrapped = raw.removePrefix("**YGKJ").removeSuffix("YGKJ##").trim()
         val root = JSONObject(unwrapped)
         return root.optJSONObject("jsonr")?.optJSONObject("data") ?: JSONObject()
     }
 
-    private fun fetchStationDetail(cityId: String, stationId: String, force: Boolean = false): JSONObject {
-        val key = "$cityId|$stationId"
+    private fun fetchPhyStationDetail(
+        cityId: String,
+        stationId: String,
+        physicalStId: String = "",
+        namesakeStId: String = "",
+        lat: Double = 0.0,
+        lng: Double = 0.0,
+        force: Boolean = false,
+    ): JSONObject {
+        val key = "$cityId|$stationId|$physicalStId"
         val now = System.currentTimeMillis()
         if (!force) {
             stationCache[key]?.let { if (now - it.at < STATION_TTL_MS) return it.value }
         }
-        val url = "$BASE/bus/stop!stationDetail.action?$COMMON_QS&cityId=${enc(cityId)}&stationId=${enc(stationId)}"
-        val data = getYgkj(url)
+        val cachedMeta = stopMetaCache["$cityId|$stationId"]
+        val phy = physicalStId.ifBlank { cachedMeta?.physicalStId.orEmpty() }
+        val nameId = namesakeStId.ifBlank { cachedMeta?.namesakeStId.orEmpty() }
+        val latStr = if (lat != 0.0) lat.toString() else ""
+        val lngStr = if (lng != 0.0) lng.toString() else ""
+        val data = try {
+            val resp = getSigned(
+                "bus/stop!encryptedPhyStnDetail.action",
+                linkedMapOf(
+                    "cityId" to cityId,
+                    "localCityId" to cityId,
+                    "physicalStId" to phy,
+                    "namesakeStId" to nameId,
+                    "firstLineId" to "",
+                    "stationId" to stationId,
+                    "lat" to latStr,
+                    "lng" to lngStr,
+                    "geo_lat" to latStr,
+                    "geo_lng" to lngStr,
+                    "actionState" to "1",
+                    "permission" to "0",
+                ),
+            )
+            // Select the station inside stationList matching stationId (or first non-empty entry)
+            val list = resp.optJSONArray("stationList")
+            if (list != null && list.length() > 0) {
+                var matched: JSONObject? = null
+                for (i in 0 until list.length()) {
+                    val s = list.optJSONObject(i) ?: continue
+                    if (s.optString("sId") == stationId) {
+                        matched = s
+                        break
+                    }
+                    if (matched == null && (s.optJSONArray("lines")?.length() ?: 0) > 0) {
+                        matched = s
+                    }
+                }
+                matched ?: list.optJSONObject(0) ?: resp
+            } else {
+                resp
+            }
+        } catch (_: Exception) {
+            val url = "$BASE/bus/stop!stationDetail.action?$LEGACY_QS&cityId=${enc(cityId)}&stationId=${enc(stationId)}"
+            getLegacyYgkj(url)
+        }
         stationCache[key] = CacheEntry(now, data)
         return data
     }
@@ -201,16 +353,151 @@ object MainlandBusClient {
         targetOrder: Int = 1,
         force: Boolean = false,
     ): JSONObject {
-        val key = "$cityId|$lineId|$direction"
+        val dirParam = direction.toIntOrNull() ?: 0
+        val orderParam = targetOrder.coerceAtLeast(1)
+        val key = "$cityId|$lineId|$dirParam|$orderParam"
         val now = System.currentTimeMillis()
         if (!force) {
             lineCache[key]?.let { if (now - it.at < LINE_TTL_MS) return it.value }
         }
-        val dirParam = direction.toIntOrNull() ?: 0
-        val url = "$BASE/bus/line!lineDetail.action?$COMMON_QS&cityId=${enc(cityId)}&lineId=${enc(lineId)}&direction=$dirParam&targetOrder=${targetOrder.coerceAtLeast(1)}&gpstype=wgs"
-        val data = getYgkj(url)
+        val data = try {
+            getSigned(
+                "bus/line!encryptedLineDetail.action",
+                linkedMapOf(
+                    "cityId" to cityId,
+                    "localCityId" to cityId,
+                    "lineId" to lineId,
+                    "lat" to "",
+                    "lng" to "",
+                    "geo_lat" to "",
+                    "geo_lng" to "",
+                    "targetOrder" to orderParam.toString(),
+                    "direction" to dirParam.toString(),
+                    "specialType" to "undefined",
+                    "cshow" to "lineDetail",
+                ),
+            )
+        } catch (_: Exception) {
+            val url = "$BASE/bus/line!lineDetail.action?$LEGACY_QS&cityId=${enc(cityId)}&lineId=${enc(lineId)}&direction=$dirParam&targetOrder=$orderParam&gpstype=wgs"
+            getLegacyYgkj(url)
+        }
         lineCache[key] = CacheEntry(now, data)
         return data
+    }
+
+    private fun fetchTimetableMinutesUntil(
+        cityId: String,
+        lineId: String,
+        lineNo: String,
+        direction: String,
+    ): List<Int> {
+        if (lineId.isBlank()) return emptyList()
+        val key = "$cityId|$lineId|$direction"
+        val now = System.currentTimeMillis()
+        timetableCache[key]?.let { entry ->
+            if (now - entry.at < TIMETABLE_TTL_MS) {
+                return upcomingClockMinutes(entry.value)
+            }
+        }
+        return try {
+            val data = getSigned(
+                "bus/line!preStartTimetableNew.action",
+                linkedMapOf(
+                    "cityId" to cityId,
+                    "lineId" to lineId,
+                    "lineNo" to lineNo,
+                    "direction" to (direction.toIntOrNull() ?: 0).toString(),
+                    "tabType" to "0",
+                ),
+            )
+            val allMins = ArrayList<Int>()
+            val ttObj = data.optJSONObject("timetable")
+            val blocks = ttObj?.optJSONArray("timetable")
+            if (blocks != null) {
+                for (i in 0 until blocks.length()) {
+                    val blk = blocks.optJSONObject(i) ?: continue
+                    val scheds = blk.optJSONArray("schedules")
+                    if (scheds != null && scheds.length() > 0) {
+                        for (j in 0 until scheds.length()) {
+                            val tStr = scheds.optJSONObject(j)?.optString("time").orEmpty()
+                            parseMinutesOfDay(tStr)?.let { allMins.add(it) }
+                        }
+                    } else {
+                        val fMin = parseMinutesOfDay(blk.optString("fTime"))
+                        val eMin = parseMinutesOfDay(blk.optString("eTime"))
+                        val interval = blk.optInt("depInterval", -1)
+                        if (fMin != null && eMin != null && interval in 1..60) {
+                            val endAdj = if (eMin < fMin) eMin + 24 * 60 else eMin
+                            var cur = fMin
+                            while (cur <= endAdj && allMins.size < 200) {
+                                allMins.add(cur % (24 * 60))
+                                cur += interval
+                            }
+                        }
+                    }
+                }
+            }
+            val sorted = allMins.distinct().sorted()
+            timetableCache[key] = CacheEntry(now, sorted)
+            upcomingClockMinutes(sorted)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun upcomingClockMinutes(sortedClockMins: List<Int>): List<Int> {
+        if (sortedClockMins.isEmpty()) return emptyList()
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"))
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return sortedClockMins
+            .map { m ->
+                var diff = m - nowMin
+                if (diff < -12 * 60) diff += 24 * 60
+                diff
+            }
+            .filter { it in 0..180 }
+            .sorted()
+            .take(3)
+    }
+
+    suspend fun routeGeometry(co: String, routeId: String): List<Pair<Double, Double>> = withContext(Dispatchers.IO) {
+        val cityId = mainlandCityIdForCo(co) ?: return@withContext emptyList()
+        if (routeId.isBlank()) return@withContext emptyList()
+        val key = "$cityId|$routeId"
+        val now = System.currentTimeMillis()
+        routeGeoCache[key]?.let { if (now - it.at < GEO_TTL_MS) return@withContext it.value }
+        val pts = try {
+            val data = getSigned(
+                "bus/line!lineRoute.action",
+                linkedMapOf(
+                    "cityId" to cityId,
+                    "localCityId" to cityId,
+                    "lineId" to routeId,
+                ),
+            )
+            val arr = data.optJSONArray("route") ?: JSONArray()
+            val out = ArrayList<Pair<Double, Double>>(arr.length())
+            // Decimate gently if very dense (> 400 vertices) while preserving turns
+            val step = if (arr.length() > 420) (arr.length() / 240).coerceAtLeast(1) else 1
+            for (i in 0 until arr.length() step step) {
+                val p = arr.optJSONObject(i) ?: continue
+                val lat = p.optDouble("lat", 0.0)
+                val lng = p.optDouble("lng", 0.0)
+                if (lat != 0.0 && lng != 0.0) out.add(lat to lng)
+            }
+            if (arr.length() > 1 && (arr.length() - 1) % step != 0) {
+                arr.optJSONObject(arr.length() - 1)?.let { last ->
+                    val lat = last.optDouble("lat", 0.0)
+                    val lng = last.optDouble("lng", 0.0)
+                    if (lat != 0.0 && lng != 0.0) out.add(lat to lng)
+                }
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (pts.size >= 2) routeGeoCache[key] = CacheEntry(now, pts)
+        pts
     }
 
     suspend fun nearby(region: TransitRegion, lat: Double, lng: Double): NearbyPage = withContext(Dispatchers.IO) {
@@ -218,24 +505,66 @@ object MainlandBusClient {
         val co = region.busCo
         if (cityId.isBlank() || co.isBlank()) return@withContext NearbyPage(emptyList(), emptyList())
 
-        val homeUrl = "$BASE/bus/stop!homePageInfo.action?type=1&act=2&gpstype=wgs&gpsAccuracy=65.000000&cityId=${enc(cityId)}&lat=$lat&lng=$lng&$COMMON_QS"
-        val homeData = getYgkj(homeUrl)
+        val homeData = try {
+            getSigned(
+                "bus/stop!encryptedHomePage.action",
+                linkedMapOf(
+                    "cityId" to cityId,
+                    "localCityId" to "undefined",
+                    "lat" to lat.toString(),
+                    "lng" to lng.toString(),
+                    "geo_lat" to lat.toString(),
+                    "geo_lng" to lng.toString(),
+                    "type" to "5",
+                    "permission" to "0",
+                ),
+            )
+        } catch (_: Exception) {
+            val homeUrl = "$BASE/bus/stop!homePageInfo.action?type=1&act=2&gpstype=wgs&gpsAccuracy=65.000000&cityId=${enc(cityId)}&lat=$lat&lng=$lng&$LEGACY_QS"
+            getLegacyYgkj(homeUrl)
+        }
+
         val nearSts = homeData.optJSONArray("nearSts") ?: JSONArray()
 
-        data class NearStub(val sId: String, val sn: String, val distance: Int)
+        data class NearStub(
+            val sId: String,
+            val sn: String,
+            val distance: Int,
+            val physicalStId: String,
+            val namesakeStId: String,
+            val inlineLines: JSONArray?,
+        )
+
         val stubs = buildList {
             for (i in 0 until nearSts.length()) {
                 val st = nearSts.optJSONObject(i) ?: continue
                 val sId = st.optString("sId").trim()
                 val sn = st.optString("sn").trim()
                 if (sId.isBlank() || sn.isBlank()) continue
-                if (st.optInt("isSubway", 0) == 1) continue
-                add(NearStub(sId, sn, st.optInt("distance", 0).coerceAtLeast(0)))
+                if (st.optInt("isSubway", 0) == 1) {
+                    // Feed live Chelaile subway first/last train schedules into MainlandMetroSchedule!
+                    MainlandMetroSchedule.ingestChelaileSubway(region, sn, st.optJSONArray("subwayV2Lines"))
+                    continue
+                }
+                val phy = st.optString("physicalStId").trim()
+                val nameId = st.optString("namesakeStId").trim()
+                if (phy.isNotBlank() || nameId.isNotBlank()) {
+                    stopMetaCache["$cityId|$sId"] = StopMeta(phy, nameId)
+                }
+                add(
+                    NearStub(
+                        sId = sId,
+                        sn = sn,
+                        distance = st.optInt("distance", 0).coerceAtLeast(0),
+                        physicalStId = phy,
+                        namesakeStId = nameId,
+                        inlineLines = st.optJSONArray("lines"),
+                    ),
+                )
             }
-        }.take(6)
+        }.take(8)
 
         if (stubs.isEmpty()) {
-            // Fallback: parse top-level lines returned directly by homePageInfo if nearSts was empty
             val fallbackStops = parseHomeLinesAsStops(homeData.optJSONArray("lines"), co, cityId)
             return@withContext NearbyPage(fallbackStops, boundsFromStops(fallbackStops))
         }
@@ -243,15 +572,36 @@ object MainlandBusClient {
         val detailedStops = coroutineScope {
             stubs.map { stub ->
                 async(Dispatchers.IO) {
-                    val detail = try {
-                        fetchStationDetail(cityId, stub.sId)
-                    } catch (_: Exception) {
+                    // Check if inline lines already have live stnStates or preArrivalTime; otherwise fetch full phyStnDetail!
+                    val inlineHasEta = hasAnyLiveOrPredictedEta(stub.inlineLines)
+                    val detail = if (inlineHasEta && (stub.inlineLines?.length() ?: 0) > 0) {
                         null
+                    } else {
+                        try {
+                            fetchPhyStationDetail(
+                                cityId = cityId,
+                                stationId = stub.sId,
+                                physicalStId = stub.physicalStId,
+                                namesakeStId = stub.namesakeStId,
+                                lat = lat,
+                                lng = lng,
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
-                    val linesArr = detail?.optJSONArray("lines")
+                    val linesArr = detail?.optJSONArray("lines") ?: stub.inlineLines
                     val parsed = parseStationLines(linesArr, co, cityId, stub.sId)
-                    val stLat = extractStopLatLng(linesArr)?.first ?: 0.0
-                    val stLng = extractStopLatLng(linesArr)?.second ?: 0.0
+                    val rawLat = detail?.optDouble("lat", 0.0) ?: 0.0
+                    val rawLng = detail?.optDouble("lng", 0.0) ?: 0.0
+                    val coords = if (rawLat != 0.0 && rawLng != 0.0) {
+                        rawLat to rawLng
+                    } else {
+                        extractStopLatLng(linesArr)
+                    }
+                    if (coords != null && coords.first != 0.0) {
+                        stopMetaCache["$cityId|${stub.sId}"] = StopMeta(stub.physicalStId, stub.namesakeStId, coords.first, coords.second)
+                    }
                     val displayName = TransitLocale.mainlandScript(stub.sn)
                     Stop(
                         key = "$co|${stub.sId}",
@@ -259,8 +609,8 @@ object MainlandBusClient {
                         id = stub.sId,
                         name = displayName,
                         meters = stub.distance,
-                        lat = stLat,
-                        lng = stLng,
+                        lat = coords?.first ?: 0.0,
+                        lng = coords?.second ?: 0.0,
                         routes = parsed,
                         nameEn = stub.sn,
                     )
@@ -271,13 +621,27 @@ object MainlandBusClient {
         NearbyPage(detailedStops, boundsFromStops(detailedStops))
     }
 
-    suspend fun live(route: Route): List<EtaSlot> = withContext(Dispatchers.IO) {
+    private fun hasAnyLiveOrPredictedEta(linesArr: JSONArray?): Boolean {
+        if (linesArr == null || linesArr.length() == 0) return false
+        for (i in 0 until linesArr.length()) {
+            val item = linesArr.optJSONObject(i) ?: continue
+            val states = item.optJSONArray("stnStates")
+            if (states != null && states.length() > 0) return true
+            if (item.optString("preArrivalTime").isNotBlank()) return true
+            val ln = item.optJSONObject("line")
+            if (ln?.optString("preArrivalTime").orEmpty().isNotBlank()) return true
+        }
+        return false
+    }
+
+    suspend fun live(route: Route, force: Boolean = false): List<EtaSlot> = withContext(Dispatchers.IO) {
         val cityId = route.region.ifBlank { mainlandCityIdForCo(route.co).orEmpty() }
         if (cityId.isBlank()) return@withContext listOf(EtaSlot(null, false))
 
+        // 1. Live encrypted physical station detail (fastest & server-predicted exact ETA)
         if (route.stopId.isNotBlank()) {
             val detail = try {
-                fetchStationDetail(cityId, route.stopId)
+                fetchPhyStationDetail(cityId, route.stopId, force = force)
             } catch (_: Exception) {
                 null
             }
@@ -296,24 +660,29 @@ object MainlandBusClient {
                     if (!matched) continue
                     val ord = item.optJSONObject("targetStation")?.optInt("order", -1) ?: -1
                     if (targetSeq != null && ord == targetSeq) {
-                        return@withContext parseItemEtas(item)
+                        val parsed = parseItemEtas(item)
+                        if (parsed.any { it.minutes != null }) return@withContext parsed
                     }
                     if (bestFallback == null) bestFallback = item
                 }
-                if (bestFallback != null) return@withContext parseItemEtas(bestFallback)
+                if (bestFallback != null) {
+                    val parsed = parseItemEtas(bestFallback)
+                    if (parsed.any { it.minutes != null }) return@withContext parsed
+                }
             }
         }
 
-        // Fallback: query lineDetail directly
+        // 2. Live encrypted lineDetail (full GPS bus list on route + exact travelTime to targetOrder)
         if (route.routeId.isNotBlank()) {
+            val targetOrder = route.serviceType.toIntOrNull() ?: 1
             val lineData = try {
-                fetchLineDetail(cityId, route.routeId, route.dir, route.serviceType.toIntOrNull() ?: 1)
+                fetchLineDetail(cityId, route.routeId, route.dir, targetOrder, force = force)
             } catch (_: Exception) {
                 null
             }
             if (lineData != null) {
-                val byStop = computeLineStopEtas(lineData)
-                byStop[route.stopId]?.let { return@withContext it }
+                val byStop = computeLineStopEtas(lineData, cityId, route.routeId, route.dir)
+                byStop[route.stopId]?.takeIf { it.any { s -> s.minutes != null } }?.let { return@withContext it }
             }
         }
         listOf(EtaSlot(null, false))
@@ -338,7 +707,8 @@ object MainlandBusClient {
                 val (lat, lng) = if (wgsLat != 0.0 && wgsLng != 0.0) {
                     wgsLat to wgsLng
                 } else if (rawLat != 0.0 && rawLng != 0.0) {
-                    gcjToWgs(rawLat, rawLng)
+                    // encryptedLineDetail with gpstype=wgs returns WGS-84 in lat/lng when wgsLat is absent
+                    rawLat to rawLng
                 } else {
                     0.0 to 0.0
                 }
@@ -357,12 +727,18 @@ object MainlandBusClient {
         }.inStopOrder { it.seq }
     }
 
-    /** Batch-computes per-stop ETAs for an entire Shenzhen/Guangzhou bus line in a single API call. */
-    suspend fun routeStopEtas(route: Route, force: Boolean = false): Map<String, List<EtaSlot>> = withContext(Dispatchers.IO) {
+    /** Batch-computes real-time per-stop ETAs for an entire Shenzhen/Guangzhou bus line in ONE API call. */
+    suspend fun routeStopEtas(route: Route, targetOrder: Int = 1, force: Boolean = false): Map<String, List<EtaSlot>> = withContext(Dispatchers.IO) {
         val cityId = route.region.ifBlank { mainlandCityIdForCo(route.co).orEmpty() }
         if (cityId.isBlank() || route.routeId.isBlank()) return@withContext emptyMap()
-        val data = fetchLineDetail(cityId, route.routeId, route.dir, route.serviceType.toIntOrNull() ?: 1, force = force)
-        computeLineStopEtas(data)
+        val data = fetchLineDetail(
+            cityId = cityId,
+            lineId = route.routeId,
+            direction = route.dir,
+            targetOrder = targetOrder.coerceAtLeast(1),
+            force = force,
+        )
+        computeLineStopEtas(data, cityId, route.routeId, route.dir)
     }
 
     suspend fun otherBound(route: Route, lat: Double, lng: Double): BoundHit? = withContext(Dispatchers.IO) {
@@ -412,11 +788,13 @@ object MainlandBusClient {
 
     suspend fun routesAt(stopId: String, co: String): Stop? = withContext(Dispatchers.IO) {
         val cityId = mainlandCityIdForCo(co) ?: return@withContext null
-        val data = fetchStationDetail(cityId, stopId)
+        val data = fetchPhyStationDetail(cityId, stopId)
         val sn = data.optString("sn").trim()
         val linesArr = data.optJSONArray("lines")
         val routes = parseStationLines(linesArr, co, cityId, stopId)
-        val coords = extractStopLatLng(linesArr)
+        val rawLat = data.optDouble("lat", 0.0)
+        val rawLng = data.optDouble("lng", 0.0)
+        val coords = if (rawLat != 0.0 && rawLng != 0.0) rawLat to rawLng else extractStopLatLng(linesArr)
         Stop(
             key = "$co|$stopId",
             co = co,
@@ -436,14 +814,28 @@ object MainlandBusClient {
         if (cityId.isBlank() || co.isBlank() || query.isBlank()) {
             return@withContext SearchBundle(emptyList(), emptyList(), emptyList())
         }
-        val url = "$BASE/basesearch/client/clientSearch.action?$COMMON_QS&cityId=${enc(cityId)}&key=${enc(query)}"
-        val data = getYgkj(url)
+        val data = try {
+            val resp = getSigned(
+                "bus/query!nSearch.action",
+                linkedMapOf(
+                    "cityId" to cityId,
+                    "localCityId" to cityId,
+                    "key" to query,
+                    "supportPhyStn" to "true",
+                ),
+            )
+            resp.optJSONObject("result") ?: resp
+        } catch (_: Exception) {
+            val url = "$BASE/basesearch/client/clientSearch.action?$LEGACY_QS&cityId=${enc(cityId)}&key=${enc(query)}"
+            getLegacyYgkj(url)
+        }
         val linesArr = data.optJSONArray("lines") ?: JSONArray()
         val stationsArr = data.optJSONArray("stations") ?: JSONArray()
 
         val routes = buildList {
             for (i in 0 until linesArr.length()) {
                 val r = linesArr.optJSONObject(i) ?: continue
+                if (r.optInt("subwayV2", 0) == 1 || r.optInt("isSubway", 0) == 1) continue
                 val lineId = r.optString("lineId").trim()
                 val name = r.optString("name").trim()
                 val endSn = r.optString("endSn").trim()
@@ -470,9 +862,14 @@ object MainlandBusClient {
                 val sId = s.optString("sId").trim()
                 val sn = s.optString("sn").trim()
                 if (sId.isBlank() || sn.isBlank()) continue
+                val phy = s.optString("physicalStId").trim()
+                val nameId = s.optString("namesakeStId").trim()
+                if (phy.isNotBlank() || nameId.isNotBlank()) {
+                    stopMetaCache["$cityId|$sId"] = StopMeta(phy, nameId)
+                }
                 val rawLat = s.optDouble("lat", 0.0)
                 val rawLng = s.optDouble("lng", 0.0)
-                val (lat, lng) = if (rawLat != 0.0 && rawLng != 0.0) gcjToWgs(rawLat, rawLng) else 0.0 to 0.0
+                val (lat, lng) = if (rawLat != 0.0 && rawLng != 0.0) rawLat to rawLng else 0.0 to 0.0
                 add(
                     Stop(
                         key = "$co|$sId",
@@ -624,35 +1021,56 @@ object MainlandBusClient {
             val ts = linesArr.optJSONObject(i)?.optJSONObject("targetStation") ?: continue
             val lat = ts.optDouble("lat", 0.0)
             val lng = ts.optDouble("lng", 0.0)
-            if (lat != 0.0 && lng != 0.0) return gcjToWgs(lat, lng)
+            if (lat != 0.0 && lng != 0.0) return lat to lng
         }
         return null
     }
 
-    /** Parses real-time `stnStates` / `stnState` travelTime (seconds) or predicted `preArrivalTime`. */
-    private fun parseItemEtas(item: JSONObject): List<EtaSlot> {
+    /**
+     * Parses real-time `stnStates` / `stnState` (up to 3 buses, calibrating 2nd/3rd bus ETAs from
+     * live GPS `distanceToDest` when Chelaile omits `travelTime` on trailing vehicles) or
+     * predicted `preArrivalTime` / `preStartTime`.
+     */
+    internal fun parseItemEtas(item: JSONObject): List<EtaSlot> {
         val slots = ArrayList<EtaSlot>(3)
-        // 1. Live GPS stnStates array (stationDetail)
         val states = item.optJSONArray("stnStates")
-        if (states != null) {
+        if (states != null && states.length() > 0) {
+            var calibratedSpeedMps = 4.2 // ~15 km/h urban bus average
+            var lastMin = -1
             for (i in 0 until states.length()) {
                 if (slots.size >= 3) break
                 val st = states.optJSONObject(i) ?: continue
                 val sec = st.optInt("travelTime", -1)
-                if (sec >= 0) {
-                    slots.add(EtaSlot(minutes = (sec / 60).coerceAtLeast(0), scheduled = false))
+                val distM = st.optInt("distanceToDest", -1)
+                val stopsRem = st.optInt("value", -1)
+                val mins = when {
+                    sec >= 0 -> {
+                        if (sec >= 30 && distM > 120) {
+                            calibratedSpeedMps = (distM.toDouble() / sec.toDouble()).coerceIn(2.4, 8.5)
+                        }
+                        ((sec + 25) / 60).coerceAtLeast(0)
+                    }
+                    distM >= 0 -> {
+                        val estSec = (distM.toDouble() / calibratedSpeedMps) + (stopsRem.coerceAtLeast(0) * 18.0)
+                        ((estSec + 25.0) / 60.0).roundToInt().coerceIn(0, 120)
+                    }
+                    stopsRem >= 0 -> (stopsRem * 2).coerceIn(0, 90)
+                    else -> null
+                }
+                if (mins != null) {
+                    val monotonic = if (lastMin >= 0) maxOf(mins, lastMin + 1) else mins
+                    lastMin = monotonic
+                    slots.add(EtaSlot(minutes = monotonic, scheduled = false))
                 }
             }
         }
-        // 2. Single live stnState (homePageInfo)
         if (slots.isEmpty()) {
             val st = item.optJSONObject("stnState")
             val sec = st?.optInt("travelTime", -1) ?: -1
             if (sec >= 0) {
-                slots.add(EtaSlot(minutes = (sec / 60).coerceAtLeast(0), scheduled = false))
+                slots.add(EtaSlot(minutes = ((sec + 25) / 60).coerceAtLeast(0), scheduled = false))
             }
         }
-        // 3. Predicted arrival clock time (e.g. "13:46" or "14:22~14:32")
         if (slots.isEmpty()) {
             val pre = item.optString("preArrivalTime")
                 .ifBlank { item.optJSONObject("line")?.optString("preArrivalTime").orEmpty() }
@@ -664,14 +1082,64 @@ object MainlandBusClient {
         return if (slots.isNotEmpty()) slots else listOf(EtaSlot(null, false))
     }
 
-    /** Computes per-stop ETAs along a line from live `buses` positions & `preArrivalTime`. */
-    private fun computeLineStopEtas(data: JSONObject): Map<String, List<EtaSlot>> {
+    /**
+     * Computes live per-stop ETAs along an entire Shenzhen/Guangzhou bus line from:
+     * 1. Exact server-predicted `travels[]` where present.
+     * 2. Live GPS bus positions (`order`, `distanceToSc`, `speed`, `lat`/`lng`) combined with
+     *    cumulative inter-stop distances along `stations[]`.
+     * 3. Scheduled `preArrivalTime` or `preStartTimetableNew.action` fallback when no live buses are en route.
+     */
+    internal fun computeLineStopEtas(
+        data: JSONObject,
+        cityId: String = "",
+        lineId: String = "",
+        direction: String = "0",
+    ): Map<String, List<EtaSlot>> {
         val stations = data.optJSONArray("stations") ?: return emptyMap()
         val buses = data.optJSONArray("buses") ?: JSONArray()
         val targetOrder = data.optInt("targetOrder", 1)
-        val preMinutes = parseClockMinutesUntil(data.optString("preArrivalTime"))
+        val preMinutes = parseClockMinutesUntil(
+            data.optString("preArrivalTime")
+                .ifBlank { data.optJSONObject("line")?.optString("preArrivalTime").orEmpty() },
+        )
 
-        data class BusPos(val order: Int, val travelSecByOrder: Map<Int, Int>)
+        data class StInfo(val sId: String, val order: Int, val lat: Double, val lng: Double, val cumDistM: Double)
+        val stList = ArrayList<StInfo>(stations.length())
+        var cumM = 0.0
+        var prevLat = 0.0
+        var prevLng = 0.0
+        for (i in 0 until stations.length()) {
+            val s = stations.optJSONObject(i) ?: continue
+            val sId = s.optString("sId").trim()
+            if (sId.isBlank()) continue
+            val ord = s.optInt("order", i + 1)
+            val lat = s.optDouble("wgsLat", 0.0).takeIf { it != 0.0 } ?: s.optDouble("lat", 0.0)
+            val lng = s.optDouble("wgsLng", 0.0).takeIf { it != 0.0 } ?: s.optDouble("lng", 0.0)
+            val segM = s.optDouble("distanceToSp", -1.0)
+            if (i > 0) {
+                cumM += when {
+                    segM > 10.0 -> segM
+                    lat != 0.0 && lng != 0.0 && prevLat != 0.0 && prevLng != 0.0 ->
+                        (haversineMeters(prevLat, prevLng, lat, lng) * 1.24).coerceAtLeast(150.0)
+                    else -> 520.0
+                }
+            }
+            if (lat != 0.0 && lng != 0.0) {
+                prevLat = lat
+                prevLng = lng
+            }
+            stList.add(StInfo(sId, ord, lat, lng, cumM))
+        }
+        val stByOrder = stList.associateBy { it.order }
+
+        data class BusPos(
+            val order: Int,
+            val distToNextStopM: Double,
+            val speedMps: Double,
+            val state: Int,
+            val travelSecByOrder: Map<Int, Int>,
+        )
+
         val busList = buildList {
             for (i in 0 until buses.length()) {
                 val b = buses.optJSONObject(i) ?: continue
@@ -687,50 +1155,98 @@ object MainlandBusClient {
                         if (toOrd > 0 && tSec >= 0) travels[toOrd] = tSec
                     }
                 }
-                add(BusPos(ord, travels))
+                val distSc = b.optDouble("distanceToSc", 0.0).coerceAtLeast(0.0)
+                val rawSpd = b.optDouble("speed", 0.0)
+                // Blend live GPS speed with typical urban bus speed (4.6 m/s) for stable multi-stop projection
+                val effSpd = if (rawSpd in 1.5..18.0) (rawSpd * 0.45 + 4.6 * 0.55).coerceIn(2.8, 8.5) else 4.6
+                add(BusPos(ord, distSc, effSpd, b.optInt("state", 0), travels))
             }
         }
 
-        val result = HashMap<String, List<EtaSlot>>(stations.length())
-        for (i in 0 until stations.length()) {
-            val s = stations.optJSONObject(i) ?: continue
-            val sId = s.optString("sId").trim()
-            val ord = s.optInt("order", i + 1)
-            if (sId.isBlank()) continue
+        // If no live GPS buses are currently running on the route, pull next scheduled departures from timetable
+        val scheduledOriginMins = if (busList.isEmpty() && preMinutes == null && cityId.isNotBlank() && lineId.isNotBlank()) {
+            val lineNo = data.optJSONObject("line")?.optString("lineNo").orEmpty()
+            fetchTimetableMinutesUntil(cityId, lineId, lineNo, direction)
+        } else {
+            emptyList()
+        }
+
+        val result = HashMap<String, List<EtaSlot>>(stList.size)
+        for (st in stList) {
+            val ord = st.order
             val liveMins = busList.mapNotNull { bus ->
-                bus.travelSecByOrder[ord]?.let { sec -> (sec / 60).coerceAtLeast(0) }
+                bus.travelSecByOrder[ord]?.let { sec -> ((sec + 25) / 60).coerceAtLeast(0) }
                     ?: if (bus.order in 1..ord) {
                         val stopsAway = ord - bus.order
-                        if (stopsAway == 0) 0 else (stopsAway * 2)
+                        if (stopsAway == 0) {
+                            if (bus.state == 1 || bus.distToNextStopM < 90.0) 0
+                            else ((bus.distToNextStopM / bus.speedMps + 20.0) / 60.0).roundToInt().coerceAtLeast(1)
+                        } else {
+                            val busStopCum = stByOrder[bus.order]?.cumDistM ?: 0.0
+                            val remainingM = (st.cumDistM - busStopCum + bus.distToNextStopM).coerceAtLeast(stopsAway * 220.0)
+                            val dwellSec = stopsAway * 22.0
+                            val sec = remainingM / bus.speedMps + dwellSec
+                            ((sec + 25.0) / 60.0).roundToInt().coerceIn(1, 150)
+                        }
                     } else {
                         null
                     }
             }.sorted().take(3)
+
             val slots = when {
                 liveMins.isNotEmpty() -> liveMins.map { EtaSlot(it, scheduled = false) }
                 preMinutes != null && ord >= targetOrder -> {
-                    val delta = ((ord - targetOrder) * 2).coerceAtLeast(0)
-                    listOf(EtaSlot(minutes = (preMinutes + delta).coerceAtMost(180), scheduled = true))
+                    val baseCum = stByOrder[targetOrder]?.cumDistM ?: 0.0
+                    val extraM = (st.cumDistM - baseCum).coerceAtLeast(0.0)
+                    val extraStops = (ord - targetOrder).coerceAtLeast(0)
+                    val deltaMin = ((extraM / 4.6 + extraStops * 22.0) / 60.0).roundToInt()
+                    listOf(EtaSlot(minutes = (preMinutes + deltaMin).coerceAtMost(180), scheduled = true))
+                }
+                scheduledOriginMins.isNotEmpty() -> {
+                    val travelFromOriginMin = ((st.cumDistM / 4.6 + (ord - 1).coerceAtLeast(0) * 20.0) / 60.0).roundToInt()
+                    scheduledOriginMins.map { dep ->
+                        EtaSlot(minutes = (dep + travelFromOriginMin).coerceAtMost(180), scheduled = true)
+                    }
                 }
                 else -> listOf(EtaSlot(null, false))
             }
-            result[sId] = slots
+            result[st.sId] = slots
         }
         return result
     }
 
-    /** Parses "13:46" or "14:22~14:32" in Asia/Shanghai (UTC+8) into minutes from now. */
-    private fun parseClockMinutesUntil(raw: String?): Int? {
+    private fun parseMinutesOfDay(raw: String?): Int? {
         val text = raw?.trim().orEmpty()
-        if (text.isBlank()) return null
         val match = Regex("""(\d{1,2}):(\d{2})""").find(text) ?: return null
         val hh = match.groupValues[1].toIntOrNull() ?: return null
         val mm = match.groupValues[2].toIntOrNull() ?: return null
-        if (hh !in 0..23 || mm !in 0..59) return null
+        if (hh !in 0..25 || mm !in 0..59) return null
+        return hh * 60 + mm
+    }
+
+    /** Parses "13:46" or "14:22~14:32" in Asia/Shanghai (UTC+8) into minutes from now. */
+    internal fun parseClockMinutesUntil(raw: String?): Int? {
+        val text = raw?.trim().orEmpty()
+        if (text.isBlank()) return null
+        val matches = Regex("""(\d{1,2}):(\d{2})""").findAll(text).toList()
+        if (matches.isEmpty()) return null
+        val targetMin = if (matches.size >= 2) {
+            val m1 = (matches[0].groupValues[1].toIntOrNull() ?: return null) * 60 +
+                (matches[0].groupValues[2].toIntOrNull() ?: return null)
+            val m2 = (matches[1].groupValues[1].toIntOrNull() ?: return null) * 60 +
+                (matches[1].groupValues[2].toIntOrNull() ?: return null)
+            val m2Adj = if (m2 < m1) m2 + 24 * 60 else m2
+            ((m1 + m2Adj) / 2) % (24 * 60)
+        } else {
+            val hh = matches[0].groupValues[1].toIntOrNull() ?: return null
+            val mm = matches[0].groupValues[2].toIntOrNull() ?: return null
+            if (hh !in 0..23 || mm !in 0..59) return null
+            hh * 60 + mm
+        }
         val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"))
         val nowMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        var diff = (hh * 60 + mm) - nowMins
-        if (diff < -12 * 60) diff += 24 * 60 // midnight wrap
+        var diff = targetMin - nowMins
+        if (diff < -12 * 60) diff += 24 * 60
         if (diff < -2 || diff > 180) return null
         return diff.coerceAtLeast(0)
     }
@@ -809,6 +1325,13 @@ class MainlandMetroIndex private constructor(
         return null
     }
 
+    fun lineName(code: String): String {
+        for (city in byRegion.values) {
+            city.lineNames[code]?.let { return it }
+        }
+        return code
+    }
+
     fun transfersAt(code: String, sta: String): List<String> {
         val st = station(sta) ?: return emptyList()
         return st.lines.zip(st.lineNames)
@@ -821,11 +1344,13 @@ class MainlandMetroIndex private constructor(
         val city = byRegion[region] ?: return emptyList()
         val q = query.trim().lowercase()
         if (q.isBlank()) return emptyList()
+        val qSimp = ZhConvert.toSimplified(q)
         return city.stations.filter { st ->
             st.name.lowercase().contains(q) ||
                 st.nameTc.lowercase().contains(q) ||
+                ZhConvert.toSimplified(st.nameTc).lowercase().contains(qSimp) ||
                 st.nameEn.lowercase().contains(q) ||
-                st.lineNames.any { it.lowercase().contains(q) }
+                st.lineNames.any { it.lowercase().contains(q) || ZhConvert.toSimplified(it).lowercase().contains(qSimp) }
         }.take(16).map { st ->
             MtrStop(
                 sta = st.sta,
@@ -953,24 +1478,52 @@ class MainlandMetroIndex private constructor(
     }
 }
 
-
 /**
- * Official per-station first/last train schedule loader for Guangzhou & Shenzhen Metro
- * backed by Amap Subway public info JSON (`4401_info_guangzhou.json` / `4403_info_shenzhen.json`)
- * combined with published line peak/off-peak headways.
- * All departures are explicitly flagged `scheduled = true` so the UI clearly distinguishes
- * timetable-based departures from GPS real-time feeds, and returns empty outside service hours.
+ * Official per-line, per-station, per-direction first/last train schedule engine for
+ * Guangzhou & Shenzhen Metro backed by:
+ * 1. Live Amap Subway official JSON (`4401_info_guangzhou.json` / `4403_info_shenzhen.json`),
+ *    indexed by exact Amap line ID (`ls` matching `metro_seed.json`) so interchange stations
+ *    never mix schedules across lines.
+ * 2. Live Chelaile `subwayV2Lines` data ingested opportunistically from `encryptedHomePage`.
+ * 3. Line-specific published weekday/weekend peak, off-peak, and late-night headways anchored
+ *    directly to each station's official first train departure time.
  */
 object MainlandMetroSchedule {
     private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
-    private data class ServiceWindow(val firstMin: Int, val lastMin: Int)
+    internal data class ServiceWindow(val firstMin: Int, val lastMin: Int)
 
     private val loadedRegions = ConcurrentHashMap<TransitRegion, Boolean>()
-    // Key: "<region>|<normStation>|<normDest>" -> ServiceWindow
+    // Most-specific: "<region>|<lineId>|<normStation>|<normDest>" -> ServiceWindow
+    private val windowsByLineStDest = ConcurrentHashMap<String, ServiceWindow>()
+    // Line-scoped: "<region>|<lineId>|<normStation>" -> ServiceWindow
+    private val windowsByLineSt = ConcurrentHashMap<String, ServiceWindow>()
+    // Cross-line fallback: "<region>|<normStation>|<normDest>" -> ServiceWindow
     private val windowsByStDest = ConcurrentHashMap<String, ServiceWindow>()
-    // Fallback key: "<region>|<normStation>" -> ServiceWindow
+    // Station fallback: "<region>|<normStation>" -> ServiceWindow
     private val windowsBySt = ConcurrentHashMap<String, ServiceWindow>()
+
+    /** Opportunistically ingests live first/last train windows from Chelaile `subwayV2Lines`. */
+    internal fun ingestChelaileSubway(region: TransitRegion, stationName: String, subwayLines: JSONArray?) {
+        if (subwayLines == null || stationName.isBlank()) return
+        val normSt = normKey(stationName)
+        for (i in 0 until subwayLines.length()) {
+            val item = subwayLines.optJSONObject(i) ?: continue
+            val sublines = item.optJSONArray("sublines") ?: continue
+            for (j in 0 until sublines.length()) {
+                val sub = sublines.optJSONObject(j) ?: continue
+                val ft = parseHhMm(sub.optString("firstTime")) ?: continue
+                val lt = parseHhMm(sub.optString("lastTime")) ?: continue
+                val adjLt = if (lt < ft) lt + 24 * 60 else lt
+                val win = ServiceWindow(ft, adjLt)
+                val destName = sub.optString("destName").trim()
+                if (destName.isNotBlank()) {
+                    windowsByStDest.putIfAbsent("${region.name}|$normSt|${normKey(destName)}", win)
+                }
+                windowsBySt.putIfAbsent("${region.name}|$normSt", win)
+            }
+        }
+    }
 
     suspend fun ensureLoaded(region: TransitRegion) = withContext(Dispatchers.IO) {
         if (region != TransitRegion.GZ && region != TransitRegion.SZ) return@withContext
@@ -978,7 +1531,7 @@ object MainlandMetroSchedule {
         val (adcode, slug) = when (region) {
             TransitRegion.GZ -> "4401" to "guangzhou"
             TransitRegion.SZ -> "4403" to "shenzhen"
-            else -> return@withContext
+            TransitRegion.HK -> return@withContext
         }
         try {
             val ts = System.currentTimeMillis()
@@ -1015,10 +1568,18 @@ object MainlandMetroSchedule {
                             val lt = parseHhMm(d.optString("lt")) ?: continue
                             val adjLt = if (lt < ft) lt + 24 * 60 else lt
                             val win = ServiceWindow(ft, adjLt)
+                            val lineId = d.optString("ls").trim()
                             val destId = d.optString("n").trim()
                             val destName = stationIdToName[destId].orEmpty()
-                            if (destName.isNotBlank()) {
-                                windowsByStDest["${region.name}|$normSt|${normKey(destName)}"] = win
+                            val normDest = if (destName.isNotBlank()) normKey(destName) else ""
+                            if (lineId.isNotBlank() && normDest.isNotBlank()) {
+                                windowsByLineStDest["${region.name}|$lineId|$normSt|$normDest"] = win
+                            }
+                            if (lineId.isNotBlank()) {
+                                windowsByLineSt.putIfAbsent("${region.name}|$lineId|$normSt", win)
+                            }
+                            if (normDest.isNotBlank()) {
+                                windowsByStDest["${region.name}|$normSt|$normDest"] = win
                             }
                             windowsBySt.putIfAbsent("${region.name}|$normSt", win)
                         }
@@ -1027,8 +1588,41 @@ object MainlandMetroSchedule {
             }
             loadedRegions[region] = true
         } catch (_: Exception) {
-            // Keep offline fallback active; retry on next refresh if needed.
+            // Keep Chelaile / offline fallback active; retry on next refresh if needed.
         }
+    }
+
+    internal fun seedWindowForTest(
+        region: TransitRegion,
+        lineId: String,
+        stationName: String,
+        destName: String,
+        firstMin: Int,
+        lastMin: Int,
+    ) {
+        val win = ServiceWindow(firstMin, if (lastMin < firstMin) lastMin + 24 * 60 else lastMin)
+        val normSt = normKey(stationName)
+        val normDest = normKey(destName)
+        windowsByLineStDest["${region.name}|$lineId|$normSt|$normDest"] = win
+        windowsByLineSt["${region.name}|$lineId|$normSt"] = win
+    }
+
+    internal fun resolveWindow(
+        region: TransitRegion,
+        lineCode: String,
+        stationName: String,
+        destName: String,
+    ): ServiceWindow {
+        val lineId = lineCode.substringAfter(":", "").trim()
+        val normSt = normKey(stationName)
+        val normDest = normKey(destName)
+        if (lineId.isNotBlank()) {
+            windowsByLineStDest["${region.name}|$lineId|$normSt|$normDest"]?.let { return it }
+            windowsByLineSt["${region.name}|$lineId|$normSt"]?.let { return it }
+        }
+        windowsByStDest["${region.name}|$normSt|$normDest"]?.let { return it }
+        windowsBySt["${region.name}|$normSt"]?.let { return it }
+        return ServiceWindow(firstMin = 6 * 60 + 10, lastMin = 23 * 60 + 15)
     }
 
     fun scheduledMinutes(
@@ -1038,21 +1632,18 @@ object MainlandMetroSchedule {
         stationName: String,
         destName: String,
         stopIndex: Int = 0,
+        calendar: Calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai")),
     ): List<Int> {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"))
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val minute = cal.get(Calendar.MINUTE)
+        val hour = calendar.get(Calendar.HOUR_OF_DAY)
+        val minute = calendar.get(Calendar.MINUTE)
+        val dow = calendar.get(Calendar.DAY_OF_WEEK)
+        val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
         var nowMin = hour * 60 + minute
         // Treat 00:00..01:30 as late-night continuation of previous service day
         if (nowMin < 90) nowMin += 24 * 60
 
-        val normSt = normKey(stationName)
-        val normDest = normKey(destName)
-        val win = windowsByStDest["${region.name}|$normSt|$normDest"]
-            ?: windowsBySt["${region.name}|$normSt"]
-            ?: ServiceWindow(firstMin = 6 * 60 + 10, lastMin = 23 * 60 + 15)
-
-        val headway = headwayMinutes(region, lineCode, lineName, hour, minute)
+        val win = resolveWindow(region, lineCode, stationName, destName)
+        val headway = headwayMinutes(region, lineCode, lineName, hour, minute, isWeekend)
 
         // Before first train (within 90 min of opening)
         if (nowMin < win.firstMin) {
@@ -1063,10 +1654,9 @@ object MainlandMetroSchedule {
         // After last train
         if (nowMin > win.lastMin) return emptyList()
 
-        // Deterministic timetable slot anchored to official first train + station phase
-        val phase = (win.firstMin + (stopIndex.coerceAtLeast(0) * 2) + (normDest.hashCode().and(0x3))) % headway
-        var rem = (phase - (nowMin % headway) + headway) % headway
-        if (rem == 0) rem = 0
+        // Anchor directly to this station's official first train time (win.firstMin)
+        val elapsed = nowMin - win.firstMin
+        val rem = (headway - (elapsed % headway)) % headway
         val out = ArrayList<Int>(3)
         for (k in 0 until 3) {
             val depMin = nowMin + rem + k * headway
@@ -1104,25 +1694,39 @@ object MainlandMetroSchedule {
         return mins.map { EtaSlot(it, scheduled = true) }
     }
 
-    private fun headwayMinutes(region: TransitRegion, lineCode: String, lineName: String, hour: Int, minute: Int): Int {
+    private fun headwayMinutes(
+        region: TransitRegion,
+        lineCode: String,
+        lineName: String,
+        hour: Int,
+        minute: Int,
+        isWeekend: Boolean,
+    ): Int {
         val minsOfDay = hour * 60 + minute
-        val isPeak = (minsOfDay in (7 * 60 + 30)..(9 * 60 + 30)) || (minsOfDay in (17 * 60 + 30)..(19 * 60 + 30))
+        val isPeak = !isWeekend && (
+            (minsOfDay in (7 * 60 + 30)..(9 * 60 + 30)) ||
+                (minsOfDay in (17 * 60 + 30)..(19 * 60 + 30))
+            )
         val isLate = minsOfDay >= 21 * 60 + 30 || minsOfDay < 6 * 60
         val num = Regex("""(\d+)""").find(lineName)?.groupValues?.getOrNull(1)?.toIntOrNull()
         val upper = "$lineCode $lineName".uppercase()
         return when (region) {
             TransitRegion.GZ -> when {
                 upper.contains("APM") -> if (isPeak) 4 else if (isLate) 7 else 5
+                upper.contains("广佛") || upper.contains("廣佛") -> if (isPeak) 4 else if (isLate) 7 else 5
                 num in setOf(1, 2, 3, 5, 8) -> if (isPeak) 3 else if (isLate) 6 else 4
-                num in setOf(4, 6, 7, 9, 11, 13, 18, 21, 22) -> if (isPeak) 4 else if (isLate) 8 else 6
+                num in setOf(4, 6, 7, 9, 11, 13) -> if (isPeak) 4 else if (isLate) 8 else 6
+                num in setOf(14, 18, 21, 22) -> if (isPeak) 5 else if (isLate) 9 else 7
                 else -> if (isPeak) 5 else if (isLate) 9 else 7
             }
             TransitRegion.SZ -> when {
+                upper.contains("云巴") || upper.contains("雲巴") -> if (isPeak) 6 else if (isLate) 10 else 8
                 num in setOf(1, 3, 4, 5) -> if (isPeak) 3 else if (isLate) 6 else 4
                 num in setOf(2, 7, 8, 9, 10, 11, 12, 14) -> if (isPeak) 4 else if (isLate) 7 else 5
+                num in setOf(6, 13, 16, 20) -> if (isPeak) 5 else if (isLate) 8 else 6
                 else -> if (isPeak) 5 else if (isLate) 8 else 6
             }
-            else -> 5
+            TransitRegion.HK -> 4
         }
     }
 

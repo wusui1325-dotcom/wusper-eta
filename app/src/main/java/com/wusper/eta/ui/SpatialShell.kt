@@ -144,7 +144,7 @@ internal fun SpatialMainShell(model: AppModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+            .then(if (!theme.isGlass && !Ink.isStandard && !Ink.isEditorialPaper) Modifier.background(theme.canvas) else Modifier),
     ) {
         AnimatedContent(
             targetState = bodyStage,

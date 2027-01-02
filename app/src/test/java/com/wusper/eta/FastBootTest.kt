@@ -59,6 +59,43 @@ class FastBootTest {
     }
 
     @Test
+    fun bootMetaEditorialAndAccessibilityFlagsRoundtrip() {
+        val original = BootMeta(
+            langCode = BootMeta.LANG_HANT,
+            designStyleOrd = BootMeta.STYLE_EDITORIAL_PAPER,
+            colorThemeOrd = BootMeta.THEME_MONO,
+            liquidBgModeOrd = BootMeta.BG_NONE,
+            uiReorg = true,
+            onboardingDone = true,
+            largeText = true,
+            highContrast = true,
+            reduceMotion = false,
+            lastTabOrd = BootMeta.TAB_BUS,
+            customBgVersion = 0L,
+            hasCustomBg = false,
+            lastCustomBgDark = false,
+            validFromDisk = true,
+            boldText = true,
+            largeTouch = true,
+            voiceAnnounce = true,
+            hapticFeedback = false,
+            colorVisionOrd = BootMeta.COLOR_VISION_RED_GREEN,
+        )
+        val bytes = original.encode()
+        assertEquals(24, bytes.size)
+
+        val decoded = BootMeta.decode(bytes)
+        assertNotNull(decoded)
+        assertEquals(original, decoded)
+        assertTrue(decoded!!.isEditorialPaper)
+        assertTrue(decoded.boldText)
+        assertTrue(decoded.largeTouch)
+        assertTrue(decoded.voiceAnnounce)
+        assertFalse(decoded.hapticFeedback)
+        assertEquals(BootMeta.COLOR_VISION_RED_GREEN, decoded.colorVisionOrd)
+    }
+
+    @Test
     fun homeFrameBinaryRoundtripAndLocalizedFallback() {
         val frame = HomeFrame(
             langCode = BootMeta.LANG_HANT,

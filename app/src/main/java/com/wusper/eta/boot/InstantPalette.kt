@@ -36,6 +36,9 @@ object InstantPalette {
         if (meta.isLiquidGlass) {
             return if (barDark) 0xFF0E1016.toInt() else 0xFFECECEE.toInt()
         }
+        if (meta.isEditorialPaper && meta.colorThemeOrd == BootMeta.THEME_MONO) {
+            return if (nightMode) 0xFF151412.toInt() else 0xFFF7F3EB.toInt()
+        }
         if (meta.uiReorg && !meta.isStandard) {
             return if (barDark) 0xFF0A0C12.toInt() else 0xFFF2F4F8.toInt()
         }
@@ -92,6 +95,56 @@ object InstantPalette {
                     gridLine = 0x14000000,
                     lineWidthDp = 0.85f,
                     cardRadiusDp = 26f,
+                )
+            }
+        }
+
+        if (meta.isEditorialPaper && meta.colorThemeOrd == BootMeta.THEME_MONO) {
+            return if (dark) {
+                InstantColors(
+                    isDark = true,
+                    isGlass = false,
+                    stage = 0xFF151412.toInt(),
+                    paper = 0xFF151412.toInt(),
+                    ink = 0xFFEFEAE0.toInt(),
+                    inkSecondary = if (meta.highContrast) 0xFFEFEAE0.toInt() else 0xFFA8A092.toInt(),
+                    accent = 0xFFD87A6A.toInt(),
+                    onAccent = 0xFF151412.toInt(),
+                    accentSoft = 0xFF2B2420.toInt(),
+                    cardBg = 0xFF201E1B.toInt(),
+                    chromeBg = 0xFF1C1A17.toInt(),
+                    wellBg = 0xFF2A2723.toInt(),
+                    line = if (meta.highContrast) 0xFFEFEAE0.toInt() else 0xFF3A352E.toInt(),
+                    rimLight = 0xFF3A352E.toInt(),
+                    barBg = 0xFF1A1815.toInt(),
+                    barInk = 0xFFEFEAE0.toInt(),
+                    liveGreen = 0xFF5FA681.toInt(),
+                    gridLine = 0x00000000,
+                    lineWidthDp = if (meta.highContrast) 1.75f else 1f,
+                    cardRadiusDp = 8f,
+                )
+            } else {
+                InstantColors(
+                    isDark = false,
+                    isGlass = false,
+                    stage = 0xFFF7F3EB.toInt(),
+                    paper = 0xFFF7F3EB.toInt(),
+                    ink = 0xFF191714.toInt(),
+                    inkSecondary = if (meta.highContrast) 0xFF191714.toInt() else 0xFF635B4E.toInt(),
+                    accent = 0xFFB83B2A.toInt(),
+                    onAccent = 0xFFFDFBF6.toInt(),
+                    accentSoft = 0xFFECE2D4.toInt(),
+                    cardBg = 0xFFFDFBF6.toInt(),
+                    chromeBg = 0xFFF3ECE0.toInt(),
+                    wellBg = 0xFFEAE2D3.toInt(),
+                    line = if (meta.highContrast) 0xFF191714.toInt() else 0xFFD4C9B6.toInt(),
+                    rimLight = 0xFFD4C9B6.toInt(),
+                    barBg = 0xFFF3ECE0.toInt(),
+                    barInk = 0xFF191714.toInt(),
+                    liveGreen = 0xFF1F6F50.toInt(),
+                    gridLine = 0x00000000,
+                    lineWidthDp = if (meta.highContrast) 1.75f else 1f,
+                    cardRadiusDp = 8f,
                 )
             }
         }

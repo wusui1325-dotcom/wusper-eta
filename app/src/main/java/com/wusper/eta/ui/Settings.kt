@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,12 +45,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,9 +71,12 @@ import com.wusper.eta.MainActivity
 import com.wusper.eta.R
 import com.wusper.eta.data.AppModel
 import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.ColorVisionMode
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.Help
 import com.wusper.eta.data.LiquidBgMode
+import com.wusper.eta.data.TransitHaptics
+import com.wusper.eta.data.TransitSpeech
 import com.wusper.eta.data.UiPrefs
 
 private object SettingsRoute {
@@ -201,6 +212,7 @@ private fun SettingsHubPage(
         DesignStyle.SimpleElder -> stringResource(R.string.design_elder)
         DesignStyle.Material -> stringResource(R.string.design_material)
         DesignStyle.LiquidGlass -> stringResource(R.string.design_liquid_glass)
+        DesignStyle.EditorialPaper -> stringResource(R.string.design_editorial_paper)
     }
     val themeLabel = if (isGlass) {
         stringResource(R.string.design_liquid_glass)
@@ -224,7 +236,12 @@ private fun SettingsHubPage(
     }
     val a11yActive = buildList {
         if (Ink.textScale > 1f) add(stringResource(R.string.a11y_large))
+        if (Ink.boldText) add(stringResource(R.string.a11y_bold))
         if (Ink.highContrast) add(stringResource(R.string.a11y_contrast))
+        if (Ink.colorVisionMode == ColorVisionMode.RedGreen) add(stringResource(R.string.a11y_cv_red_green))
+        if (Ink.colorVisionMode == ColorVisionMode.BlueYellow) add(stringResource(R.string.a11y_cv_blue_yellow))
+        if (Ink.voiceAnnounce) add(stringResource(R.string.a11y_voice))
+        if (Ink.largeTouch) add(stringResource(R.string.a11y_large_touch))
         if (Ink.reduceMotion) add(stringResource(R.string.a11y_motion))
     }
     val a11ySummary = if (a11yActive.isEmpty()) stringResource(R.string.settings_a11y_default) else a11yActive.joinToString(" · ")
@@ -458,6 +475,77 @@ private fun AppearanceSubPage(
                         trailing = null,
                         grouped = isGlass,
                     ) { DesignGate.request(context, DesignStyle.LiquidGlass) }
+                    if (isGlass) SettingsInsetDivider()
+                    StreamlinedRowButton(
+                        icon = Glyphs.editorialPaper,
+                        label = stringResource(R.string.design_editorial_paper),
+                        selected = Ink.designStyle == DesignStyle.EditorialPaper,
+                        trailing = null,
+                        grouped = isGlass,
+                    ) { DesignGate.request(context, DesignStyle.EditorialPaper) }
+                }
+            }
+        }
+
+        item(key = "sub-editorial-preview") {
+            val selectedEditorial = Ink.designStyle == DesignStyle.EditorialPaper
+            val shape = RoundedCornerShape(if (isGlass) 22.dp else 14.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
+                    .clip(shape)
+                    .border(
+                        width = if (selectedEditorial) 1.5.dp else 0.85.dp,
+                        color = if (selectedEditorial) Ink.accent else Ink.line,
+                        shape = shape,
+                    )
+                    .clickable {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        DesignGate.request(context, DesignStyle.EditorialPaper)
+                    },
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.illu_editorial_preview),
+                    contentDescription = stringResource(R.string.design_editorial_paper),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.08f),
+                                    Color.Black.copy(alpha = 0.68f),
+                                ),
+                            ),
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    BasicText(
+                        text = stringResource(R.string.design_editorial_paper),
+                        style = Ink.title.copy(
+                            color = Color.White,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(
+                        text = stringResource(R.string.design_editorial_paper_sub),
+                        style = Ink.meta.copy(color = Color.White.copy(alpha = 0.88f)),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -661,10 +749,11 @@ private fun AccessibilitySubPage(
     isGlass: Boolean,
     contentPadding: PaddingValues,
 ) {
+    val sampleSpeech = stringResource(R.string.a11y_voice_sample)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(if (isGlass) 14.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isGlass) 14.dp else 12.dp),
     ) {
         item(key = "sub-header-a11y") {
             SettingsSubHeader(
@@ -673,9 +762,64 @@ private fun AccessibilitySubPage(
             )
         }
 
-        item(key = "sub-a11y-list") {
+        item(key = "sub-a11y-banner") {
+            val shape = RoundedCornerShape(if (isGlass) 24.dp else 14.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clip(shape)
+                    .border(
+                        width = if (Ink.highContrast) 1.5.dp else 0.85.dp,
+                        color = if (isGlass) LocalLiquidGlassPalette.current.border else Ink.line,
+                        shape = shape,
+                    )
+                    .semantics(mergeDescendants = true) { heading() },
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.illu_a11y_banner),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.08f),
+                                    Color.Black.copy(alpha = 0.72f),
+                                ),
+                            ),
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    BasicText(
+                        text = stringResource(R.string.a11y_banner_title),
+                        style = Ink.title.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    BasicText(
+                        text = stringResource(R.string.a11y_banner_sub),
+                        style = Ink.meta.copy(color = Color.White.copy(alpha = 0.90f)),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        item(key = "sub-a11y-vision") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(Glyphs.a11y, stringResource(R.string.a11y)) { model.help = Help.A11y }
+                SectionLabel(Glyphs.a11y, stringResource(R.string.a11y_group_vision)) { model.help = Help.A11y }
                 SettingsGroupContainer(grouped = isGlass) {
                     StreamlinedRowButton(
                         icon = Glyphs.largeType,
@@ -684,7 +828,22 @@ private fun AccessibilitySubPage(
                         trailing = null,
                         toggle = true,
                         grouped = isGlass,
-                    ) { UiPrefs.setLargeText(context, Ink.textScale <= 1f) }
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setLargeText(context, Ink.textScale <= 1f)
+                    }
+                    if (isGlass) SettingsInsetDivider()
+                    StreamlinedRowButton(
+                        icon = Glyphs.boldType,
+                        label = stringResource(R.string.a11y_bold),
+                        selected = Ink.boldText,
+                        trailing = null,
+                        toggle = true,
+                        grouped = isGlass,
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setBoldText(context, !Ink.boldText)
+                    }
                     if (isGlass) SettingsInsetDivider()
                     StreamlinedRowButton(
                         icon = Glyphs.contrast,
@@ -693,7 +852,115 @@ private fun AccessibilitySubPage(
                         trailing = null,
                         toggle = true,
                         grouped = isGlass,
-                    ) { UiPrefs.setHighContrast(context, !Ink.highContrast) }
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setHighContrast(context, !Ink.highContrast)
+                    }
+                }
+            }
+        }
+
+        item(key = "sub-a11y-color-vision") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(Glyphs.colorVision, stringResource(R.string.a11y_color_vision), null)
+                SettingsGroupContainer(grouped = isGlass) {
+                    StreamlinedRowButton(
+                        icon = Glyphs.colorVision,
+                        label = stringResource(R.string.a11y_cv_standard),
+                        selected = Ink.colorVisionMode == ColorVisionMode.Standard,
+                        trailing = null,
+                        grouped = isGlass,
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setColorVisionMode(context, ColorVisionMode.Standard)
+                    }
+                    if (isGlass) SettingsInsetDivider()
+                    StreamlinedRowButton(
+                        icon = Glyphs.colorVision,
+                        label = stringResource(R.string.a11y_cv_red_green),
+                        selected = Ink.colorVisionMode == ColorVisionMode.RedGreen,
+                        trailing = null,
+                        grouped = isGlass,
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setColorVisionMode(context, ColorVisionMode.RedGreen)
+                    }
+                    if (isGlass) SettingsInsetDivider()
+                    StreamlinedRowButton(
+                        icon = Glyphs.colorVision,
+                        label = stringResource(R.string.a11y_cv_blue_yellow),
+                        selected = Ink.colorVisionMode == ColorVisionMode.BlueYellow,
+                        trailing = null,
+                        grouped = isGlass,
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setColorVisionMode(context, ColorVisionMode.BlueYellow)
+                    }
+                }
+            }
+        }
+
+        item(key = "sub-a11y-audio") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(Glyphs.voice, stringResource(R.string.a11y_group_audio), null)
+                SettingsGroupContainer(grouped = isGlass) {
+                    StreamlinedRowButton(
+                        icon = Glyphs.voice,
+                        label = stringResource(R.string.a11y_voice),
+                        selected = Ink.voiceAnnounce,
+                        trailing = null,
+                        toggle = true,
+                        grouped = isGlass,
+                    ) {
+                        val next = !Ink.voiceAnnounce
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setVoiceAnnounce(context, next)
+                        if (next) TransitSpeech.speak(context, sampleSpeech, Ink.lang)
+                        else TransitSpeech.stop()
+                    }
+                    if (isGlass) SettingsInsetDivider()
+                    StreamlinedRowButton(
+                        icon = Glyphs.go,
+                        label = stringResource(R.string.a11y_voice_test),
+                        selected = false,
+                        trailing = null,
+                        grouped = isGlass,
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        TransitSpeech.speak(context, sampleSpeech, Ink.lang)
+                    }
+                    if (isGlass) SettingsInsetDivider()
+                    StreamlinedRowButton(
+                        icon = Glyphs.haptic,
+                        label = stringResource(R.string.a11y_haptic),
+                        selected = Ink.hapticFeedback,
+                        trailing = null,
+                        toggle = true,
+                        grouped = isGlass,
+                    ) {
+                        val next = !Ink.hapticFeedback
+                        UiPrefs.setHapticFeedback(context, next)
+                        if (next) TransitHaptics.strong(context, true)
+                    }
+                }
+            }
+        }
+
+        item(key = "sub-a11y-motor") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(Glyphs.touchTarget, stringResource(R.string.a11y_group_motor), null)
+                SettingsGroupContainer(grouped = isGlass) {
+                    StreamlinedRowButton(
+                        icon = Glyphs.touchTarget,
+                        label = stringResource(R.string.a11y_large_touch),
+                        selected = Ink.largeTouch,
+                        trailing = null,
+                        toggle = true,
+                        grouped = isGlass,
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setLargeTouch(context, !Ink.largeTouch)
+                    }
                     if (isGlass) SettingsInsetDivider()
                     StreamlinedRowButton(
                         icon = Glyphs.still,
@@ -702,7 +969,10 @@ private fun AccessibilitySubPage(
                         trailing = null,
                         toggle = true,
                         grouped = isGlass,
-                    ) { UiPrefs.setReduceMotion(context, !Ink.reduceMotion) }
+                    ) {
+                        TransitHaptics.confirm(context, Ink.hapticFeedback)
+                        UiPrefs.setReduceMotion(context, !Ink.reduceMotion)
+                    }
                 }
             }
         }

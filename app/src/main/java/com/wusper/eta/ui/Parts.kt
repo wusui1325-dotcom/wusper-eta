@@ -100,6 +100,7 @@ import com.onemorethink.liquidglass.engine.GlassMaterial
 import com.onemorethink.liquidglass.engine.GlassStyles
 import com.onemorethink.liquidglass.engine.LocalGlassBackdrop
 import com.wusper.eta.data.ColorTheme
+import com.wusper.eta.data.ColorVisionMode
 import com.wusper.eta.data.DesignStyle
 import com.wusper.eta.data.LiquidBgMode
 import com.wusper.eta.data.EtaSlot
@@ -110,6 +111,7 @@ import com.wusper.eta.boot.InstantHomeView
 import kotlinx.coroutines.delay
 
 internal val PillShape = RoundedCornerShape(999.dp)
+internal val CardShape8 = RoundedCornerShape(8.dp)
 internal val CardShape16 = RoundedCornerShape(16.dp)
 internal val CardShape18 = RoundedCornerShape(18.dp)
 internal val CardShape20 = RoundedCornerShape(20.dp)
@@ -121,6 +123,11 @@ object Ink {
     var textScale by mutableStateOf(1f)
     var highContrast by mutableStateOf(false)
     var reduceMotion by mutableStateOf(false)
+    var boldText by mutableStateOf(false)
+    var largeTouch by mutableStateOf(false)
+    var voiceAnnounce by mutableStateOf(false)
+    var hapticFeedback by mutableStateOf(true)
+    var colorVisionMode by mutableStateOf(ColorVisionMode.Standard)
     var liquidBgMode by mutableStateOf(LiquidBgMode.Random)
     var liquidBgCustomVersion by mutableLongStateOf(0L)
     val sessionRandomBgIndex: Int get() = com.wusper.eta.boot.FastBoot.sessionRandomBgIndex
@@ -130,14 +137,30 @@ object Ink {
     var lang by mutableStateOf(UiPrefs.HANT)
     var materialScheme by mutableStateOf<ColorScheme?>(null)
     private val sans = FontFamily.SansSerif
+    private val serif = FontFamily.Serif
 
     val isStandard: Boolean get() = designStyle == DesignStyle.Standard
     val isFrameless: Boolean get() = designStyle == DesignStyle.Frameless
     val isElder: Boolean get() = designStyle == DesignStyle.SimpleElder
     val isMaterial: Boolean get() = designStyle == DesignStyle.Material
     val isLiquidGlass: Boolean get() = designStyle == DesignStyle.LiquidGlass
+    val isEditorialPaper: Boolean get() = designStyle == DesignStyle.EditorialPaper
     val effectiveScale: Float
         get() = if (designStyle == DesignStyle.SimpleElder) maxOf(textScale, 1.48f) else textScale
+    val minTouchSize: Dp
+        get() = if (largeTouch || isElder) 52.dp else 44.dp
+    val displayFontFamily: FontFamily
+        get() = if (isEditorialPaper) serif else sans
+
+    private fun boostWeight(base: FontWeight, bold: Boolean): FontWeight {
+        if (!bold) return base
+        return when {
+            base.weight < FontWeight.Medium.weight -> FontWeight.Medium
+            base.weight < FontWeight.SemiBold.weight -> FontWeight.SemiBold
+            base.weight < FontWeight.Bold.weight -> FontWeight.Bold
+            else -> FontWeight.ExtraBold
+        }
+    }
 
     private class Type(
         val night: Boolean,
@@ -145,42 +168,67 @@ object Ink {
         val scale: Float,
         val theme: ColorTheme,
         val style: DesignStyle,
+        val bold: Boolean,
     ) {
         private val isGlass = style == DesignStyle.LiquidGlass
-        val paper: Color = if (isGlass) LiquidGlassTokens.paper(night) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFF0A0A0B) else Color(0xFFFFFFFF)
-            ColorTheme.YellowPurple -> if (night) Color(0xFF150E24) else Color(0xFFFFFDF5)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF000000) else Color(0xFFFFFFFF)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF111326) else Color(0xFFF7F6FF)
+        private val isEditorial = style == DesignStyle.EditorialPaper
+        private val isEditorialMono = isEditorial && theme == ColorTheme.Mono
+        val paper: Color = when {
+            isGlass -> LiquidGlassTokens.paper(night)
+            isEditorialMono -> if (night) Color(0xFF151412) else Color(0xFFF7F3EB)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF0A0A0B) else Color(0xFFFFFFFF)
+                ColorTheme.YellowPurple -> if (night) Color(0xFF150E24) else Color(0xFFFFFDF5)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF000000) else Color(0xFFFFFFFF)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF111326) else Color(0xFFF7F6FF)
+            }
         }
-        val black: Color = if (isGlass) LiquidGlassTokens.text(night) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
-            ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF32185E)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFFF2F3F5) else Color(0xFF1F1F1F)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFE6E8FF) else Color(0xFF272A57)
+        val black: Color = when {
+            isGlass -> LiquidGlassTokens.text(night)
+            isEditorialMono -> if (night) Color(0xFFEFEAE0) else Color(0xFF191714)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
+                ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF32185E)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFFF2F3F5) else Color(0xFF1F1F1F)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFE6E8FF) else Color(0xFF272A57)
+            }
         }
-        val accent: Color = if (isGlass) LiquidGlassPalettes.forTheme(night).brand else when (theme) {
-            ColorTheme.Mono -> black
-            ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF5623A8)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF969FFF) else Color(0xFF5B66E0)
+        val accent: Color = when {
+            isGlass -> LiquidGlassPalettes.forTheme(night).brand
+            isEditorialMono -> if (night) Color(0xFFD87A6A) else Color(0xFFB83B2A)
+            else -> when (theme) {
+                ColorTheme.Mono -> black
+                ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF5623A8)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF969FFF) else Color(0xFF5B66E0)
+            }
         }
-        val onAccent: Color = if (isGlass) Color.White else when (theme) {
-            ColorTheme.Mono -> paper
-            ColorTheme.YellowPurple -> if (night) Color(0xFF1A0F2E) else Color(0xFFFFF5CC)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF07152E) else Color(0xFFFFFFFF)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF10132A) else Color(0xFFFFFFFF)
+        val onAccent: Color = when {
+            isGlass -> Color.White
+            isEditorialMono -> if (night) Color(0xFF151412) else Color(0xFFFDFBF6)
+            else -> when (theme) {
+                ColorTheme.Mono -> paper
+                ColorTheme.YellowPurple -> if (night) Color(0xFF1A0F2E) else Color(0xFFFFF5CC)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF07152E) else Color(0xFFFFFFFF)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF10132A) else Color(0xFFFFFFFF)
+            }
         }
-        val accentSoft: Color = if (isGlass) LiquidGlassPalettes.forTheme(night).brand.copy(alpha = if (night) 0.24f else 0.16f) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFF222228) else Color(0xFFECECF1)
-            ColorTheme.YellowPurple -> if (night) Color(0xFF382661) else Color(0xFFFFF0B8)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF2A2F5C) else Color(0xFFE2E5FF)
+        val accentSoft: Color = when {
+            isGlass -> LiquidGlassPalettes.forTheme(night).brand.copy(alpha = if (night) 0.24f else 0.16f)
+            isEditorialMono -> if (night) Color(0xFF2B2420) else Color(0xFFECE2D4)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF222228) else Color(0xFFECECF1)
+                ColorTheme.YellowPurple -> if (night) Color(0xFF382661) else Color(0xFFFFF0B8)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF192967) else Color(0xFFDBF1FF)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF2A2F5C) else Color(0xFFE2E5FF)
+            }
         }
         val mute: Color = if (contrast || style == DesignStyle.SimpleElder) {
             black.copy(alpha = 0.82f)
         } else if (isGlass) {
             LiquidGlassTokens.textMuted(night)
+        } else if (isEditorialMono) {
+            if (night) Color(0xFFA8A092) else Color(0xFF635B4E)
         } else {
             when (theme) {
                 ColorTheme.Mono -> if (night) Color(0xFF9A9AA1) else Color(0xFF6B6B72)
@@ -195,6 +243,8 @@ object Ink {
             Color.Transparent
         } else if (isGlass) {
             LiquidGlassTokens.rimMid(night)
+        } else if (isEditorialMono) {
+            if (night) Color(0xFF3A352E) else Color(0xFFD4C9B6)
         } else {
             when (theme) {
                 ColorTheme.Mono -> if (night) Color(0xFF26262A) else Color(0xFFE5E5EA)
@@ -203,55 +253,73 @@ object Ink {
                 ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF292D52) else Color(0xFFDCDCF7)
             }
         }
-        val wash: Color = if (isGlass) LiquidGlassTokens.frostCenter(night) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFF16161A) else if (style == DesignStyle.Frameless || style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFF6F6F8)
-            ColorTheme.YellowPurple -> if (night) Color(0xFF211738) else Color(0xFFFFF5D1)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF0E0F12) else Color(0xFFF7F8FA)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF1A1D38) else Color(0xFFEEF0FF)
+        val wash: Color = when {
+            isGlass -> LiquidGlassTokens.frostCenter(night)
+            isEditorialMono -> if (night) Color(0xFF201E1B) else Color(0xFFFDFBF6)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF16161A) else if (style == DesignStyle.Frameless || style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFF6F6F8)
+                ColorTheme.YellowPurple -> if (night) Color(0xFF211738) else Color(0xFFFFF5D1)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF0E0F12) else Color(0xFFF7F8FA)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF1A1D38) else Color(0xFFEEF0FF)
+            }
         }
-        val surface: Color = if (isGlass) LiquidGlassTokens.surfacePressed(night) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFF212127) else Color(0xFFECECF1)
-            ColorTheme.YellowPurple -> if (night) Color(0xFF2F2150) else Color(0xFFF7E5AD)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF17181B) else Color(0xFFF1F3F6)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF25294D) else Color(0xFFDFE3FF)
+        val surface: Color = when {
+            isGlass -> LiquidGlassTokens.surfacePressed(night)
+            isEditorialMono -> if (night) Color(0xFF2A2723) else Color(0xFFEAE2D3)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF212127) else Color(0xFFECECF1)
+                ColorTheme.YellowPurple -> if (night) Color(0xFF2F2150) else Color(0xFFF7E5AD)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF17181B) else Color(0xFFF1F3F6)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF25294D) else Color(0xFFDFE3FF)
+            }
         }
-        val bar: Color = if (isGlass) LiquidGlassTokens.bar(night) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFF131316) else if (style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFFFFFFF)
-            ColorTheme.YellowPurple -> if (night) Color(0xFF1C1330) else Color(0xFFFFF8DF)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFF0C0D0F) else Color(0xFFF4F6F9)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF161933) else Color(0xFFF0F2FF)
+        val bar: Color = when {
+            isGlass -> LiquidGlassTokens.bar(night)
+            isEditorialMono -> if (night) Color(0xFF1A1815) else Color(0xFFF3ECE0)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFF131316) else if (style == DesignStyle.Material) Color(0xFFF3F3F7) else Color(0xFFFFFFFF)
+                ColorTheme.YellowPurple -> if (night) Color(0xFF1C1330) else Color(0xFFFFF8DF)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFF0C0D0F) else Color(0xFFF4F6F9)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFF161933) else Color(0xFFF0F2FF)
+            }
         }
-        val barInk: Color = if (isGlass) LiquidGlassTokens.barInk(night) else when (theme) {
-            ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
-            ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF4A1F8A)
-            ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
-            ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFB5BCFF) else Color(0xFF474FA8)
+        val barInk: Color = when {
+            isGlass -> LiquidGlassTokens.barInk(night)
+            isEditorialMono -> if (night) Color(0xFFEFEAE0) else Color(0xFF191714)
+            else -> when (theme) {
+                ColorTheme.Mono -> if (night) Color(0xFFFFFFFF) else Color(0xFF0A0A0B)
+                ColorTheme.YellowPurple -> if (night) Color(0xFFFFD54F) else Color(0xFF4A1F8A)
+                ColorTheme.GoogleAiEra -> if (night) Color(0xFFB8D2FF) else Color(0xFF0A4B78)
+                ColorTheme.DreamyVioletBlue -> if (night) Color(0xFFB5BCFF) else Color(0xFF474FA8)
+            }
         }
         val s = if (style == DesignStyle.SimpleElder) maxOf(scale, 1.48f) else scale
-        private val isGai = !isGlass && theme == ColorTheme.GoogleAiEra
-        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = if (isGai) FontWeight.Medium else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.2).sp else 0.2.sp)
-        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.30f else 1f)).sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.SemiBold, fontFamily = sans, letterSpacing = if (isGai) (-0.38).sp else (-0.2).sp)
-        val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.26f else 1f)).sp, fontWeight = FontWeight.Normal, fontFamily = sans)
-        val display = TextStyle(color = black, fontSize = 28.sp, fontWeight = if (isGai) FontWeight.Normal else FontWeight.Bold, fontFamily = sans, letterSpacing = if (isGai) (-0.75).sp else (-0.6).sp)
-        val route = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
-        val minute = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
-        val arrivalRoute = TextStyle(color = black, fontSize = (24f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp)
-        val arrivalBound = TextStyle(color = black, fontSize = (16f * s).sp, fontWeight = if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium, fontFamily = sans)
-        val stopLine = TextStyle(color = black, fontSize = (17f * s).sp, fontFamily = sans)
-        val stopEta = TextStyle(color = black, fontSize = (17f * s).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans, fontFeatureSettings = "tnum")
-        val arrivalStop = TextStyle(color = mute, fontSize = (14f * s).sp, fontFamily = sans)
-        val arrivalEta = TextStyle(color = black, fontSize = (23f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
-        val meta = TextStyle(color = mute, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.28f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans, fontFeatureSettings = "tnum")
-        val small = TextStyle(color = black, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.26f else 1f)).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
-        val detailTitle = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, letterSpacing = (-0.2).sp)
-        val detailStop = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium, fontFamily = sans)
-        val detailEta = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = FontWeight.Bold, fontFamily = sans, fontFeatureSettings = "tnum")
-        val detailMeta = TextStyle(color = mute, fontSize = (14f * s).sp, fontFamily = sans)
-        val toolLabel = TextStyle(color = black, fontSize = (11.5f * s).sp, fontWeight = FontWeight.Medium, fontFamily = sans)
-        val toolLabelOn = TextStyle(color = onAccent, fontSize = (11.5f * s).sp, fontWeight = FontWeight.SemiBold, fontFamily = sans)
+        private val isGai = !isGlass && !isEditorial && theme == ColorTheme.GoogleAiEra
+        private val headingFam = if (isEditorial) serif else sans
+        private fun w(base: FontWeight): FontWeight = boostWeight(base, bold)
+        val word = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = w(if (isGai) FontWeight.Medium else FontWeight.SemiBold), fontFamily = sans, letterSpacing = if (isGai) (-0.2).sp else 0.2.sp)
+        val title = TextStyle(color = black, fontSize = (16f * (if (style == DesignStyle.SimpleElder) 1.30f else 1f)).sp, fontWeight = w(if (isGai) FontWeight.Normal else FontWeight.SemiBold), fontFamily = headingFam, letterSpacing = if (isEditorial) 0.1.sp else if (isGai) (-0.38).sp else (-0.2).sp)
+        val body = TextStyle(color = black, fontSize = (15f * (if (style == DesignStyle.SimpleElder) 1.26f else 1f)).sp, fontWeight = w(FontWeight.Normal), fontFamily = sans)
+        val display = TextStyle(color = black, fontSize = 28.sp, fontWeight = w(if (isGai) FontWeight.Normal else FontWeight.Bold), fontFamily = headingFam, letterSpacing = if (isEditorial) (-0.2).sp else if (isGai) (-0.75).sp else (-0.6).sp)
+        val route = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = w(FontWeight.Bold), fontFamily = headingFam, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
+        val minute = TextStyle(color = black, fontSize = (19f * (if (style == DesignStyle.SimpleElder) 1.25f else 1f)).sp, fontWeight = w(FontWeight.SemiBold), fontFamily = headingFam, fontFeatureSettings = "tnum")
+        val arrivalRoute = TextStyle(color = black, fontSize = (24f * s).sp, fontWeight = w(FontWeight.Bold), fontFamily = headingFam, fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp)
+        val arrivalBound = TextStyle(color = black, fontSize = (16f * s).sp, fontWeight = w(if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium), fontFamily = sans)
+        val stopLine = TextStyle(color = black, fontSize = (17f * s).sp, fontWeight = w(FontWeight.Normal), fontFamily = sans)
+        val stopEta = TextStyle(color = black, fontSize = (17f * s).sp, fontWeight = w(FontWeight.SemiBold), fontFamily = headingFam, fontFeatureSettings = "tnum")
+        val arrivalStop = TextStyle(color = mute, fontSize = (14f * s).sp, fontWeight = w(FontWeight.Normal), fontFamily = sans)
+        val arrivalEta = TextStyle(color = black, fontSize = (23f * s).sp, fontWeight = w(FontWeight.Bold), fontFamily = headingFam, fontFeatureSettings = "tnum", letterSpacing = (-0.3).sp)
+        val meta = TextStyle(color = mute, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.28f else 1f)).sp, fontWeight = w(FontWeight.Medium), fontFamily = sans, fontFeatureSettings = "tnum")
+        val small = TextStyle(color = black, fontSize = (12f * (if (style == DesignStyle.SimpleElder) 1.26f else 1f)).sp, fontWeight = w(FontWeight.Medium), fontFamily = sans)
+        val detailTitle = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = w(FontWeight.Bold), fontFamily = headingFam, letterSpacing = (-0.2).sp)
+        val detailStop = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = w(if (style == DesignStyle.SimpleElder) FontWeight.SemiBold else FontWeight.Medium), fontFamily = sans)
+        val detailEta = TextStyle(color = black, fontSize = (18f * s).sp, fontWeight = w(FontWeight.Bold), fontFamily = headingFam, fontFeatureSettings = "tnum")
+        val detailMeta = TextStyle(color = mute, fontSize = (14f * s).sp, fontWeight = w(FontWeight.Normal), fontFamily = sans)
+        val toolLabel = TextStyle(color = black, fontSize = (11.5f * s).sp, fontWeight = w(FontWeight.Medium), fontFamily = sans)
+        val toolLabelOn = TextStyle(color = onAccent, fontSize = (11.5f * s).sp, fontWeight = w(FontWeight.SemiBold), fontFamily = sans)
     }
 
-    private var cached = Type(false, false, 1f, ColorTheme.Mono, DesignStyle.Standard)
+    private var cached = Type(false, false, 1f, ColorTheme.Mono, DesignStyle.Standard, false)
 
     private fun type(): Type {
         val style = designStyle
@@ -259,9 +327,10 @@ object Ink {
         val contrast = highContrast
         val scale = textScale
         val theme = colorTheme
+        val bold = boldText
         val current = cached
-        if (current.night != mode || current.contrast != contrast || current.scale != scale || current.theme != theme || current.style != style) {
-            cached = Type(mode, contrast, scale, theme, style)
+        if (current.night != mode || current.contrast != contrast || current.scale != scale || current.theme != theme || current.style != style || current.bold != bold) {
+            cached = Type(mode, contrast, scale, theme, style, bold)
         }
         return cached
     }
@@ -280,17 +349,19 @@ object Ink {
             designStyle == DesignStyle.Frameless -> 0.dp
             designStyle == DesignStyle.Material -> 0.dp
             designStyle == DesignStyle.SimpleElder -> 1.5.dp
+            designStyle == DesignStyle.EditorialPaper -> 1.dp
             else -> 1.dp
         }
     private val CardShape24 = RoundedCornerShape(24.dp)
     val cardShape: RoundedCornerShape
-        get() = if (!isLiquidGlass && colorTheme == ColorTheme.GoogleAiEra && designStyle != DesignStyle.SimpleElder) {
+        get() = if (!isLiquidGlass && !isEditorialPaper && colorTheme == ColorTheme.GoogleAiEra && designStyle != DesignStyle.SimpleElder) {
             CardShape24
         } else when (designStyle) {
             DesignStyle.LiquidGlass -> CardShape24
             DesignStyle.Frameless -> CardShape20
             DesignStyle.Material -> CardShape20
             DesignStyle.SimpleElder -> CardShape16
+            DesignStyle.EditorialPaper -> CardShape8
             DesignStyle.Standard -> CardShape18
         }
     val wash get() = when {

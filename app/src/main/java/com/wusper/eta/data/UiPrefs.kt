@@ -19,6 +19,11 @@ object UiPrefs {
     private const val LARGE = "large_text"
     private const val CONTRAST = "high_contrast"
     private const val MOTION = "reduce_motion"
+    private const val BOLD_TEXT = "bold_text"
+    private const val LARGE_TOUCH = "large_touch"
+    private const val VOICE_ANNOUNCE = "voice_announce"
+    private const val HAPTIC_FEEDBACK = "haptic_feedback"
+    private const val COLOR_VISION = "color_vision_mode"
     private const val ROUTES = "route_fav"
     private const val ROUTE_ROWS = "route_fav_rows"
     private const val COLOR_THEME = "color_theme"
@@ -76,6 +81,11 @@ object UiPrefs {
             Ink.textScale = if (m.largeText) 1.28f else 1f
             Ink.highContrast = m.highContrast
             Ink.reduceMotion = m.reduceMotion
+            Ink.boldText = m.boldText
+            Ink.largeTouch = m.largeTouch
+            Ink.voiceAnnounce = m.voiceAnnounce
+            Ink.hapticFeedback = m.hapticFeedback
+            Ink.colorVisionMode = ColorVisionMode.entries.getOrElse(m.colorVisionOrd) { ColorVisionMode.Standard }
             Ink.colorTheme = ColorTheme.entries.getOrElse(m.colorThemeOrd) { ColorTheme.Mono }
             Ink.designStyle = DesignStyle.entries.getOrElse(m.designStyleOrd) { DesignStyle.Standard }
             Ink.liquidBgMode = LiquidBgMode.entries.getOrElse(m.liquidBgModeOrd) { LiquidBgMode.Random }
@@ -90,6 +100,11 @@ object UiPrefs {
         Ink.textScale = if (prefs.getBoolean(LARGE, false)) 1.28f else 1f
         Ink.highContrast = prefs.getBoolean(CONTRAST, false)
         Ink.reduceMotion = prefs.getBoolean(MOTION, false)
+        Ink.boldText = prefs.getBoolean(BOLD_TEXT, false)
+        Ink.largeTouch = prefs.getBoolean(LARGE_TOUCH, false)
+        Ink.voiceAnnounce = prefs.getBoolean(VOICE_ANNOUNCE, false)
+        Ink.hapticFeedback = prefs.getBoolean(HAPTIC_FEEDBACK, true)
+        Ink.colorVisionMode = ColorVisionMode.fromKey(prefs.getString(COLOR_VISION, null))
         Ink.colorTheme = ColorTheme.fromKey(prefs.getString(COLOR_THEME, null))
         Ink.designStyle = DesignStyle.fromKey(prefs.getString(DESIGN_STYLE, null))
         Ink.liquidBgMode = LiquidBgMode.fromKey(prefs.getString(LIQUID_BG_MODE, null))
@@ -355,5 +370,35 @@ object UiPrefs {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(MOTION, on).apply()
         Ink.reduceMotion = on
         FastBoot.updateMeta(context) { it.copy(reduceMotion = on) }
+    }
+
+    fun setBoldText(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(BOLD_TEXT, on).apply()
+        Ink.boldText = on
+        FastBoot.updateMeta(context) { it.copy(boldText = on) }
+    }
+
+    fun setLargeTouch(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(LARGE_TOUCH, on).apply()
+        Ink.largeTouch = on
+        FastBoot.updateMeta(context) { it.copy(largeTouch = on) }
+    }
+
+    fun setVoiceAnnounce(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(VOICE_ANNOUNCE, on).apply()
+        Ink.voiceAnnounce = on
+        FastBoot.updateMeta(context) { it.copy(voiceAnnounce = on) }
+    }
+
+    fun setHapticFeedback(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(HAPTIC_FEEDBACK, on).apply()
+        Ink.hapticFeedback = on
+        FastBoot.updateMeta(context) { it.copy(hapticFeedback = on) }
+    }
+
+    fun setColorVisionMode(context: Context, mode: ColorVisionMode) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(COLOR_VISION, mode.key).apply()
+        Ink.colorVisionMode = mode
+        FastBoot.updateMeta(context) { it.copy(colorVisionOrd = mode.ordinal) }
     }
 }

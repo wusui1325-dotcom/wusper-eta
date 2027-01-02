@@ -25,12 +25,18 @@ data class BootMeta(
     val hasCustomBg: Boolean = false,
     val lastCustomBgDark: Boolean = false,
     val validFromDisk: Boolean = false,
+    val boldText: Boolean = false,
+    val largeTouch: Boolean = false,
+    val voiceAnnounce: Boolean = false,
+    val hapticFeedback: Boolean = true,
+    val colorVisionOrd: Int = COLOR_VISION_STANDARD,
 ) {
     val isStandard: Boolean get() = designStyleOrd == STYLE_STANDARD
     val isFrameless: Boolean get() = designStyleOrd == STYLE_FRAMELESS
     val isElder: Boolean get() = designStyleOrd == STYLE_ELDER
     val isMaterial: Boolean get() = designStyleOrd == STYLE_MATERIAL
     val isLiquidGlass: Boolean get() = designStyleOrd == STYLE_LIQUID_GLASS
+    val isEditorialPaper: Boolean get() = designStyleOrd == STYLE_EDITORIAL_PAPER
 
     val wantsWallpaper: Boolean
         get() = (isLiquidGlass || isStandard) && liquidBgModeOrd != BG_NONE
@@ -73,7 +79,13 @@ data class BootMeta(
         if (lastCustomBgDark) flags = flags or FLAG_CUSTOM_BG_DARK
         out[9] = flags.toByte()
         out[10] = lastTabOrd.toByte()
-        out[11] = 0
+        var a11yFlags = 0
+        if (boldText) a11yFlags = a11yFlags or A11Y_BOLD_TEXT
+        if (largeTouch) a11yFlags = a11yFlags or A11Y_LARGE_TOUCH
+        if (voiceAnnounce) a11yFlags = a11yFlags or A11Y_VOICE_ANNOUNCE
+        if (!hapticFeedback) a11yFlags = a11yFlags or A11Y_HAPTIC_OFF
+        a11yFlags = a11yFlags or ((colorVisionOrd.coerceIn(0, 2) and 0x03) shl A11Y_COLOR_VISION_SHIFT)
+        out[11] = a11yFlags.toByte()
         putLong(out, 12, customBgVersion)
         putInt(out, 20, checksum(out, 0, 20))
         return out
@@ -94,6 +106,11 @@ data class BootMeta(
         const val STYLE_ELDER = 2
         const val STYLE_MATERIAL = 3
         const val STYLE_LIQUID_GLASS = 4
+        const val STYLE_EDITORIAL_PAPER = 5
+
+        const val COLOR_VISION_STANDARD = 0
+        const val COLOR_VISION_RED_GREEN = 1
+        const val COLOR_VISION_BLUE_YELLOW = 2
 
         const val THEME_MONO = 0
         const val THEME_YELLOW_PURPLE = 1
@@ -120,6 +137,12 @@ data class BootMeta(
         private const val FLAG_HAS_CUSTOM_BG = 1 shl 5
         private const val FLAG_CUSTOM_BG_DARK = 1 shl 6
 
+        private const val A11Y_BOLD_TEXT = 1 shl 0
+        private const val A11Y_LARGE_TOUCH = 1 shl 1
+        private const val A11Y_VOICE_ANNOUNCE = 1 shl 2
+        private const val A11Y_HAPTIC_OFF = 1 shl 3
+        private const val A11Y_COLOR_VISION_SHIFT = 4
+
         fun langCodeOf(tag: String?): Int = when (tag) {
             "zh-CN" -> LANG_HANS
             "en" -> LANG_EN
@@ -132,11 +155,12 @@ data class BootMeta(
             if ((buf[4].toInt() and 0xFF) != VERSION) return null
             if (getInt(buf, 20) != checksum(buf, 0, 20)) return null
             val lang = (buf[5].toInt() and 0xFF).coerceIn(0, 2)
-            val style = (buf[6].toInt() and 0xFF).coerceIn(0, 4)
+            val style = (buf[6].toInt() and 0xFF).coerceIn(0, 5)
             val theme = (buf[7].toInt() and 0xFF).coerceIn(0, 3)
             val bg = (buf[8].toInt() and 0xFF).coerceIn(0, 4)
             val flags = buf[9].toInt() and 0xFF
             val tab = (buf[10].toInt() and 0xFF).coerceIn(0, 4)
+            val a11yFlags = buf[11].toInt() and 0xFF
             val ver = getLong(buf, 12)
             return BootMeta(
                 langCode = lang,
@@ -153,6 +177,11 @@ data class BootMeta(
                 hasCustomBg = (flags and FLAG_HAS_CUSTOM_BG) != 0,
                 lastCustomBgDark = (flags and FLAG_CUSTOM_BG_DARK) != 0,
                 validFromDisk = true,
+                boldText = (a11yFlags and A11Y_BOLD_TEXT) != 0,
+                largeTouch = (a11yFlags and A11Y_LARGE_TOUCH) != 0,
+                voiceAnnounce = (a11yFlags and A11Y_VOICE_ANNOUNCE) != 0,
+                hapticFeedback = (a11yFlags and A11Y_HAPTIC_OFF) == 0,
+                colorVisionOrd = ((a11yFlags ushr A11Y_COLOR_VISION_SHIFT) and 0x03).coerceIn(0, 2),
             )
         }
 

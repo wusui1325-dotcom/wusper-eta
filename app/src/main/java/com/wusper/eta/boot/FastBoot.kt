@@ -165,6 +165,7 @@ object FastBoot {
                 "simple_elder" -> BootMeta.STYLE_ELDER
                 "material" -> BootMeta.STYLE_MATERIAL
                 "liquid_glass" -> BootMeta.STYLE_LIQUID_GLASS
+                "editorial_paper" -> BootMeta.STYLE_EDITORIAL_PAPER
                 else -> BootMeta.STYLE_STANDARD
             }
             val theme = when (prefs.getString("color_theme", null)) {
@@ -179,6 +180,11 @@ object FastBoot {
                 "custom" -> BootMeta.BG_CUSTOM
                 "none" -> BootMeta.BG_NONE
                 else -> BootMeta.BG_RANDOM
+            }
+            val colorVision = when (prefs.getString("color_vision_mode", null)) {
+                "red_green" -> BootMeta.COLOR_VISION_RED_GREEN
+                "blue_yellow" -> BootMeta.COLOR_VISION_BLUE_YELLOW
+                else -> BootMeta.COLOR_VISION_STANDARD
             }
             val customFile = File(context.filesDir, "liquid_glass_bg.img")
             val migrated = BootMeta(
@@ -196,6 +202,11 @@ object FastBoot {
                 hasCustomBg = customFile.isFile && customFile.length() > 0L,
                 lastCustomBgDark = false,
                 validFromDisk = true,
+                boldText = prefs.getBoolean("bold_text", false),
+                largeTouch = prefs.getBoolean("large_touch", false),
+                voiceAnnounce = prefs.getBoolean("voice_announce", false),
+                hapticFeedback = prefs.getBoolean("haptic_feedback", true),
+                colorVisionOrd = colorVision,
             )
             BootMeta.writeAtomic(context, migrated)
             migrated

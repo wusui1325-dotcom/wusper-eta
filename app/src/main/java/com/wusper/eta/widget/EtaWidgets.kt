@@ -237,6 +237,26 @@ object EtaWidgets {
             return SlotFace(route.id, title, route.dest, stop.name, label, true)
         }
         return if (route.line.isNotBlank()) {
+            if (com.wusper.eta.data.isMainlandMetroCode(route.line)) {
+                val reg = if (route.line.startsWith("SZM:", ignoreCase = true)) {
+                    com.wusper.eta.data.TransitRegion.SZ
+                } else {
+                    com.wusper.eta.data.TransitRegion.GZ
+                }
+                val mm = com.wusper.eta.data.MainlandMetroIndex.load(context)
+                com.wusper.eta.data.MainlandMetroSchedule.ensureLoaded(reg)
+                val rawStations = mm.onLine(route.line)
+                val ordered = if (route.side == "down") rawStations.reversed() else rawStations
+                val stations = ordered.mapIndexed { i, st -> DetailStop(st.sta, st.name, st.lat, st.lng, i + 1) }
+                val targetId = stopId.ifBlank { route.stopId }
+                val stop = if (targetId.isNotBlank()) stations.firstOrNull { it.id == targetId } else nearestStop(stations, lat, lng)
+                if (stop == null) return SlotFace(route.id, title, route.dest, stopName.ifBlank { previousStop }, "", false)
+                val destName = route.dest.ifBlank { ordered.lastOrNull()?.name.orEmpty() }
+                val stIdx = ordered.indexOfFirst { it.sta == stop.id }.coerceAtLeast(0)
+                val slots = com.wusper.eta.data.MainlandMetroSchedule.scheduledSlots(reg, route.line, title, stop.name, destName, stIdx)
+                val minute = slots.firstOrNull { it.minutes != null }?.minutes
+                return SlotFace(route.id, title, destName, stop.name, if (minute == null) none else "$minute′", true)
+            }
             val index = MtrIndex.load(context)
             val stations = index.onLine(route.line).mapIndexed { i, station ->
                 DetailStop(station.sta, station.name, station.lat, station.lng, i + 1)
@@ -369,6 +389,7 @@ object EtaWidgets {
         val bgRes = when {
             design == DesignStyle.LiquidGlass -> if (dark) R.drawable.widget_bg_liquid_dark else R.drawable.widget_bg_liquid_light
             design == DesignStyle.SimpleElder || highContrast -> if (dark) R.drawable.widget_bg_elder_dark else R.drawable.widget_bg_elder_light
+            design == DesignStyle.EditorialPaper -> if (dark) R.drawable.widget_bg_editorial_dark else R.drawable.widget_bg_editorial_light
             design == DesignStyle.Material -> if (dark) R.drawable.widget_bg_material_dark else R.drawable.widget_bg_material_light
             design == DesignStyle.Frameless -> if (dark) R.drawable.widget_bg_frameless_dark else R.drawable.widget_bg_frameless_light
             isFocus -> if (dark) R.drawable.widget_bg_focus_dark else R.drawable.widget_bg_focus_light
@@ -377,6 +398,7 @@ object EtaWidgets {
 
         val ink = when {
             design == DesignStyle.LiquidGlass -> if (dark) 0xFFF5F8FF.toInt() else 0xFF0F172A.toInt()
+            design == DesignStyle.EditorialPaper && colorTheme == ColorTheme.Mono -> if (dark) 0xFFEFEAE0.toInt() else 0xFF191714.toInt()
             colorTheme == ColorTheme.YellowPurple -> if (dark) 0xFFFFD54F.toInt() else 0xFF32185E.toInt()
             colorTheme == ColorTheme.DreamyVioletBlue -> if (dark) 0xFFE6E8FF.toInt() else 0xFF272A57.toInt()
             colorTheme == ColorTheme.GoogleAiEra -> if (dark) 0xFFF2F3F5.toInt() else 0xFF1F1F1F.toInt()
@@ -386,6 +408,7 @@ object EtaWidgets {
         val mute = when {
             highContrast -> ink
             design == DesignStyle.LiquidGlass -> if (dark) 0xFFB7C4DC.toInt() else 0xFF475569.toInt()
+            design == DesignStyle.EditorialPaper && colorTheme == ColorTheme.Mono -> if (dark) 0xFFA8A092.toInt() else 0xFF635B4E.toInt()
             colorTheme == ColorTheme.YellowPurple -> if (dark) 0xFFD9C27C.toInt() else 0xFF6B4E9B.toInt()
             colorTheme == ColorTheme.DreamyVioletBlue -> if (dark) 0xFFA6AED8.toInt() else 0xFF5D6396.toInt()
             else -> if (dark) 0xFFA3AEBF.toInt() else 0xFF5C6676.toInt()
@@ -393,6 +416,7 @@ object EtaWidgets {
 
         val accent = when {
             design == DesignStyle.LiquidGlass -> if (dark) 0xFF60A5FA.toInt() else 0xFF007AFF.toInt()
+            design == DesignStyle.EditorialPaper && colorTheme == ColorTheme.Mono -> if (dark) 0xFFD87A6A.toInt() else 0xFFB83B2A.toInt()
             colorTheme == ColorTheme.YellowPurple -> if (dark) 0xFFFFD54F.toInt() else 0xFF5623A8.toInt()
             colorTheme == ColorTheme.GoogleAiEra -> if (dark) 0xFF8AB4F8.toInt() else 0xFF0A4B78.toInt()
             colorTheme == ColorTheme.DreamyVioletBlue -> if (dark) 0xFF969FFF.toInt() else 0xFF5B66E0.toInt()
@@ -402,6 +426,7 @@ object EtaWidgets {
 
         val rule = when {
             highContrast -> ink
+            design == DesignStyle.EditorialPaper -> if (dark) 0xFF3A352E.toInt() else 0xFFD4C9B6.toInt()
             dark -> 0x30FFFFFF.toInt()
             else -> 0x1F0A0D14.toInt()
         }

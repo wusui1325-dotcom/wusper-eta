@@ -808,7 +808,7 @@ fun LiquidGlassThemeHost(
         LocalGlassIsDark provides effectiveDark,
         LocalGlassSurfaceColor provides palette.stage,
         LocalGlassTempo provides tempo,
-        LocalGlassHapticsEnabled provides true,
+        LocalGlassHapticsEnabled provides Ink.hapticFeedback,
         LocalGlassReducedMotion provides reducedMotion,
         content = content,
     )
@@ -1063,6 +1063,18 @@ fun LiquidGlassRootScene(
                             ),
                     )
                 }
+                content()
+            }
+        } else if (Ink.isEditorialPaper) {
+            val paperRes = if (Ink.night) R.drawable.bg_paper_editorial_dark else R.drawable.bg_paper_editorial_light
+            Box(modifier.fillMaxSize().background(Ink.paper)) {
+                Image(
+                    painter = painterResource(paperRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = if (Ink.highContrast) 0.14f else if (Ink.night) 0.34f else 0.42f,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 content()
             }
         } else {

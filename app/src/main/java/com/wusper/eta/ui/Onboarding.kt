@@ -479,6 +479,13 @@ private fun DesignStep() {
             leading = { DesignIconBadge(Glyphs.liquidGlass, current == DesignStyle.LiquidGlass) },
         ) { DesignGate.request(context, DesignStyle.LiquidGlass) }
 
+        WizardOptionCard(
+            title = stringResource(R.string.design_editorial_paper),
+            subtitle = stringResource(R.string.design_editorial_paper_sub),
+            selected = current == DesignStyle.EditorialPaper,
+            leading = { DesignIconBadge(Glyphs.editorialPaper, current == DesignStyle.EditorialPaper) },
+        ) { DesignGate.request(context, DesignStyle.EditorialPaper) }
+
         Spacer(Modifier.height(2.dp))
         LiveMiniPreviewCard()
     }
@@ -663,6 +670,7 @@ private fun CompletionStep() {
         DesignStyle.SimpleElder -> stringResource(R.string.design_elder)
         DesignStyle.Material -> stringResource(R.string.design_material)
         DesignStyle.LiquidGlass -> stringResource(R.string.design_liquid_glass)
+        DesignStyle.EditorialPaper -> stringResource(R.string.design_editorial_paper)
     }
     val layoutLabel = stringResource(if (Ink.uiReorg) R.string.layout_focus else R.string.layout_classic)
     val bgLabel = when (Ink.liquidBgMode) {

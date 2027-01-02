@@ -548,6 +548,7 @@ private fun MainShell(model: AppModel) {
             when (Ink.designStyle) {
                 DesignStyle.Material -> MaterialNavBar(model.tab) { model.select(it) }
                 DesignStyle.Frameless -> FramelessBar(model.tab) { model.select(it) }
+                DesignStyle.EditorialPaper -> EditorialNavBar(model.tab) { model.select(it) }
                 DesignStyle.Standard -> CapsuleBar(
                     tab = model.tab,
                     onSelect = { model.select(it) },
@@ -750,6 +751,62 @@ private fun FramelessBar(tab: Tab, onSelect: (Tab) -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorialNavBar(tab: Tab, onSelect: (Tab) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Ink.bar)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
+        Spacer(Modifier.height(2.dp))
+        Box(Modifier.fillMaxWidth().height(0.6.dp).background(Ink.line.copy(alpha = 0.65f)))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(if (Ink.largeTouch || Ink.isElder) 64.dp else 58.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            capsuleItems.forEach { item ->
+                val selected = item.tab == tab
+                val fg = if (selected) Ink.accent else Ink.mute
+                val labelText = stringResource(item.label)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable { onSelect(item.tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Glyph(item.icon, labelText, fg, if (selected) 20.dp else 18.dp)
+                        Spacer(Modifier.height(3.dp))
+                        BasicText(
+                            labelText,
+                            style = Ink.small.copy(
+                                color = if (selected) Ink.black else Ink.mute,
+                                fontFamily = if (selected) Ink.displayFontFamily else Ink.small.fontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(0.56f)
+                                .height(2.2.dp)
+                                .background(Ink.accent),
+                        )
+                    }
                 }
             }
         }

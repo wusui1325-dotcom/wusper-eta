@@ -1235,7 +1235,7 @@ internal fun SpatialStopBoardPane(model: AppModel) {
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (!theme.isGlass && !Ink.isStandard) Modifier.background(theme.canvas) else Modifier),
+            .then(if (!theme.isGlass && !Ink.isStandard && !Ink.isEditorialPaper) Modifier.background(theme.canvas) else Modifier),
     ) {
         val mapHeight = if (hasCoords) (if (theme.isGlass) 190.dp else 248.dp) else 0.dp
         val sheetOverlap = 26.dp

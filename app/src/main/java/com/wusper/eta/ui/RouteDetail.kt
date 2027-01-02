@@ -137,7 +137,7 @@ fun RouteDetailPane(model: AppModel, modifier: Modifier = Modifier) {
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .background(if (Ink.isLiquidGlass || Ink.isStandard) Color.Transparent else Ink.paper),
+            .background(if (Ink.isLiquidGlass || Ink.isStandard || Ink.isEditorialPaper) Color.Transparent else Ink.paper),
     ) {
         val header = (maxHeight * 0.07f).coerceAtLeast(52.dp)
         val tools = (maxHeight * 0.10f).coerceAtLeast(62.dp)

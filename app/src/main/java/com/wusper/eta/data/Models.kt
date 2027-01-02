@@ -28,10 +28,22 @@ enum class DesignStyle(val key: String) {
     SimpleElder("simple_elder"),
     Material("material"),
     LiquidGlass("liquid_glass"),
+    EditorialPaper("editorial_paper"),
     ;
 
     companion object {
         fun fromKey(raw: String?): DesignStyle = entries.firstOrNull { it.key == raw } ?: Standard
+    }
+}
+
+enum class ColorVisionMode(val key: String) {
+    Standard("standard"),
+    RedGreen("red_green"),
+    BlueYellow("blue_yellow"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String?): ColorVisionMode = entries.firstOrNull { it.key == raw } ?: Standard
     }
 }
 
