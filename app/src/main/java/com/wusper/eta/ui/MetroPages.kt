@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.luminance
@@ -126,6 +127,7 @@ import kotlin.math.hypot
  */
 internal val MetroTransitFont: FontFamily by lazy {
     FontFamily(
+        Font(R.font.metro_transit_regular, FontWeight.Normal),
         Font(R.font.metro_transit_medium, FontWeight.Medium),
         Font(R.font.metro_transit_semibold, FontWeight.SemiBold),
         Font(R.font.metro_transit_bold, FontWeight.Bold),
@@ -1409,8 +1411,8 @@ internal fun InteractiveVectorMetro(
 
     // Collision-free typography layout cache keyed by (text, fontSpTenths, tier)
     val elderBoost = Ink.effectiveScale.coerceIn(1f, 1.38f)
-    val layoutCache = remember(network, lang, ui.mapLabel, ui.mapHalo, elderBoost, boldBoost, density.density) {
-        HashMap<Triple<String, Int, Int>, Pair<TextLayoutResult, TextLayoutResult>>()
+    val layoutCache = remember(network, lang, elderBoost, boldBoost, density.density) {
+        HashMap<Triple<String, Int, Int>, TextLayoutResult>()
     }
     val badgeLayoutCache = remember(network, lang, elderBoost, density.density) {
         HashMap<Pair<String, Boolean>, TextLayoutResult>()
@@ -1701,58 +1703,54 @@ internal fun InteractiveVectorMetro(
             val showBilingualSub = scale >= 2.15f
             val subGapPx = 1.dp.toPx()
 
-            fun tierStyle(tier: Int, spTenths: Int): Pair<TextStyle, TextStyle> {
-                val spSize = (spTenths / 10f).sp
-                val baseWeight = when (tier) {
-                    0, 1 -> FontWeight.Bold
-                    2 -> FontWeight.SemiBold
-                    3 -> FontWeight.Medium
-                    else -> FontWeight.Medium // tier 4 = bilingual subtitle
-                }
-                val resolvedWeight = if (boldBoost) {
-                    when (baseWeight) {
-                        FontWeight.Medium -> FontWeight.SemiBold
-                        else -> FontWeight.Bold
-                    }
-                } else baseWeight
-                val textColor = when (tier) {
-                    0, 1, 2 -> ui.mapLabel
-                    3 -> ui.mapLabel.copy(alpha = if (Ink.highContrast) 1f else 0.88f)
-                    else -> ui.mapLabel.copy(alpha = if (Ink.highContrast) 0.90f else 0.66f)
-                }
-                val tracking = when (tier) {
-                    0, 1 -> (-0.15).sp
-                    2 -> 0.0.sp
-                    3 -> 0.05.sp
-                    else -> 0.15.sp
-                }
-                val haloPx = when (tier) {
-                    0, 1 -> 3.6.dp.toPx()
-                    2 -> 3.2.dp.toPx()
-                    3 -> 2.7.dp.toPx()
-                    else -> 2.4.dp.toPx()
-                }
-                val fillStyle = TextStyle(
-                    color = textColor,
-                    fontSize = spSize,
-                    fontWeight = resolvedWeight,
-                    fontFamily = MetroTransitFont,
-                    letterSpacing = tracking,
-                    fontFeatureSettings = "tnum",
-                )
-                val haloStyle = fillStyle.copy(
-                    color = ui.mapHalo,
-                    drawStyle = Stroke(width = haloPx, join = StrokeJoin.Round, miter = 2f),
-                )
-                return haloStyle to fillStyle
+            fun tierFillColor(tier: Int): Color = when (tier) {
+                0, 1, 2 -> ui.mapLabel
+                3 -> ui.mapLabel.copy(alpha = if (Ink.highContrast) 1f else 0.90f)
+                else -> ui.mapLabel.copy(alpha = if (Ink.highContrast) 0.92f else 0.68f)
             }
 
-            fun measuredTierPair(text: String, tier: Int, spFloat: Float): Pair<TextLayoutResult, TextLayoutResult> {
+            fun tierHaloPx(tier: Int): Float = when (tier) {
+                0, 1 -> 2.4.dp.toPx()
+                2 -> 2.1.dp.toPx()
+                3 -> 1.8.dp.toPx()
+                else -> 1.5.dp.toPx()
+            }
+
+            fun measuredTierLayout(text: String, tier: Int, spFloat: Float): TextLayoutResult {
                 val bucket = (spFloat * 10f).toInt()
                 val key = Triple(text, bucket, tier)
                 return layoutCache.getOrPut(key) {
-                    val (haloStyle, fillStyle) = tierStyle(tier, bucket)
-                    measurer.measure(text, haloStyle) to measurer.measure(text, fillStyle)
+                    val baseWeight = when (tier) {
+                        0, 1 -> FontWeight.Bold
+                        2 -> FontWeight.SemiBold
+                        3 -> FontWeight.Normal
+                        else -> FontWeight.Normal // tier 4 = bilingual subtitle
+                    }
+                    val resolvedWeight = if (boldBoost) {
+                        when (baseWeight) {
+                            FontWeight.Normal -> FontWeight.Medium
+                            FontWeight.Medium -> FontWeight.SemiBold
+                            else -> FontWeight.Bold
+                        }
+                    } else baseWeight
+                    val tracking = when (tier) {
+                        0, 1 -> (-0.12).sp
+                        2 -> 0.0.sp
+                        3 -> 0.04.sp
+                        else -> 0.12.sp
+                    }
+                    measurer.measure(
+                        text = text,
+                        style = TextStyle(
+                            color = ui.mapLabel,
+                            fontSize = (bucket / 10f).sp,
+                            fontWeight = resolvedWeight,
+                            fontFamily = MetroTransitFont,
+                            letterSpacing = tracking,
+                            fontFeatureSettings = "tnum",
+                            drawStyle = Fill,
+                        ),
+                    )
                 }
             }
 
@@ -1768,6 +1766,7 @@ internal fun InteractiveVectorMetro(
                             fontFamily = MetroTransitFont,
                             letterSpacing = (-0.2).sp,
                             fontFeatureSettings = "tnum",
+                            drawStyle = Fill,
                         ),
                     )
                 }
@@ -1863,9 +1862,9 @@ internal fun InteractiveVectorMetro(
                     2 -> xferSp
                     else -> regSp
                 }
-                val (_, fillLayout) = measuredTierPair(st.label, tier, tierSp)
+                val fillLayout = measuredTierLayout(st.label, tier, tierSp)
                 val includeSub = showBilingualSub && tier <= 2 && st.secondaryLabel.isNotEmpty()
-                val subLayout = if (includeSub) measuredTierPair(st.secondaryLabel, 4, subSp).second else null
+                val subLayout = if (includeSub) measuredTierLayout(st.secondaryLabel, 4, subSp) else null
                 val boxW = maxOf(fillLayout.size.width, subLayout?.size?.width ?: 0).toFloat()
                 val boxH = fillLayout.size.height.toFloat() + if (subLayout != null) (subGapPx + subLayout.size.height) else 0f
                 val extraDotR = if (st.capsule != null && !dimmed) (st.capsule.span * eff * 0.5f).coerceAtMost(12.dp.toPx()) else 0f
@@ -1899,7 +1898,7 @@ internal fun InteractiveVectorMetro(
                 if (dimmed) continue
                 val center = at(badge.x, badge.y)
                 if (center.x < safeL - 20f || center.x > safeR + 20f || center.y < safeT - 20f || center.y > safeB + 20f) continue
-                val useDarkInk = badge.color.luminance() > 0.58f
+                val useDarkInk = badge.color.luminance() > 0.48f
                 val txtLayout = measuredBadgeText(badge.code, useDarkInk)
                 val bw = (txtLayout.size.width + badgePadX * 2f).coerceAtLeast(18.dp.toPx())
                 val bh = (txtLayout.size.height + badgePadY * 2f).coerceAtLeast(15.dp.toPx())
@@ -1928,6 +1927,7 @@ internal fun InteractiveVectorMetro(
                         bx + (bw - txtLayout.size.width) / 2f,
                         by + (bh - txtLayout.size.height) / 2f,
                     ),
+                    drawStyle = Fill,
                 )
             }
 
@@ -1962,16 +1962,38 @@ internal fun InteractiveVectorMetro(
                     2 -> xferSp
                     else -> regSp
                 }
-                val (haloLayout, fillLayout) = measuredTierPair(st.label, tier, tierSp)
+                val layout = measuredTierLayout(st.label, tier, tierSp)
                 val topLeft = Offset(pl.left, pl.top)
-                drawText(haloLayout, topLeft = topLeft)
-                drawText(fillLayout, topLeft = topLeft)
+                // Always pass explicit Stroke for halo and explicit Fill for foreground so Compose's
+                // AndroidTextPaint resets Paint.Style.STROKE back to Paint.Style.FILL cleanly.
+                drawText(
+                    textLayoutResult = layout,
+                    color = ui.mapHalo,
+                    topLeft = topLeft,
+                    drawStyle = Stroke(width = tierHaloPx(tier), join = StrokeJoin.Round, miter = 2f),
+                )
+                drawText(
+                    textLayoutResult = layout,
+                    color = tierFillColor(tier),
+                    topLeft = topLeft,
+                    drawStyle = Fill,
+                )
 
                 if (showBilingualSub && tier <= 2 && st.secondaryLabel.isNotEmpty()) {
-                    val (subHalo, subFill) = measuredTierPair(st.secondaryLabel, 4, subSp)
-                    val subTop = Offset(pl.left, pl.top + fillLayout.size.height + subGapPx)
-                    drawText(subHalo, topLeft = subTop)
-                    drawText(subFill, topLeft = subTop)
+                    val subLayout = measuredTierLayout(st.secondaryLabel, 4, subSp)
+                    val subTop = Offset(pl.left, pl.top + layout.size.height + subGapPx)
+                    drawText(
+                        textLayoutResult = subLayout,
+                        color = ui.mapHalo,
+                        topLeft = subTop,
+                        drawStyle = Stroke(width = tierHaloPx(4), join = StrokeJoin.Round, miter = 2f),
+                    )
+                    drawText(
+                        textLayoutResult = subLayout,
+                        color = tierFillColor(4),
+                        topLeft = subTop,
+                        drawStyle = Fill,
+                    )
                 }
             }
 
@@ -2044,7 +2066,7 @@ internal fun InteractiveVectorMetro(
                         val ry = (cy - ph / 2f).coerceIn(safeTopPx, (size.height - ph - 8.dp.toPx()).coerceAtLeast(safeTopPx))
                         drawRoundRect(ui.mapCanvas.copy(alpha = 0.96f), Offset(rx, ry), Size(pw, ph), pillCorner)
                         drawRoundRect(lColor.copy(alpha = 0.88f), Offset(rx, ry), Size(pw, ph), pillCorner, style = Stroke(pillBorderPx))
-                        drawText(layout, topLeft = Offset(rx + pillPadX, ry + pillPadY))
+                        drawText(layout, topLeft = Offset(rx + pillPadX, ry + pillPadY), drawStyle = Fill)
                     }
 
                     if (idx > 0) drawDirArrow(line.stations[idx - 1], startTerm.names.pick(lang), -1f)
@@ -2350,7 +2372,7 @@ private fun MetroLineCodePill(
     modifier: Modifier = Modifier,
 ) {
     val safeColor = accessibleTransitColor(color)
-    val inkColor = if (safeColor.luminance() > 0.56f) Color(0xFF181B22) else Color.White
+    val inkColor = if (safeColor.luminance() > 0.48f) Color(0xFF181B22) else Color.White
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier
@@ -2629,7 +2651,7 @@ internal fun MetroLineCard(
         }
         if (onOpenHkLine != null) {
             Spacer(Modifier.height(8.dp))
-            val onLineColor = if (lineColor.luminance() > 0.56f) Color(0xFF181B22) else Color.White
+            val onLineColor = if (lineColor.luminance() > 0.48f) Color(0xFF181B22) else Color.White
             Row(
                 Modifier
                     .clip(PillShape)
